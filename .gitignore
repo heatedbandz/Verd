@@ -1,1 +1,5 @@
 tests/node_modules/
+# Keys and connection strings stay on your own computer: only .env.example (no values) is in git.
+.env
+.env.*
+!.env.example
