@@ -1,0 +1,50 @@
+-- Verd database for Supabase.
+--
+-- How to install (about 5 minutes, works from a phone):
+--   1. Supabase dashboard > SQL Editor > New query. Paste this whole file. Press Run. The result should say
+--      "Verd is set up, with posting". "Success. No rows returned" means an older copy of this file ran.
+--   2. Authentication > Sign In / Providers > turn on "Allow anonymous sign-ins". Save.
+--   3. Press Connect (or Settings > API Keys): copy the Project URL and the publishable key
+--      (sb_publishable_..., called the anon public key on older projects) into CONFIG in app.js.
+-- Running it again is safe: it keeps votes and replaces the functions.
+--
+-- Posting (people's own yes/no questions) stays closed until the account owner also does this:
+--   4. Google Cloud console > Google Auth Platform: audience External, then Publish app. Clients > Create
+--      client > Web application, with the authorized redirect URI
+--      https://<your project>.supabase.co/auth/v1/callback. Copy the client ID and secret.
+--   5. Authentication > Sign In / Providers > Google: turn it on, paste the ID and secret, Save.
+--      Same page: turn on "Allow manual linking" (an anonymous account becomes the Google one). Save.
+--   6. Authentication > URL Configuration: Site URL https://heatedbandz.github.io/Verd/ and the
+--      redirect URL https://heatedbandz.github.io/Verd/** . Save.
+--   7. The moderator signs in on the site (Me > Account), then runs this here with their email:
+--        insert into public.moderators (user_id) select id from auth.users where email = 'their@email.com';
+--   Posting opens the moment a moderator exists. To pause it straight away:
+--        update public.app_config set value = 1 where key = 'posting_paused';   (0 opens it again)
+--   New posts and comments wait for the moderator. To let them go live at once instead, with the moderator
+--   seeing only what people report (only the account owner can switch this):
+--        update public.app_config set value = 1 where key = 'auto_approve';     (0 makes them wait again)
+--   Photo posts are off until the account owner switches them on. They only ever go to mutual friends who
+--   are signed in and 13 or older, and nothing checks the photos themselves, so a parent should decide:
+--        update public.app_config set value = 1 where key = 'photos';           (0 hides every photo post at once)
+--
+-- Why the publishable (anon) key can sit in a public web page:
+--   * Every table has row level security ON with no policies, and the browser roles (anon,
+--     authenticated) have no privileges on any table. A client cannot read, insert, update or
+--     delete a single row directly.
+--   * The app only calls the functions below. They run as the owner and check everything.
+--   * One vote per person per question is the primary key (day, user_id). user_id is always
+--     auth.uid(), never something the browser sends.
+--   * Results are totals only. A split is returned only when enough people voted (app_config),
+--     and today's totals only come back after you have voted, so nobody can peek.
+--   * Location is stored as country, state and city only. Never coordinates.
+--   * A friend match compares two people only when both added each other, over past days, and
+--     never returns an answer. Friend lists are locked like votes: no browser role can read them.
+--   * Posts and comments: only a real (Google) account, 13 or older by the birth month kept with it,
+--     not blocked, can write. Everything waits for a moderator (unless the owner sets auto_approve),
+--     words are filtered here, and the limits are counted here. Nobody's account id, email or name
+--     ever leaves the database.
+--   * Photos (when switched on): friends only, seen only by mutual friends signed in and 13 or older.
+--     Location, camera and every other bit of metadata is taken out here before a photo is kept, and
+--     photos are deleted 30 days after they're posted.
+--   * tests/db.test.mjs and tests/live-rls.mjs try to break all of this and must fail to.
+

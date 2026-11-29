@@ -1,8 +1,11 @@
 name: Live database check
 # Attacks Verd's real Supabase project with the public key, like anyone on the internet could: every attack
 # must be denied. Then opens the app against it without answering. No step casts a vote.
+# Only main runs here: other branches can hold database changes the live project doesn't have yet, so they are
+# checked against the test project instead (test-project.yml).
 on:
   push:
+    branches: [main]
     paths: [app.js, setup.sql, tests/live-rls.mjs, tests/live-smoke.mjs, tests/serve.mjs, .github/workflows/live-check.yml]
   workflow_dispatch:
 permissions:
