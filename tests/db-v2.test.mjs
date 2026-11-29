@@ -482,3 +482,219 @@ test('reporting a person: one report each, a few a day, and moderators see who w
   assert.equal((await call(x.id, 'my_profile')).username, null, 'a username that is not OK can be taken away');
   await denied(as('authenticated', r.id, 'select * from public.user_reports'), 'reading reports');
 });
+
+// ---------- Friends' answers ----------
+
+const todaysAnswers = async () => (await call(null, 'get_question', [], 'anon')).answers.length;
+
+test('friends\' answers: mutual friends only, after you answer today, and never from someone who keeps them to themselves', async () => {
+  const me = await person({ name: 'Mo' }), fay = await person({ name: 'Fay' }), gus = await person({ name: 'Gus' });
+  const shy = await person({ name: 'Shy' }), asker = await person({ name: 'Ask' }), stranger = await person({ name: 'Str' });
+  await befriend(me, fay); await befriend(me, gus); await befriend(me, shy);
+  await call(asker.id, 'add_friend', [me.code]);   // asked, not answered yet: not a friend
+  await call(shy.id, 'set_privacy', ['me']);
+  const n = await todaysAnswers();
+  await vote(fay.id, today, 1, n); await vote(shy.id, today, 0, n); await vote(asker.id, today, 0, n); await vote(stranger.id, today, 1, n);
+  const fv = () => call(me.id, 'friends_votes');
+  const before = await fv();
+  assert.equal(before.open, false); assert.equal(before.mine, null);
+  assert.deepEqual(before.friends.map(f => [f.name, f.answered, f.c]), [['Fay', true, null], ['Shy', true, null], ['Gus', false, null]],
+                   'before you answer: who answered, never what');
+  await vote(me.id, today, 0, n);
+  const after = await fv();
+  assert.equal(after.open, true); assert.equal(after.mine, 0);
+  assert.deepEqual(after.friends.map(f => [f.name, f.answered, f.private, f.c]),
+                   [['Fay', true, false, 1], ['Shy', true, true, null], ['Gus', false, false, null]], 'Shy keeps it to themselves');
+  const text = JSON.stringify(after);
+  assert.ok(!text.includes(asker.code) && !text.includes(stranger.code), 'only mutual friends');
+  const past = day(today, -3);
+  await admin('insert into public.votes (day, user_id, choice) values ($1, $2, 1)', [past, gus.id]);
+  assert.equal((await call(me.id, 'friends_votes', [past])).friends.find(f => f.name === 'Gus').c, 1, 'a day that is over is open');
+  await refused(call(me.id, 'friends_votes', [day(today, 1)]), /not out yet/, 'tomorrow');
+  await call(fay.id, 'block_user', [me.code]);
+  assert.ok(!(await fv()).friends.some(f => f.name === 'Fay'), 'a block hides them');
+  await denied(as('anon', null, 'select public.friends_votes()'), 'the anon role');
+});
+
+// ---------- Live counts ----------
+
+// What a Realtime client on this channel would be allowed to read (the check Realtime runs when someone joins).
+async function hear(role, uid, topic) {
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    await c.query(`set local role ${role}`);
+    await c.query(`select set_config('request.jwt.claims', $1, true), set_config('realtime.topic', $2, true)`,
+                  [JSON.stringify(uid ? { sub: uid, role } : { role }), topic]);
+    const r = await c.query('select count(*)::int as k from realtime.messages where topic = $1', [topic]);
+    await c.query('commit');
+    return r.rows[0].k;
+  } catch (e) {
+    await c.query('rollback').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+test('live counts: each answer sends the world totals to results:<day>, at most every 3 seconds, heard only by that day\'s voters', async () => {
+  const topic = 'results:' + today, n = await todaysAnswers();
+  const sent = async () => (await admin('select payload from realtime.messages where topic = $1 order by id', [topic])).rows.map(r => r.payload);
+  const answered = async () => (await one('select count(*)::int as k from public.votes where day = $1', [today])).k;
+  const lastSendAgo = s => admin(`update verd_private.live_sent set sent_at = now() - make_interval(secs => $2) where day = $1`, [today, s]);
+  await admin('delete from verd_private.live_sent');
+  const before = (await sent()).length;
+  const a = await user(), b = await user(), c = await user(), outsider = await user();
+  await vote(a, today, 0, n);
+  let msgs = await sent();
+  assert.equal(msgs.length, before + 1, 'an answer sends the totals');
+  assert.equal(msgs.at(-1).day, today);
+  assert.equal(msgs.at(-1).world.n, await answered());
+  if (await answered() < 10) assert.equal(msgs.at(-1).world.counts, null, 'under 10 answers: how many, never the split');
+  await lastSendAgo(1);
+  await vote(b, today, 1, n);
+  assert.equal((await sent()).length, before + 1, 'one second after a send, the next answer waits');
+  await admin(`update verd_private.live_sent set sent_at = now() + interval '1 hour' where day = $1`, [today]);   // hold sends while filling up
+  for (let k = await answered(); k < 12; k++) await admin('insert into public.votes (day, user_id, choice) values ($1, $2, 0)', [today, await user()]);
+  await lastSendAgo(4);
+  await vote(c, today, 1, n);
+  msgs = await sent();
+  assert.equal(msgs.length, before + 2, 'after 3 seconds the next answer sends again');
+  const w = msgs.at(-1).world;
+  assert.equal(w.n, await answered(), 'with every answer so far');
+  assert.equal(w.counts.length, n);
+  assert.equal(w.counts.reduce((x, y) => x + y, 0), w.n, 'and the split, now that there are 10');
+  // Who can hear it
+  assert.ok(await hear('authenticated', a, topic) > 0, 'someone who answered today hears today');
+  assert.equal(await hear('authenticated', outsider, topic), 0, 'someone who has not answered hears nothing');
+  assert.equal(await hear('anon', null, topic), 0, 'no sign-in, nothing');
+  const yesterday = 'results:' + day(today, -1), junk = 'results:2026-13-45';
+  await admin(`select realtime.send('{}'::jsonb, 'totals', $1, true), realtime.send('{}'::jsonb, 'totals', $2, true)`, [yesterday, junk]);
+  assert.equal(await hear('authenticated', a, yesterday), 0, 'a day you did not answer');
+  assert.equal(await hear('authenticated', a, junk), 0, 'a channel name that is not a day');
+  assert.equal(await hear('authenticated', a, 'friends:' + today), 0, 'any other channel');
+  await assert.rejects(as('authenticated', a, `insert into realtime.messages (topic, extension, event, payload, private)
+                                               values ($1, 'broadcast', 'totals', '{"world":{"n":999}}', true)`, [topic]),
+                       /row-level security|permission denied/, 'nobody but the database sends on it');
+  // Without Realtime an answer still goes in
+  await admin('alter function realtime.send(jsonb, text, text, boolean) rename to send_off');
+  try {
+    await lastSendAgo(4);
+    assert.ok((await vote(outsider, today, 0, n)).mine === 0, 'the vote counts even when the send fails');
+  } finally {
+    await admin('alter function realtime.send_off(jsonb, text, text, boolean) rename to send');
+  }
+});
+
+// ---------- Deleting an account ----------
+
+test('deleting your account removes the sign-in and everything that hangs off it, and takes your code off friend lists', async () => {
+  const me = await person({ username: 'gone_soon', name: 'Gone' }), f = await person(), other = await person();
+  const n = await todaysAnswers();
+  await befriend(me, f);
+  await vote(me.id, today, 0, n);
+  await call(me.id, 'block_user', [other.code]);
+  await call(me.id, 'report_user', [other.code, 'test']);
+  await call(other.id, 'report_user', [me.code, 'test']);
+  await call(me.id, 'decline_friend', [other.code]);
+  const tok = await call(me.id, 'my_invite');
+  await call(me.id, 'find_user', ['nobody_here']);
+  const post = await one(`insert into public.posts (user_id, body, scope, status) values ($1, 'my last post', 'world', 'approved') returning id`, [me.id]);
+  await admin(`insert into public.post_votes (post_id, user_id, v) values ($1, $2, 1)`, [post.id, f.id]);
+  await refused(call(me.id, 'delete_account'), /confirm first/, 'not without saying sure');
+  await refused(call(me.id, 'delete_account', [false]), /confirm first/, 'sure = false');
+  await denied(as('anon', null, 'select public.delete_account(true)'), 'the anon role');
+  assert.equal(await call(me.id, 'delete_account', [true]), 'deleted');
+  // Every column anywhere that points at a user: nothing left with this id
+  const refs = (await admin(`select kcu.table_schema as s, kcu.table_name as t, kcu.column_name as c
+                               from information_schema.referential_constraints rc
+                               join information_schema.key_column_usage kcu on kcu.constraint_name = rc.constraint_name
+                                                                            and kcu.constraint_schema = rc.constraint_schema
+                               join information_schema.constraint_column_usage ccu on ccu.constraint_name = rc.unique_constraint_name
+                                                                                   and ccu.constraint_schema = rc.unique_constraint_schema
+                              where ccu.table_schema = 'auth' and ccu.table_name = 'users'`)).rows;
+  assert.ok(refs.length >= 15, 'found the tables that point at users');
+  for (const { s, t, c } of refs) {
+    assert.equal((await one(`select count(*)::int as k from ${s}.${t} where ${c} = $1`, [me.id])).k, 0, `${s}.${t}.${c} still has the account`);
+  }
+  assert.equal((await one('select count(*)::int as k from auth.users where id = $1', [me.id])).k, 0, 'the sign-in is gone');
+  assert.equal((await one('select count(*)::int as k from public.friend_adds where code = $1', [me.code])).k, 0, 'the code is off every list');
+  assert.equal((await one('select count(*)::int as k from verd_private.lookups where user_id = $1', [me.id])).k, 0, 'searches too');
+  assert.deepEqual(await matchesOf(f, [me.code]), [], 'gone from their friends');
+  assert.equal(await call(f.id, 'find_user', ['gone_soon']), null, 'the username is free');
+  await refused(call(f.id, 'accept_invite', [tok]), /invite expired/, 'their invite link stops working');
+});
+
+// ---------- Locks ----------
+
+// Everything the browser may call. A new function has to be added here on purpose, after checking who may call it.
+const CALLABLE = {
+  anon: ['get_archive(before date, lim integer)', 'get_board(d date, n smallint, cc text, st text)', 'get_posts(cc text, st text, ci text)',
+         'get_question(d date)', 'get_results(d date, n smallint, cc text, st text, ci text)'],
+  authenticated: [
+    'accept_invite(tok text)', 'add_friend(c text)', 'ban_author(what text, iid bigint, for_days integer, why text)',
+    'ban_person(c text, for_days integer, why text)', 'block_user(c text)',
+    'cast_vote(d date, c smallint, n smallint, cc text, st text, ci text)', 'clear_username(c text)',
+    'create_comment(pid bigint, body text, cc text, st text, ci text)',
+    'create_post(body text, color smallint, scope text, cc text, st text, ci text, opt_a text, opt_b text, pics text[])',
+    'decline_friend(c text)', 'delete_account(sure boolean)', 'delete_mine(what text, iid bigint)', 'find_user(n text)',
+    'friend_match(codes text[])', 'friend_requests()', 'friends_votes(d date)', 'get_archive(before date, lim integer)',
+    'get_board(d date, n smallint, cc text, st text)', 'get_photos(pid bigint)', 'get_posts(cc text, st text, ci text)',
+    'get_question(d date)', 'get_results(d date, n smallint, cc text, st text, ci text)', 'import_votes(items jsonb)',
+    'judge_post(pid bigint, yes boolean, cc text, st text, ci text)', 'my_blocks()', 'my_invite()', 'my_profile()', 'my_votes()',
+    'question_queue()', 'queue_question(d date, q text, answers text[], topic text)', 'remove_friend(c text)',
+    'report_item(what text, iid bigint, cc text, st text, ci text)', 'report_user(c text, why text)', 'reported_people()',
+    'review_item(what text, iid bigint, decision text, why text)', 'review_queue()', 'set_avatar(a text)', 'set_birth(y integer, m integer)',
+    'set_friends(codes text[])', 'set_my_name(n text)', 'set_privacy(who_sees text, in_suggestions boolean)', 'set_username(n text)',
+    'suggest_question(q text, answers text[])', 'unblock_user(c text)', 'unqueue_question(d date)', 'username_check(n text)'],
+};
+
+test('every table is locked: row level security on, and no browser role can read or write one directly', async () => {
+  const rels = (await admin(`select n.nspname as s, c.relname as t, c.relkind as k, c.relrowsecurity as rls
+                               from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                              where c.relkind in ('r', 'p', 'v', 'm', 'f') and n.nspname in ('public', 'verd_private', 'verd_live')
+                              order by 1, 2`)).rows;
+  assert.ok(rels.filter(r => r.s === 'public').length >= 20, 'found the tables');
+  assert.deepEqual(rels.filter(r => !['r', 'p'].includes(r.k)).map(r => r.t), [], 'no views anyone could read through');
+  const u = await user();
+  for (const { s, t, rls } of rels) {
+    if (s === 'public') assert.ok(rls, `${s}.${t} has row level security off`);
+    for (const role of ['anon', 'authenticated']) {
+      for (const p of ['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) {
+        assert.equal((await one('select has_table_privilege($1, $2, $3) as ok', [role, `${s}.${t}`, p])).ok, false, `${role} may ${p} ${s}.${t}`);
+      }
+    }
+    await denied(as('authenticated', u, `select * from ${s}.${t} limit 1`), `reading ${s}.${t}`);
+    await denied(as('anon', null, `select * from ${s}.${t} limit 1`), `reading ${s}.${t} signed out`);
+  }
+  const seqs = (await admin(`select n.nspname || '.' || c.relname as q from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                              where c.relkind = 'S' and n.nspname in ('public', 'verd_private')`)).rows;
+  for (const { q } of seqs) {
+    for (const role of ['anon', 'authenticated']) {
+      assert.equal((await one(`select has_sequence_privilege($1, $2, 'usage') or has_sequence_privilege($1, $2, 'select')
+                                  or has_sequence_privilege($1, $2, 'update') as ok`, [role, q])).ok, false, `${role} may use ${q}`);
+    }
+  }
+});
+
+test('only the listed functions can be called from the browser, each runs with a fixed search path, and nothing private is callable', async () => {
+  const fns = (await admin(`select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as f,
+                                   has_function_privilege('anon', p.oid, 'execute') as anon,
+                                   has_function_privilege('authenticated', p.oid, 'execute') as auth,
+                                   p.prosecdef as definer, p.proconfig as cfg
+                              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                             where n.nspname = 'public' order by 1`)).rows;
+  assert.deepEqual(fns.filter(f => f.anon).map(f => f.f), CALLABLE.anon, 'signed out');
+  assert.deepEqual(fns.filter(f => f.auth).map(f => f.f), CALLABLE.authenticated, 'signed in (anonymous counts)');
+  for (const f of fns) assert.ok(f.definer && (f.cfg || []).includes('search_path=public'), f.f + ' runs without a fixed search path');
+  const hidden = (await admin(`select n.nspname || '.' || p.proname as f, has_function_privilege('anon', p.oid, 'execute') as anon,
+                                      has_function_privilege('authenticated', p.oid, 'execute') as auth
+                                 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                where n.nspname in ('verd_private', 'verd_live') order by 1`)).rows;
+  assert.deepEqual(hidden.filter(f => f.anon || f.auth).map(f => [f.f, f.anon, f.auth]), [['verd_live.may_hear', false, true]],
+                   'only the Realtime check, for signed-in people');
+  for (const [schema, role, usable] of [['verd_private', 'anon', false], ['verd_private', 'authenticated', false],
+                                        ['verd_live', 'anon', false], ['verd_live', 'authenticated', true]]) {
+    assert.equal((await one(`select has_schema_privilege($1, $2, 'usage') as ok`, [role, schema])).ok, usable, `${role} on ${schema}`);
+  }
+});

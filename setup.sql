@@ -2865,6 +2865,166 @@ grant execute on function public.ban_person(text, int, text) to authenticated;
 grant execute on function public.my_profile() to authenticated;
 grant execute on function public.get_posts(text, text, text) to anon, authenticated;
 
+-- ---------- supabase/migrations/20261129000400_friends_votes.sql ----------
+-- What your friends answered. Only mutual friends (each added the other, no block), and only for today once you
+-- have answered it yourself, or for a day that is over. A friend who set "only me" shows as answered, never what.
+
+create or replace function public.friends_votes(d date default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  t    date := verd_private.today();
+  k    date := coalesce(d, t);
+  mine smallint;
+  open boolean;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if k > t then
+    raise exception 'that question is not out yet' using errcode = '22023';
+  end if;
+  select v.choice into mine from public.votes v where v.day = k and v.user_id = uid;
+  open := k < t or mine is not null;
+  -- day; mine: your answer; open: whether answers show yet. friends: every friend, with whether they answered,
+  -- their answer (c) when open and they share it, and private when they set "only me". Answered ones first.
+  return jsonb_build_object(
+    'day', k,
+    'mine', mine,
+    'open', open,
+    'friends', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'code', p.code, 'username', p.username, 'avatar', p.avatar, 'name', p.name,
+               'answered', v.user_id is not null,
+               'private', p.vote_visibility = 'me',
+               'c', case when open and p.vote_visibility = 'friends' then v.choice end)
+             order by v.user_id is null, p.name nulls last, p.code)
+        from verd_private.friends_of(uid) f
+        join public.profiles p on p.id = f
+        left join public.votes v on v.day = k and v.user_id = p.id), '[]'::jsonb));
+end $$;
+
+revoke all on function public.friends_votes(date) from public, anon;
+grant execute on function public.friends_votes(date) to authenticated;
+
+-- ---------- supabase/migrations/20261129000500_live_counts.sql ----------
+-- Live counts. Each new answer sends the day's world totals to a private Realtime channel, results:<day>, at most
+-- once every 3 seconds per day. Only people who answered that day can join it (the policy on realtime.messages
+-- below), so nobody sees today's numbers before answering, and nobody can send on it. The totals follow the same
+-- rule as get_results: below 10 answers only how many answered, never the split. The app also refreshes the
+-- totals now and then, so answers that came in just after a send still show up.
+--
+-- Needs Supabase Realtime (realtime.send and realtime.messages). Without it votes still work: the send is skipped.
+
+create table if not exists verd_private.live_sent (
+  day     date primary key,
+  sent_at timestamptz not null
+);
+revoke all on verd_private.live_sent from public, anon, authenticated;
+
+create or replace function verd_private.send_live() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  last timestamptz;
+  n    smallint;
+begin
+  if new.day < verd_private.today() - 1 then
+    return null;   -- answers copied in for old days (import_votes) change nothing live
+  end if;
+  begin
+    select s.sent_at into last from verd_private.live_sent s where s.day = new.day;
+    if last > now() - interval '3 seconds' then
+      return null;
+    end if;
+    -- One sender at a time per day; anyone else skips rather than waits, so answering never slows down.
+    if not pg_try_advisory_xact_lock(7316, hashtext(new.day::text)) then
+      return null;
+    end if;
+    insert into verd_private.live_sent (day, sent_at) values (new.day, now())
+    on conflict (day) do update set sent_at = excluded.sent_at
+     where verd_private.live_sent.sent_at <= now() - interval '3 seconds';
+    if not found then
+      return null;
+    end if;
+    select coalesce(cardinality(q.answers), 4)::smallint into n from verd_private.question_for(new.day) q;
+    perform realtime.send(
+      jsonb_build_object('day', new.day, 'world', verd_private.level(new.day, coalesce(n, 4::smallint), 'world', null, null, null, true)),
+      'totals', 'results:' || new.day::text, true);
+  exception when others then
+    null;   -- live counts are extra: an answer never fails because of them
+  end;
+  return null;
+end $$;
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+
+drop trigger if exists votes_send_live on public.votes;
+create trigger votes_send_live after insert on public.votes for each row execute function verd_private.send_live();
+
+-- The policy check has to run as the browser's own role, so it lives in a schema the API doesn't publish.
+create schema if not exists verd_live;
+revoke all on schema verd_live from public, anon;
+grant usage on schema verd_live to authenticated;
+
+-- May the signed-in person hear this channel? Only results:<day>, and only after answering that day.
+create or replace function verd_live.may_hear(topic text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare
+  d date;
+begin
+  if topic is null or topic !~ '^results:[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+    return false;
+  end if;
+  begin
+    d := substring(topic from 9)::date;
+  exception when others then
+    return false;
+  end;
+  return exists (select 1 from public.votes v where v.user_id = auth.uid() and v.day = d);
+end $$;
+revoke all on function verd_live.may_hear(text) from public, anon;
+grant execute on function verd_live.may_hear(text) to authenticated;
+
+do $$
+begin
+  if to_regclass('realtime.messages') is not null then
+    drop policy if exists "verd: voters hear their day" on realtime.messages;
+    create policy "verd: voters hear their day" on realtime.messages for select to authenticated
+      using (realtime.messages.extension = 'broadcast' and verd_live.may_hear((select realtime.topic())));
+  end if;
+end $$;
+
+-- ---------- supabase/migrations/20261129000600_delete_account.sql ----------
+-- Deleting your account, for real: the sign-in itself and everything that hangs off it (answers, friends, invites,
+-- posts, comments, judgments, reports, blocks, settings) goes, through the cascades on auth.users. Your friend code
+-- is taken off everyone's friend lists too, so a future account that happens to get the same code inherits nothing.
+-- The app asks first and signs out after. Results for past days lose these answers, as promised.
+
+create or replace function public.delete_account(sure boolean default false)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  mine text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if sure is not true then
+    raise exception 'confirm first' using errcode = '22023';
+  end if;
+  select p.code into mine from public.profiles p where p.id = uid;
+  if mine is not null then
+    delete from public.friend_adds f where f.code = mine;
+  end if;
+  delete from verd_private.lookups l where l.user_id = uid;
+  delete from auth.users u where u.id = uid;
+  return 'deleted';
+end $$;
+
+revoke all on function public.delete_account(boolean) from public, anon;
+grant execute on function public.delete_account(boolean) to authenticated;
+
 -- ---------- Done ----------
 -- Tells the API about these functions straight away, then says which version just ran: the SQL Editor shows this
 -- line as the result. "Success. No rows returned" instead means an older copy of this file ran.
