@@ -33,21 +33,25 @@ exists, on the separate test project.
    account's streak and whether you're an editor.
 5. **Safety.** `blocks`, `block_user` / `unblock_user` / `my_blocks`. A block ends the friendship both ways and
    hides both people from each other in requests, friend lists, matches, username lookups, invites, posts,
-   comments and photos. `friend_declines`, `decline_friend`, `remove_friend`. Friend requests are limited per
-   hour. `user_reports`, `report_user`, and `reported_people` for moderators.
+   comments and photos. `friend_declines`, `decline_friend`, `remove_friend`, and `add_friend` (one code: a
+   request or a yes). New friend requests are limited per hour; `set_friends`, which the current app uses,
+   saves the extra ones on a later save instead of failing. `user_reports`, `report_user`, and for moderators
+   `reported_people`, `ban_person` and `clear_username`.
 6. **Friends' votes.** `friends_votes(day)`: only after you vote (or for past days), only mutual friends, never
    across a block, and the answer only when that friend allows it.
 7. **Live counts.** A trigger on votes sends the world totals to the private channel `results:<day>` at most
    once every 3 seconds, and a vote never fails because of it. A policy on `realtime.messages` lets only
    people who voted that day receive it. Totals only, the same minimums as `get_results`.
-8. **Delete account.** `delete_account()` removes the account and everything tied to it, including other
+8. **Delete account.** `delete_account(sure)` removes the account and everything tied to it, including other
    people's adds of its friend code.
 9. **Test project.** `test-project.yml` installs `setup.sql` on the test project and runs
    `tests/test-project.mjs` there: real anonymous sign-in, the privacy attacks, double voting, blocks,
    friends' votes, live-count access and account deletion. It refuses to run against the live project and
-   skips with a note until the test project's settings exist.
+   skips with a note until the test project's settings exist: in GitHub, Settings > Secrets and variables >
+   Actions, the variables `TEST_SUPABASE_URL` and `TEST_SUPABASE_KEY` (its publishable key) and the secret
+   `TEST_DB_URL` (its Session pooler connection string).
 
 ## Done when
 
-All local suites pass (the 110 existing tests and the new ones), the test-project run passes once it's set
-up, and the checkpoint report lists every test with its result.
+All local suites pass (the 110 tests from before and 25 new ones, 135 in all), the 8 test-project checks pass
+once it's set up, and the checkpoint report lists every test with its result.
