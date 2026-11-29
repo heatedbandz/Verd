@@ -240,3 +240,245 @@ test('only editors queue questions, only for days still to come, and the queue s
   await refused(call(ed, 'unqueue_question', [today]), /only days still to come/, 'today stays');
   assert.equal((await one('select count(*)::int as k from public.questions where active_date = $1', [today])).k, 1);
 });
+
+// ---------- People ----------
+
+// A player with a profile (and a username or name when given). real: signed in with Google.
+async function person({ real = true, username = null, name = null } = {}) {
+  const id = await user(real);
+  const code = (await call(id, 'my_profile')).code;
+  if (username) await call(id, 'set_username', [username]);
+  if (name) await call(id, 'set_my_name', [name]);
+  return { id, code };
+}
+const befriend = async (a, b) => { await call(a.id, 'add_friend', [b.code]); await call(b.id, 'add_friend', [a.code]); };
+const requestsOf = async u => (await as('authenticated', u.id, 'select * from public.friend_requests()')).rows;
+const matchesOf = async (u, codes) => (await as('authenticated', u.id, 'select * from public.friend_match($1)', [codes])).rows;
+
+test('usernames: only for accounts signed in with Google, 3 to 20 of a-z 0-9 _, nothing reserved or rude, one owner each', async () => {
+  const anonymous = await user(), a = await realAccount(), b = await realAccount();
+  await denied(as('anon', null, "select public.set_username('someone_x')"), 'the anon role sets a username');
+  await denied(as('anon', null, "select public.username_check('someone_x')"), 'the anon role checks a username');
+  await refused(call(anonymous, 'set_username', ['anon_kid']), /sign in with Google first/, 'an anonymous account takes a username');
+  await refused(call(anonymous, 'username_check', ['anon_kid']), /sign in with Google first/, 'an anonymous account checks one');
+  assert.equal(await call(a, 'set_username', ['  @Sam_Lee ']), 'sam_lee', 'cleaned: no @, no spaces, lower case');
+  for (const bad of ['ab', '1234', 'sam-lee', 'sam lee', 'x'.repeat(21), 'émile', '']) {
+    await refused(call(b, 'set_username', [bad]), /bad username/, `"${bad}"`);
+  }
+  for (const no of ['admin', 'Verd', 'moderator', 'support']) await refused(call(b, 'set_username', [no]), /username not allowed/, no);
+  for (const rude of ['n1gga', 'big_fag', 'horny_teen', 'call_5551234567']) {
+    await refused(call(b, 'set_username', [rude]), /blocked words/, rude);
+  }
+  await refused(call(b, 'set_username', ['SAM_LEE']), /username taken/, 'taken, whatever the case');
+  assert.equal(await call(a, 'set_username', ['sam_lee']), 'sam_lee', 'keeping your own is fine');
+  assert.equal(await call(a, 'set_username', ['sam_l']), 'sam_l');
+  assert.equal(await call(b, 'set_username', ['sam_lee']), 'sam_lee', 'an old username is free again');
+  assert.equal((await call(b, 'my_profile')).username, 'sam_lee');
+  // The check while someone picks one
+  assert.deepEqual(await call(b, 'username_check', ['fresh_pick']), { name: 'fresh_pick', ok: true, why: null, suggestions: [] });
+  assert.equal((await call(b, 'username_check', ['sam_lee'])).ok, true, 'your own is yours');
+  const taken = await call(b, 'username_check', ['Sam_L']);
+  assert.equal(taken.ok, false); assert.equal(taken.why, 'username taken');
+  assert.ok(taken.suggestions.length >= 1 && taken.suggestions.length <= 3, 'a few free ones like it');
+  for (const s of taken.suggestions) {
+    assert.match(s, /^[a-z0-9_]{3,20}$/);
+    assert.equal((await one('select count(*)::int as n from public.profiles where username = $1', [s])).n, 0, s + ' is free');
+  }
+  assert.equal((await call(b, 'username_check', ['admin'])).why, 'username not allowed');
+  assert.deepEqual(await call(b, 'username_check', ['n1gga']), { name: 'n1gga', ok: false, why: 'blocked words', suggestions: [] },
+                   'nothing suggested from a slur');
+  const c = await realAccount();
+  for (let i = 0; i < 120; i++) await call(c, 'username_check', ['pick_' + i]);
+  await refused(call(c, 'username_check', ['pick_x']), /enough searches/, 'the 121st check in an hour');
+});
+
+test('pictures and privacy: one of the listed emoji, and answers seen by friends unless set to only me', async () => {
+  const u = await user();
+  assert.equal(await call(u, 'set_avatar', ['🦊']), '🦊');
+  for (const bad of ['💩', '<b>', '🦊🦊', 'fox']) await refused(call(u, 'set_avatar', [bad]), /bad avatar/, bad);
+  const p = await call(u, 'my_profile');
+  assert.equal(p.avatar, '🦊');
+  assert.equal(p.who_sees, 'friends', 'friends see your answers unless you say otherwise');
+  assert.equal(p.in_suggestions, true);
+  assert.equal(p.username, null); assert.equal(p.editor, false); assert.equal(p.streak, 0);
+  assert.deepEqual(await call(u, 'set_privacy', ['me']), { who_sees: 'me', in_suggestions: true });
+  assert.deepEqual((await as('authenticated', u, 'select public.set_privacy(in_suggestions => false) as r')).rows[0].r,
+                   { who_sees: 'me', in_suggestions: false }, 'leaving one out keeps it');
+  await refused(call(u, 'set_privacy', ['everyone']), /bad setting/, 'everyone is not a choice');
+  assert.equal(await call(u, 'set_avatar', [null]), null);
+  await denied(as('anon', null, "select public.set_avatar('🦊')"), 'the anon role sets a picture');
+  await denied(as('anon', null, "select public.set_privacy('me')"), 'the anon role sets privacy');
+});
+
+test('finding someone by @username: the exact name only, a few searches an hour, never across a block', async () => {
+  const a = await person({ username: 'river_k', name: 'River' }), b = await person({ real: false });
+  const c = await person({ username: 'cedar_k' });
+  const find = (u, n) => call(u.id, 'find_user', [n]);
+  await denied(as('anon', null, "select public.find_user('river_k')"), 'the anon role searches');
+  assert.deepEqual(await find(b, 'river_k'), { code: a.code, username: 'river_k', avatar: null, name: null, mutual_friends: 0,
+                                               friends: false, you_asked: false, they_asked: false }, 'a stranger: no name');
+  assert.equal((await find(b, '  @RIVER_K ')).code, a.code, 'typed with @, spaces or capitals');
+  assert.equal(await find(b, 'river'), null, 'no partial matches');
+  assert.equal(await find(b, 'river_%'), null, 'no patterns');
+  assert.equal(await find(a, 'river_k'), null, 'never yourself');
+  await call(a.id, 'add_friend', [b.code]);
+  const asked = await find(b, 'river_k');
+  assert.equal(asked.name, 'River', 'they added you, so you see their name');
+  assert.equal(asked.they_asked, true);
+  await befriend(a, c); await befriend(b, c); await call(b.id, 'add_friend', [a.code]);
+  const fr = await find(b, 'river_k');
+  assert.equal(fr.friends, true); assert.equal(fr.mutual_friends, 1, 'one friend in common');
+  // A few an hour: 10 without signing in, 60 with Google
+  const d = await person({ real: false }), e = await person();
+  for (let i = 0; i < 10; i++) await find(d, 'nobody_' + i);
+  await refused(find(d, 'river_k'), /enough searches/, 'the 11th search in an hour, not signed in');
+  for (let i = 0; i < 60; i++) await find(e, 'nobody_' + i);
+  await refused(find(e, 'river_k'), /enough searches/, 'the 61st search in an hour, with Google');
+  await admin(`update verd_private.lookups set at = now() - interval '61 minutes' where user_id = $1`, [d.id]);
+  assert.equal((await find(d, 'river_k')).code, a.code, 'an hour later it works again');
+  // A block either way and they look like nobody has the name
+  await call(a.id, 'block_user', [b.code]);
+  assert.equal(await find(b, 'river_k'), null, 'blocked by them');
+  await call(a.id, 'block_user', [c.code]);
+  assert.equal(await find(a, 'cedar_k'), null, 'someone you blocked');
+});
+
+test('adding a friend: a request or a yes, at most 50, a few new requests an hour, and a no or a removal sticks', async () => {
+  const a = await person({ name: 'Ash' }), b = await person({ name: 'Bo', username: 'bo_b' });
+  const add = (u, code) => call(u.id, 'add_friend', [code]);
+  assert.deepEqual(await add(a, b.code), { code: b.code, username: 'bo_b', avatar: null, name: null, status: 'requested' });
+  assert.deepEqual((await requestsOf(b)).map(r => [r.code, r.name]), [[a.code, 'Ash']]);
+  assert.deepEqual(await add(b, a.code), { code: a.code, username: null, avatar: null, name: 'Ash', status: 'friends' });
+  assert.equal((await add(a, b.code)).status, 'friends', 'adding again changes nothing');
+  assert.equal((await matchesOf(a, [b.code]))[0].username, 'bo_b', 'friends see each other\'s username');
+  await refused(add(a, a.code), /no such person/, 'yourself');
+  await refused(add(a, 'ZZZZZZ'), /no such person/, 'a code nobody has');
+  await refused(add(a, 'junk'), /no such person/, 'not a code');
+  await denied(as('anon', null, "select public.add_friend('AAAAAA')"), 'the anon role adds a friend');
+  // Saying no
+  const c = await person(), d = await person();
+  await add(c, d.code);
+  assert.equal(await call(d.id, 'decline_friend', [c.code]), 'declined');
+  assert.deepEqual(await requestsOf(d), [], 'a no hides the request');
+  await call(c.id, 'set_friends', [[d.code]]);   // c's app saves its list again
+  assert.deepEqual(await requestsOf(d), [], 'and it stays hidden');
+  assert.equal((await add(d, c.code)).status, 'friends', 'until d adds c after all');
+  // Removing a friend
+  assert.equal(await call(a.id, 'remove_friend', [b.code]), 'removed');
+  assert.deepEqual(await matchesOf(a, [b.code]), []);
+  assert.deepEqual(await matchesOf(b, [a.code]), [], 'over for both');
+  assert.equal((await add(b, a.code)).status, 'requested', 'b can ask again');
+  assert.deepEqual(await requestsOf(a), [], 'but a removed b, so a does not see it');
+  assert.equal((await add(a, b.code)).status, 'friends', 'until a adds b back');
+  // 20 new requests an hour; saying yes is never limited
+  const e = await person(), strangers = [];
+  for (let i = 0; i < 21; i++) strangers.push(await person({ real: false }));
+  for (let i = 0; i < 20; i++) await add(e, strangers[i].code);
+  await refused(add(e, strangers[20].code), /enough friend requests/, 'the 21st new request in an hour');
+  const fan = await person(); await add(fan, e.code);
+  assert.equal((await add(e, fan.code)).status, 'friends', 'a yes after the limit');
+  await admin(`update public.friend_adds set added_at = now() - interval '61 minutes' where user_id = $1`, [e.id]);
+  assert.equal((await add(e, strangers[20].code)).status, 'requested', 'an hour later');
+  // Blocked from posting by a moderator: no new requests, yeses still work
+  const f = await person(), g = await person(), h = await person();
+  await admin('insert into public.bans (user_id, reason) values ($1, $2)', [f.id, 'test']);
+  await refused(add(f, g.code), /paused/, 'a banned account asks a stranger');
+  assert.equal(await call(f.id, 'set_friends', [[g.code]]), 0, 'or saves a stranger in its list');
+  await add(h, f.code);
+  assert.equal((await add(f, h.code)).status, 'friends', 'a banned account can still say yes');
+  // A full list
+  const k = await person();
+  await admin(`insert into public.friend_adds (user_id, code)
+               select $1, 'FULL' || chr(65 + i / 24) || chr(65 + i % 24) from generate_series(0, 49) i`, [k.id]);
+  await refused(add(k, a.code), /friend list is full/, 'the 51st');
+});
+
+test('blocking: the friendship and requests end, both people vanish for each other everywhere, and the list keeps only what you saw', async () => {
+  const a = await person({ name: 'Ari', username: 'ari_x' }), b = await person({ name: 'Bex', username: 'bex_x' });
+  const c = await person({ name: 'Cy', username: 'cy_x' }), d = await person({ name: 'Dee', username: 'dee_x' });
+  await befriend(a, b);
+  await call(c.id, 'add_friend', [a.code]);   // c asked a, so a saw c's name
+  const tok = await call(a.id, 'my_invite');
+  const post = (u, scope, body) =>
+    one(`insert into public.posts (user_id, body, scope, status, country) values ($1, $2, $3, 'approved', 'US') returning id`, [u.id, body, scope])
+      .then(r => Number(r.id));
+  const feed = async u => (await call(u.id, 'get_posts', ['US'])).posts;
+  const ids = async u => (await feed(u)).map(p => Number(p.id));
+  const commentsOn = async (u, pid) => (await feed(u)).find(p => Number(p.id) === pid).comments.length;
+  const bWorld = await post(b, 'world', 'Is a hot dog a sandwich?'), bFriends = await post(b, 'friends', 'Pizza tonight?');
+  const dWorld = await post(d, 'world', 'Is cereal a soup?');
+  await admin(`insert into public.comments (post_id, user_id, body, status) values ($1, $2, 'obviously not', 'approved')`, [dWorld, b.id]);
+  assert.ok((await ids(a)).includes(bWorld) && (await ids(a)).includes(bFriends), 'before: a sees both of b\'s posts');
+  assert.equal(await commentsOn(a, dWorld), 1, 'and b\'s comment');
+
+  assert.equal(await call(a.id, 'block_user', [b.code]), 'blocked');
+  assert.deepEqual(await matchesOf(a, [b.code]), []);
+  assert.deepEqual(await matchesOf(b, [a.code]), [], 'the friendship is over both ways');
+  assert.equal((await one(`select count(*)::int as n from public.friend_adds
+                            where (user_id = $1 and code = $2) or (user_id = $3 and code = $4)`, [a.id, b.code, b.id, a.code])).n, 0);
+  await refused(call(b.id, 'add_friend', [a.code]), /no such person/, 'b adds a');
+  await refused(call(a.id, 'add_friend', [b.code]), /no such person/, 'a adds b');
+  assert.equal(await call(b.id, 'set_friends', [[a.code]]), 0, 'the current app saving a in b\'s list');
+  assert.deepEqual((await requestsOf(a)).map(r => r.code), [c.code], 'only c\'s request is left');
+  assert.equal(await call(b.id, 'find_user', ['ari_x']), null);
+  assert.equal(await call(a.id, 'find_user', ['bex_x']), null);
+  await refused(call(b.id, 'accept_invite', [tok]), /invite expired/, 'b opens a\'s invite link');
+  const after = await ids(a);
+  assert.ok(!after.includes(bWorld) && !after.includes(bFriends), 'a no longer sees b\'s posts');
+  assert.equal(await commentsOn(a, dWorld), 0, 'or b\'s comments under other posts');
+  assert.equal(await commentsOn(d, dWorld), 1, 'everyone else still does');
+  const aWorld = await post(a, 'world', 'Cats or dogs?');
+  assert.ok(!(await ids(b)).includes(aWorld), 'b does not see a\'s posts either');
+  assert.ok((await ids(d)).includes(aWorld));
+  await refused(call(b.id, 'judge_post', [aWorld, true]), /no such post/, 'b judges a\'s post');
+
+  await call(a.id, 'block_user', [c.code]);
+  await call(a.id, 'block_user', [d.code]);   // a only had d's code
+  assert.deepEqual((await call(a.id, 'my_blocks')).map(x => [x.code, x.username, x.name]),
+                   [[d.code, null, null], [c.code, 'cy_x', 'Cy'], [b.code, 'bex_x', 'Bex']],
+                   'newest first, and only what a could already see: nothing about d');
+  assert.equal(await call(a.id, 'unblock_user', [b.code]), 'unblocked');
+  assert.deepEqual((await call(a.id, 'my_blocks')).map(x => x.code), [d.code, c.code]);
+  assert.deepEqual(await matchesOf(a, [b.code]), [], 'unblocking does not make them friends again');
+  assert.equal((await call(b.id, 'add_friend', [a.code])).status, 'requested', 'but b can ask again');
+  await refused(call(a.id, 'block_user', [a.code]), /no such person/, 'yourself');
+  await denied(as('anon', null, "select public.block_user('AAAAAA')"), 'the anon role blocks');
+  await denied(as('authenticated', a.id, 'select * from public.blocks'), 'reading blocks');
+  await denied(as('authenticated', a.id, 'select * from public.friend_declines'), 'reading declines');
+});
+
+test('reporting a person: one report each, a few a day, and moderators see who was reported but never by whom', async () => {
+  const mod = await person(), r = await person(), x = await person({ username: 'x_mark', name: 'Xan' });
+  await admin('insert into public.moderators (user_id) values ($1)', [mod.id]);
+  assert.equal(await call(r.id, 'report_user', [x.code, 'mean to me']), 'reported');
+  assert.equal(await call(r.id, 'report_user', [x.code, '  said rude things  ']), 'reported');
+  assert.deepEqual((await admin('select reason from public.user_reports where reported = $1', [x.id])).rows, [{ reason: 'said rude things' }],
+                   'one report per person, with the newest reason');
+  const r2 = await person();
+  await call(r2.id, 'report_user', [x.code, 'he is a n1gga']);
+  assert.equal((await one('select reason from public.user_reports where reporter = $1', [r2.id])).reason, null, 'a slur in a reason is not kept');
+  await refused(call(r.id, 'report_user', [r.code]), /no such person/, 'yourself');
+  const many = await person();
+  for (let i = 0; i < 10; i++) await call(many.id, 'report_user', [(await person({ real: false })).code]);
+  await refused(call(many.id, 'report_user', [x.code]), /enough reports/, 'the 11th report today');
+  await refused(call(r.id, 'reported_people'), /moderators only/, 'a player reads reports');
+  const seen = await call(mod.id, 'reported_people');
+  const xs = seen.find(p => p.code === x.code);
+  assert.equal(xs.reports, 2); assert.equal(xs.username, 'x_mark'); assert.deepEqual(xs.reasons, ['said rude things']);
+  assert.equal(xs.blocked, false); assert.deepEqual(xs.track, { approved: 0, turned_down: 0 });
+  const text = JSON.stringify(seen);
+  for (const secret of [r.id, r2.id, x.id, 'Xan', '@example.com']) assert.ok(!text.includes(secret), 'reports show ' + secret);
+  // Blocking them from posting and from sending friend requests
+  const waiting = await one(`insert into public.posts (user_id, body, scope) values ($1, 'hello world', 'world') returning id`, [x.id]);
+  await refused(call(r.id, 'ban_person', [x.code, 3, 'spam']), /moderators only/, 'a player bans');
+  assert.equal(await call(mod.id, 'ban_person', [x.code, 3, 'spam']), 'blocked');
+  assert.equal((await one('select status from public.posts where id = $1', [waiting.id])).status, 'rejected', 'their waiting post is turned down');
+  assert.equal((await call(mod.id, 'reported_people')).find(p => p.code === x.code).blocked, true);
+  assert.equal((await call(x.id, 'my_profile')).blocked, true);
+  await refused(call(x.id, 'add_friend', [r.code]), /paused/, 'no new friend requests while blocked');
+  await refused(call(mod.id, 'ban_person', [mod.code]), /moderators cannot be blocked/, 'a moderator');
+  await refused(call(r.id, 'clear_username', [x.code]), /moderators only/, 'a player clears a username');
+  assert.equal(await call(mod.id, 'clear_username', [x.code]), 'cleared');
+  assert.equal((await call(x.id, 'my_profile')).username, null, 'a username that is not OK can be taken away');
+  await denied(as('authenticated', r.id, 'select * from public.user_reports'), 'reading reports');
+});
