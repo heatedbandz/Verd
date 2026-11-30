@@ -212,7 +212,7 @@ test('invites: no account just for opening one, and a match needs both of you to
   const { p, ctx, errors } = await page({}, '#f=' + fcode + '&n=Jay');
   assert.ok(!fake.calls.includes('POST /auth/v1/signup'), 'opening an invite made an account: ' + fake.calls.join(', '));
   await p.click('#navMe'); await p.waitForTimeout(500);
-  assert.match(await p.innerText('#flist'), /Jay\s+Matches start after your first answer\./);
+  assert.match(await p.innerText('#flist'), /Jay\s+They get your request after your first answer\./);
   await p.click('#navHome'); await p.waitForTimeout(300); await tap(p, 0); await p.waitForTimeout(1500);
   const rows = (await fake.pool.query('select user_id from public.friend_adds where code = $1', [fcode])).rows;
   assert.equal(rows.length, 1, 'the database got your friend list once you had an account');
@@ -223,7 +223,7 @@ test('invites: no account just for opening one, and a match needs both of you to
   await fake.pool.query('insert into public.friend_adds (user_id, code) values ($1, $2)', [friend, mycode]);
   for (const [d, c] of [[1, 0], [2, 0], [3, 1]]) await fake.pool.query('insert into public.votes (day, user_id, choice, country) values ($1, $2, $3, $4) on conflict do nothing', [day(today, -d), me, c, 'US']);
   await p.click('#navHome'); await p.waitForTimeout(300); await p.click('#navMe'); await p.waitForTimeout(900);
-  assert.match(await p.innerText('#flist'), /Jay\s+67% match/);
+  assert.match(await p.innerText('#flist'), /Jay[^\n]*\n[^\n]*\n67%\s+match/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -248,13 +248,17 @@ test('friend requests: someone who added you shows up on Me with a dot, and Acce
   assert.equal((await fake.pool.query('select count(*)::int as n from public.friend_adds where user_id = $1 and code = $2', [me, fcode])).rows[0].n, 1, 'accepting adds them back');
   assert.match(await p.innerText('#flist'), /Jay/); assert.doesNotMatch(await p.innerText('#flist'), new RegExp(fcode), 'a name, not a code');
   assert.doesNotMatch(await p.innerText('#flist'), /Waiting for them/, 'they added you, so it is mutual');
-  // Not now hides a request on this phone
+  // Not now hides the request on every phone, and they aren't told
   const other = await newUser(), ocode = (await fake.pool.query('select verd_private.ensure_profile($1) as c', [other])).rows[0].c;
   await fake.pool.query('insert into public.friend_adds (user_id, code) values ($1, $2)', [other, mycode]);
   await p.reload(); await p.waitForTimeout(1500); await p.click('#navMe'); await p.waitForSelector('#freqs:not([hidden])');
   assert.match(await p.innerText('#freqs'), /Someone/, 'no name yet'); assert.doesNotMatch(await p.innerText('#freqs'), new RegExp(ocode));
-  await p.click('#freqs button:text-is("Not now")'); await p.waitForTimeout(300);
+  await p.click('#freqs button:text-is("Not now")'); await p.waitForTimeout(800);
   assert.equal(await p.$eval('#freqs', e => e.hidden), true);
+  assert.match(await p.innerText('#toast'), /Request hidden\. They aren't told\./);
+  assert.equal((await fake.pool.query('select count(*)::int as n from public.friend_declines where user_id = $1 and from_user = $2', [me, other])).rows[0].n, 1);
+  await p.reload(); await p.waitForTimeout(1500); await p.click('#navMe'); await p.waitForTimeout(700);
+  assert.equal(await p.$eval('#freqs', e => e.hidden), true, 'it stays hidden');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -270,9 +274,15 @@ test('friends added before Verd went live are asked for a new link, their stand-
   const list = await p.innerText('#flist');
   assert.match(list, /Jay\s+Added before Verd went live\. Send them your new invite link\./);
   assert.match(list, new RegExp('Sam\\s+Request sent\\. Waiting for them to accept\\.'));
-  await p.click('#flist button[aria-label="Remove Sam"]'); await p.waitForTimeout(800);
-  assert.deepEqual(await sent(), [], 'removing a friend takes them off your list in the database too');
+  // A request you sent is taken back from its sheet; a stand-in is removed with its ×
+  await p.click('#flist .pmain:has-text("Sam")'); await p.waitForSelector('#ppl:not([hidden])');
+  assert.match(await p.innerText('#ppl'), /Request sent[\s\S]*Waiting for them to accept\./);
+  await p.click('#ppl button:text-is("Take back request")'); await p.waitForTimeout(800);
+  assert.deepEqual(await sent(), [], 'taking back a request takes them off your list in the database too');
   assert.doesNotMatch(await p.innerText('#flist'), /Sam/);
+  await p.click('#flist button[aria-label="Remove Jay"]'); await p.waitForTimeout(300);
+  assert.doesNotMatch(await p.innerText('#flist'), /Jay/);
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('es_friends'))), []);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

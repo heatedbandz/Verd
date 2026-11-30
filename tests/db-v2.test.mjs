@@ -572,7 +572,7 @@ test('the friends list: friends with how often you agree and whether they answer
     { code: ana.code, username: 'ana_a', avatar: '🦊', name: 'Ana', shared: 3, agree: 2, answered: true, private: true, mutual_friends: 1 },
     { code: ben.code, username: null, avatar: null, name: 'Ben', shared: 2, agree: null, answered: false, private: false, mutual_friends: 1 }],
     'agreement only from 3 shared answers, today only as answered or not, and the friends you share');
-  assert.deepEqual(l.sent.map(s => [s.code, s.username, s.avatar, s.name]), [[dot.code, 'dot_d', '🐼', undefined]], 'a request you sent: never their name');
+  assert.deepEqual(l.sent.map(s => [s.code, s.username, s.avatar, s.name, s.invited]), [[dot.code, 'dot_d', '🐼', undefined, false]], 'a request you sent: never their name');
   assert.ok(Number.isInteger(l.sent[0].t));
   assert.deepEqual(l.requests.map(r => [r.code, r.name, r.username, r.mutual_friends, r.invited]), [[eve.code, 'Eve', 'eve_e', 1, false]]);
   assert.equal(l.blocked, 0);
@@ -592,6 +592,10 @@ test('the friends list: friends with how often you agree and whether they answer
   const after = await list();
   assert.deepEqual([after.friends, after.requests], [[], []]);
   assert.equal(after.blocked, 1, 'how many you blocked, not who blocked you');
+  // Joined from someone's invite link: waiting for their app to add you back, and the list says so
+  const cat = await person({ name: 'Cat', username: 'cat_c' });
+  await call(me.id, 'accept_invite', [await call(cat.id, 'my_invite')]);
+  assert.deepEqual((await list()).sent.map(s => [s.code, s.invited]), [[cat.code, true]]);
   // Somebody with no friend code yet, and the browser signed out
   assert.deepEqual(await call(await user(), 'my_friends'), { friends: [], sent: [], requests: [], suggestions: [], blocked: 0 });
   await denied(as('anon', null, 'select public.my_friends()'), 'the anon role');

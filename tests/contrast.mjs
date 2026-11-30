@@ -72,3 +72,34 @@ test('the bar on pages: icons over the frosted page colour, in light and dark', 
     }
   }
 });
+
+test('the friends screens: the person sheet, the switch and the two-way choice on Me, and the line, chips and bars in the feed', () => {
+  // The person sheet: its text, the red actions and the buttons, on its dark colours
+  for (const [fg, bg] of [['dark-ink', 'dark'], ['dark-ink', 'dark-2'], ['dark-ink', 'dark-3'], ['dark-muted', 'dark'], ['dark-muted', 'dark-2'],
+                          ['bad-ink', 'dark'], ['dark-btn', 'bad-ink'], ['dark-btn', 'dark-ink']]){
+    const r = ratio(rgb(light[fg]), rgb(light[bg]));
+    assert.ok(r >= AA, `${fg} on ${bg} is ${r.toFixed(2)}`);
+  }
+  for (const [name, t] of [['light', light], ['dark', dark]]){
+    // Show me in suggestions: the knob against its track, off and on, and the track against the card
+    for (const track of ['muted', 'accent-ink']){
+      assert.ok(ratio(rgb(t.bg), rgb(t[track])) >= UI, `${name}: knob on ${track} is ${ratio(rgb(t.bg), rgb(t[track])).toFixed(2)}`);
+      assert.ok(ratio(rgb(t[track]), rgb(t.surface)) >= UI, `${name}: ${track} track on the card`);
+    }
+    // Who sees your answers: the picked side against the other, and both labels
+    assert.ok(ratio(rgb(t.ink), rgb(t['surface-2'])) >= AA, `${name}: picked side, and the other label`);
+    assert.ok(ratio(rgb(t.bg), rgb(t.ink)) >= AA, `${name}: the picked label`);
+  }
+  // A friend's picture without an emoji shows their initial: white on every slide colour's first end
+  for (const [c0] of COLORS) assert.ok(ratio(WHITE, rgb(c0)) >= AA, `initial on ${c0}: ${ratio(WHITE, rgb(c0)).toFixed(2)}`);
+  // In the feed: the friends line and the chips are white on a dark pill, and the bars white on their track
+  const bgOf = sel => rgb(html.match(new RegExp('\\n' + sel.replace(/\./g, '\\.') + '\\{[^}]*?background:(rgba\\([^)]+\\))'))[1]);
+  for (const sel of ['.fline', '.fchip']) for (const pair of COLORS) for (const c of pair){
+    const behind = over(rgb(light.sheen), rgb(c)), r = ratio(WHITE, over(bgOf(sel), behind));
+    assert.ok(r >= AA, `${sel} on ${c}: ${r.toFixed(2)}`);
+  }
+  for (const pair of COLORS) for (const c of pair){
+    const r = ratio(WHITE, over(rgb(light.fill), over(rgb(light.sheen), rgb(c))));
+    assert.ok(r >= UI, `a friends bar on ${c}: ${r.toFixed(2)}`);
+  }
+});

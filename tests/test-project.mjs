@@ -155,6 +155,8 @@ test('friends: a request and a yes, friends\' answers only after answering, and 
   assert.equal((await call('add_friend', { c: b.code }, a.token)).status, 'requested');
   assert.deepEqual((await call('friend_requests', {}, b.token)).map(r => r.code), [a.code]);
   assert.equal((await call('add_friend', { c: a.code }, b.token)).status, 'friends');
+  const list = await call('my_friends', {}, a.token);
+  assert.deepEqual([list.friends.map(f => f.code), list.sent, list.requests], [[b.code], [], []], 'one list, from the database');
   await call('cast_vote', { d: q.day, c: 1, n, cc: 'US' }, b.token);
   const shut = await call('friends_votes', {}, a.token);
   assert.equal(shut.open, false);
@@ -165,6 +167,8 @@ test('friends: a request and a yes, friends\' answers only after answering, and 
   assert.deepEqual((await call('friends_votes', {}, a.token)).friends.map(f => [f.code, f.private, f.c]), [[b.code, true, null]], 'only me');
   assert.equal(await call('block_user', { c: a.code }, b.token), 'blocked');
   assert.deepEqual((await call('friends_votes', {}, a.token)).friends, [], 'blocked: gone');
+  assert.deepEqual((await call('my_friends', {}, a.token)).friends, [], 'and off the list');
+  assert.equal((await call('my_friends', {}, b.token)).blocked, 1);
   assert.ok((await rpc('add_friend', { c: b.code }, a.token)).status >= 400, 'and a can\'t add b again');
   const anon = await rpc('set_username', { n: 'test_name' }, a.token);
   assert.match(anon.text, /sign in with Google first/, 'anonymous accounts get no username');

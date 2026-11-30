@@ -74,7 +74,7 @@ const store = {
   get(k, d){ try{ const v = localStorage.getItem("es_"+k); return v == null ? d : JSON.parse(v);}catch{ return d; } },
   set(k, v){ try{ localStorage.setItem("es_"+k, JSON.stringify(v)); }catch{} }
 };
-function toast(msg){ const t=$("toast"); t.textContent=msg; t.hidden=false; requestAnimationFrame(()=>t.classList.add("show")); clearTimeout(toast.h); toast.h=setTimeout(()=>{ t.classList.remove("show"); setTimeout(()=>{ if(!t.classList.contains("show")) t.hidden=true; },250); },2400); }
+function toast(msg){ const t=$("toast"); toast.at=Date.now(); t.textContent=msg; t.hidden=false; requestAnimationFrame(()=>t.classList.add("show")); clearTimeout(toast.h); toast.h=setTimeout(()=>{ t.classList.remove("show"); setTimeout(()=>{ if(!t.classList.contains("show")) t.hidden=true; },250); },2400); }
 function voterId(){ let id=store.get("id"); if(!id){ id=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now()); store.set("id",id);} return id; }
 
 // ---------- Backends ----------
@@ -142,11 +142,14 @@ const backends = {
         } finally { flushing = null; }
       })();
     }
-    // Your friend list lives on this phone. The database gets a copy once you have an account, so a friend
-    // match can check that you both added each other. No account is made just for this.
+    // Your friends live in the database, so every phone you sign in on shows the same ones (my_friends). Friends
+    // added here before this phone had an account (an invite link opened before your first answer) wait on the
+    // phone and go as friend requests once there is one, one add_friend each. That only ever adds, so signing in
+    // on a second phone never takes away a friend the first one added. No account is made just for this.
     // A match or request check waits for the last save, so someone just added or accepted counts straight away.
+    // One send at a time, each after the last, so the same friend is never sent twice at once.
     let syncing = Promise.resolve();
-    function syncFriends(){ if (session) syncing = rpc("set_friends", { codes: liveFriends() }, true).catch(() => {}); syncName(); return syncing; }
+    function syncFriends(){ if (session) syncing = syncing.then(() => sendQueued(c => rpc("add_friend", { c }, true))).catch(() => {}); syncName(); return syncing; }
     // Your name for your friends, sent once you have an account and again whenever it changes.
     function syncName(){
       const n = store.get("myName", "");
@@ -315,23 +318,33 @@ const backends = {
       async results(dayKey, n, place){ const r = shape(await rpc("get_results", { d: dayKey, n, ...placeArgs(place) })); store.set("res:" + dayKey, r); return r; },
       retry(){ flush(); subs.forEach((_, d) => refresh(d)); },
       async profile(){ return session ? rpc("my_profile", {}, true) : null; },   // no account until the first vote
-      // null: can't check yet (no account until your first answer). Only friends who added you too come back.
-      async friendMatch(codes){ await syncing; return !codes.length ? [] : session ? rpc("friend_match", { codes }, true) : null; },
       setFriends: syncFriends,
       hasAccount: () => !!session,
       setName: () => syncName(),
-      // People who added you and you haven't added back. null: no account yet, or the database is older than requests.
       // Invite links: yours (made once you have an account), and joining from someone else's (makes an account).
       async myInvite(){ if (!session) return null; try{ return await rpc("my_invite", {}, true); }catch{ return null; } },
       acceptInvite: tok => rpc("accept_invite", { tok }, true),
-      async friendRequests(){ if (!session) return null; await syncing; try{ return await rpc("friend_requests", {}, true); }catch{ return null; } },
       async board(dayKey, n, place, level){ return rpc("get_board", { d: dayKey, n, cc: level === "country" ? null : place.country, st: level === "city" ? place.state : null }); },
       async suggest(q, answers){ return rpc("suggest_question", { q, answers }, true); },
       // Your @name, picture and who sees your answers (a Google account only, for the @name).
       usernameCheck: n => rpc("username_check", { n }, true),
       setUsername: n => rpc("set_username", { n }, true),
       setAvatar: a => rpc("set_avatar", { a }, true),
-      setPrivacy: who => rpc("set_privacy", { who_sees: who }, true),
+      // Who sees your answers ("friends" or "me") and whether you can come up in suggestions. null keeps one as it is.
+      setPrivacy: (who, inSuggestions) => rpc("set_privacy", { who_sees: who ?? null, in_suggestions: inSuggestions ?? null }, true),
+      // Friends, from the database: the whole list in one call (after any adds still on their way), then one
+      // change at a time. All of them need the account your first answer makes.
+      async myFriends(){ await syncing; return rpc("my_friends", {}, true); },
+      findUser: n => rpc("find_user", { n }, true),
+      addFriend: c => rpc("add_friend", { c }, true),
+      removeFriend: c => rpc("remove_friend", { c }, true),
+      declineFriend: c => rpc("decline_friend", { c }, true),
+      block: c => rpc("block_user", { c }, true),
+      unblock: c => rpc("unblock_user", { c }, true),
+      myBlocks: () => rpc("my_blocks", {}, true),
+      reportUser: (c, why) => rpc("report_user", { c, why: why || null }, true),
+      // What your friends answered today: who answered, and what, once you have (and only friends who share it).
+      friendsVotes: () => rpc("friends_votes", {}, true),
       myVotes: () => rpc("my_votes", {}, true),
       deleteAccount: async () => { await rpc("delete_account", { sure: true }, true); session = null; acct = null; },
       queue: {
@@ -631,19 +644,48 @@ const friends = () => store.get("friends", []);
 const nick = c => store.get("names", {})[c] || store.get("nicks", {})[c] || "";
 const keepNames = rows => { const add = Object.fromEntries((rows || []).filter(r => r && r.code && r.name).map(r => [r.code, r.name]));
   if (Object.keys(add).length) store.set("names", { ...store.get("names", {}), ...add }); };
-function saveFriends(list){ store.set("friends", list); if (backend && backend.setFriends) backend.setFriends(); }
-// Where each friend was added. A code added before Verd went live is a stand-in that doesn't exist in the database,
-// so that friend is asked for a new link, and the stand-in is never sent there.
+// On the live site the database has your friends. fr: what my_friends last said (kept on this phone, so Me shows it at
+// once). fv: what your friends answered today (friends_votes). Both null until there's an account (see loadFriends).
+let fr = store.get("fr", null), fv = null;
+// Where each friend was added: "live" (the database has it), "queued" (added on this phone, waiting to be sent,
+// see sendQueued), "bad" (the database has nobody with that code), or "device" and "preview" for a stand-in code
+// from before Verd went live. A stand-in doesn't exist in the database, so that friend is asked for a new link,
+// and the stand-in is never sent there.
 function addedIn(c){ return store.get("addedIn", {})[c] || "device"; }
+function setAddedIn(c, how){ const a = store.get("addedIn", {}); if (how) a[c] = how; else delete a[c]; store.set("addedIn", a); }
 // An invite can open before the backend is picked, but whether Verd is live is known from the start.
 const modeNow = () => backend ? backend.mode : LIVE ? "live" : "device";
 function liveFriends(){ return friends().filter(c => addedIn(c) === "live"); }
-function addFriend(c){ store.set("addedIn", { ...store.get("addedIn", {}), [c]: modeNow() }); saveFriends([...friends().filter(x => x !== c), c]); }
-function removeFriend(c){
-  const name = nick(c) || "your friend", nicks = store.get("nicks", {}), added = store.get("addedIn", {});
-  delete nicks[c]; delete added[c]; store.set("nicks", nicks); store.set("addedIn", added);
-  saveFriends(friends().filter(x => x !== c));
-  toast("Removed " + name + ". To add them back, use " + c + "."); renderFriends();
+// Every change to the list on this phone counts up, so a list read from the database while it changed is read again.
+let frEdits = 0;
+// Adds a friend on this phone. On the live site that's a friend request (or a yes to theirs), sent once this phone
+// has an account: the promise settles once it has been tried. how: where it was added, if not the usual.
+function addFriend(c, how){
+  frEdits++;
+  setAddedIn(c, how || (modeNow() === "live" ? "queued" : modeNow()));
+  store.set("friends", [...friends().filter(x => x !== c), c]);
+  return backend && backend.setFriends ? backend.setFriends() : Promise.resolve();
+}
+function dropFriend(c){
+  frEdits++;
+  const nicks = store.get("nicks", {}); delete nicks[c]; store.set("nicks", nicks); setAddedIn(c, null);
+  store.set("friends", friends().filter(x => x !== c));
+}
+// Friends added here wait as "queued" until this phone has an account, then go to the database one at a time.
+// sentNow: what the database said for each (friends now, or a request sent). qErr: why one is still waiting.
+const sentNow = {}, qErr = {};
+async function sendQueued(add){
+  for (const c of friends().filter(x => addedIn(x) === "queued")){
+    try{
+      const r = await add(c); delete qErr[c]; sentNow[c] = r; keepNames([r]);
+      if (addedIn(c) === "queued") setAddedIn(c, "live");
+    }catch(e){
+      const m = (e && e.message) || "";
+      qErr[c] = /no such person/.test(m) ? "none" : /list is full/.test(m) ? "full" : /enough friend requests/.test(m) ? "limit" : /paused/.test(m) ? "paused" : "offline";
+      if (qErr[c] === "none" && addedIn(c) === "queued") setAddedIn(c, "bad");
+      if (qErr[c] === "offline") return;   // no connection: the rest wait for the next try too
+    }
+  }
 }
 // Your friend code. Codes from the database and stand-in codes from before it existed are kept apart,
 // so an invite never carries a code that won't work.
@@ -786,7 +828,8 @@ function dailyModel(){
     meter: !g && state === "locked" ? { n: Math.min(n, min), min } : null,
     wait: !g && (state === "loading" || state === "counting"),   // the count is on its way
     retry: state === "error",
-    reveal: !!counts && !mine.seen   // the first time you see this verdict
+    reveal: !!counts && !mine.seen,   // the first time you see this verdict
+    friends: friendsLine(mine, g)     // which friends answered, and once you have, who picked what (see friendsSlide)
   };
 }
 const modelKey = m => JSON.stringify({ ...m, reveal: 0, foot: 0 });   // the footer line is updated on its own
@@ -802,6 +845,7 @@ function dailySlide(m = dailyModel()){
     const l = el("p", "live"); if (m.live.on){ const dot = el("i"); dot.setAttribute("aria-hidden", "true"); l.append(dot); }
     l.append(el("span", "", (m.live.on ? "Live · " : "") + m.live.n)); body.append(l);
   }
+  if (m.friends) body.append(friendsLineEl(m.friends));
   if (m.retry){ const b = el("button", "cta ghost", "Try again"); b.onclick = retryNow; body.append(b); }
   const foot = el("div", "sfoot"), info = el("span", "sinfo"); setFoot(info, m.foot);
   foot.append(info); const acts = el("div", "sacts");
@@ -858,7 +902,7 @@ function patchDaily(old, m){
 }
 // A new count while the reveal is still playing waits for it to finish.
 function onToday(r){
-  if (r){ res = r; noteShare(todayKey, r); if (!r.stale) netDown = false; if (!r.stale && r.mine != null) boardSoon(); } else netDown = true;
+  if (r){ res = r; noteShare(todayKey, r); if (!r.stale) netDown = false; if (!r.stale && r.mine != null){ boardSoon(); friendsSoon(); } } else netDown = true;
   renderNet(); clearTimeout(later); const wait = revealing - Date.now();
   if (wait > 0) later = setTimeout(renderDaily, wait); else renderDaily();
 }
@@ -1008,7 +1052,7 @@ function renderFeed(){
   // Today's slide is patched where it is (see patchDaily); everything else is rebuilt.
   const old = feed.querySelector('.slide[data-id="daily"]'), daily = ask.scope !== "world" ? null : old ? (patchDaily(old, dailyModel()), old) : dailySlide();
   for (const c of [...feed.children]) if (c !== daily) c.remove();
-  if (daily){ if (!daily.isConnected) feed.prepend(daily); if (board && myVotes[todayKey]) feed.append(boardSlide()); if (countsOf(yres && yres.world)) feed.append(yesterdaySlide()); }
+  if (daily){ if (!daily.isConnected) feed.prepend(daily); if (friendsReady()) feed.append(friendsSlide()); if (board && myVotes[todayKey]) feed.append(boardSlide()); if (countsOf(yres && yres.world)) feed.append(yesterdaySlide()); }
   const byId = Object.fromEntries(ask.posts.map(p => [p.id, p]));
   for (const id of order) feed.append(postSlide(byId[id]));
   feed.append(endSlide());
@@ -1181,7 +1225,7 @@ async function shareDaily(){
 
 // ---------- Comments ----------
 const liveComments = p => p.comments.filter(c => (c.reports < HIDE_AT || c.author === ask.api.me) && !ask.myReports[c.id]);
-const whoSaid = c => c.author === ask.api.me ? "You" : friends().includes(c.author) ? c.author : "Someone";
+const whoSaid = c => c.author === ask.api.me ? "You" : friends().includes(c.author) ? friendName(c.author) : "Someone";
 // A post's answers: its own two (like Lamborghini or Ferrari), This one or That one for two photos, else Yes or No.
 const sideLabels = p => (p.imgs ? p.imgs.length : ask.api && ask.api.photos ? p.photos : 0) === 2 ? ["This one", "That one"] : p.opts && p.opts.length === 2 ? p.opts : ["Yes", "No"];
 function openSheet(id){ sheetPost = id; $("stitle").textContent = "Comments"; $("clist").hidden = false; $("cform").hidden = false; $("shareBox").hidden = true; renderSheet(); $("sheet").hidden = false; }
@@ -1614,9 +1658,9 @@ async function finishName(){
     if (done) done.disabled = false; toast("Couldn't save that. Check your connection and try again."); return;
   }
   const from = su.from; closeSignup(); haptics.badge();
-  try{ keepMe(await backend.account(true)); }catch{}
   toast(first ? "You're @" + name + ". Your streak is saved." : "Saved.");
   if (first) track("signup_completed", { from });
+  try{ keepMe(await backend.account(true)); }catch{}
   if (!$("me").hidden) renderMe();
 }
 // Back from Google on the way to an @name. The age from the first step goes with the account; an account that
@@ -1795,7 +1839,7 @@ const BADGES = [
   ["streak", "Streak", () => streakNow().best, [3, 7, 30, 100, 365], n => n + "-day streak"],
   ["answers", "Answers", p => p.nAnswered, [1, 10, 50, 100, 365], n => n + (n === 1 ? " answer" : " answers")],
   ["rare", "Rare takes", () => Object.values(myVotes).filter(v => v.share < 35).length, [1, 5, 15, 40, 100], n => n + (n === 1 ? " rare take" : " rare takes")],
-  ["friends", "Friends", () => friends().length, [1, 3, 10, 25, 50], n => n + (n === 1 ? " friend" : " friends")],
+  ["friends", "Friends", friendCount, [1, 3, 10, 25, 50], n => n + (n === 1 ? " friend" : " friends")],
   ["posts", "Posts", () => store.get("nPosts", store.get("posted", false) ? 1 : 0), [1, 5, 20, 50, 100], n => n + (n === 1 ? " post" : " posts")],
   ["comments", "Comments", () => store.get("nComments", store.get("commented", false) ? 1 : 0), [1, 10, 50, 100, 250], n => n + (n === 1 ? " comment" : " comments")]
 ];
@@ -1805,7 +1849,12 @@ function checkBadges(){
   for (const b of badgeLevels(p)){ now[b.id] = Math.max(b.lv, (had || {})[b.id] || 0); if (b.lv > ((had || {})[b.id] || 0)) up = b; }
   store.set("badgeLv", now);
   // The very first badge is already on screen with the answer, so only later upgrades get a toast.
-  if (up && !first && Object.values(had).some(Boolean)) setTimeout(() => { toast(up.label + " badge: " + (up.lv === 1 ? "unlocked, " : "up to ") + TIERS[up.lv - 1] + "!"); haptics.badge(); }, 1400);
+  // A message that came up after this one goes first: the badge waits until it has gone.
+  if (up && !first && Object.values(had).some(Boolean)){
+    const at = Date.now(), show = () => { if (toast.at > at && !$("toast").hidden) return setTimeout(show, 1000);
+      toast(up.label + " badge: " + (up.lv === 1 ? "unlocked, " : "up to ") + TIERS[up.lv - 1] + "!"); haptics.badge(); };
+    setTimeout(show, 1400);
+  }
 }
 function badgeCard(b){
   const d = el("div", "badge t" + b.lv), m = el("i", "medal"), txt = el("div", "btxt"), next = b.steps[b.lv];
@@ -1833,7 +1882,7 @@ function renderMe(){
   if (r){ const row = (a, b) => { const d = el("div"); d.append(el("b", "", a), el("span", "", b)); rb.append(d); };
     row("Days answered", r.answered + " of 7"); if (r.known) row("With the majority", r.maj + " of " + r.known); row("Streak", r.s + (r.s === 1 ? " day" : " days"));
     if (r.rarest !== undefined){ const v = myVotes[dayKey(r.rarest)], [q, o] = qFor(r.rarest); row("Rarest take", o[v.choice] + ", " + v.share + "%"); } }
-  renderFriends(); renderRequests(); renderAccount();
+  renderFriends(); renderAccount();
 }
 // Your friend code. On the live site it exists once you've answered (that's when your account is made).
 function showCode(){
@@ -1842,32 +1891,559 @@ function showCode(){
   if (backend) backend.profile().then(p => { if (p && p.code){ store.set("myCode:" + backend.mode, p.code); put(p.code); } }).catch(() => {});
 }
 $("copycode").onclick = () => { const c = myCode(); if (c) copyOrShow(c, "Code copied. Your friend types it in Add a friend."); };
-// Your friends and how often you agree. Placeholder rows show while the matches load.
-// A match needs you both to have added each other, and 3 past questions you both answered.
+// ---------- Friends on Me ----------
+// On the live site the database has the list (see loadFriends). Anywhere else it's this phone's own list, with how
+// often you agree once results are counted (the claude.ai preview). A match needs you both to have added each other,
+// and 3 past questions you both answered.
+const FNOTE = {
+  live: "Add friends by @name, invite link or QR code. Friends see each other's answers and how often they agree. Strangers never do.",
+  local: "Add a friend with their code or invite link. Once you've both answered 3 of the same questions, see how often you agree."
+};
+function renderFriends(){
+  renderJoinInv();
+  const live = modeNow() === "live";
+  $("ffind").hidden = !live; $("qrBtn").hidden = !live; $("fnote").textContent = FNOTE[live ? "live" : "local"];
+  if (!live) return renderFriendsLocal();
+  drawFriends(); loadFriends();
+}
 let friendsCall = 0;
-async function renderFriends(){
-  const fl = friends(), box = $("flist"), call = ++friendsCall, live = !!backend && backend.mode === "live", old = c => live && addedIn(c) !== "live";
+async function renderFriendsLocal(){
+  const fl = friends(), box = $("flist"), call = ++friendsCall;
+  $("fset").hidden = true; $("fsug").hidden = true; $("freqs").hidden = true;
   // by: undefined while loading, null when it can't be checked yet, else the matches by code
   const draw = (by, failed) => {
     box.innerHTML = "";
     fl.map(c => { const r = by && by[c]; return { c, r, m: r && r.agree !== null && r.shared ? pct(r.agree, r.shared) : null }; })
       .sort((a, b) => (b.m ?? -1) - (a.m ?? -1))
       .forEach(({ c, r, m }) => {
-        const t = old(c) ? "Added before Verd went live. Send them your new invite link." : failed ? "" : by === undefined ? "Loading"
-          : by === null ? (live ? "Matches start after your first answer." : "When Verd goes live, swap new invite links to compare.")
-          : !r ? (live ? "Request sent. Waiting for them to accept." : "No shared answers yet")
+        const t = failed ? "" : by === undefined ? "Loading" : by === null ? "When Verd goes live, swap new invite links to compare."
+          : !r ? "No shared answers yet"
           : m === null ? (r.shared ? r.shared + " shared " + (r.shared === 1 ? "answer" : "answers") + " so far" : "No shared answers yet")
           : (m >= 80 ? "Same brain, " : m <= 30 ? "Opposites, " : "") + m + "% match";
-        const d = el("div"), x = el("button", "fx", "×"), who = el("div", "who"); x.setAttribute("aria-label", "Remove " + (nick(c) || "this friend")); x.onclick = () => removeFriend(c);
+        const d = el("div"), x = el("button", "fx", "×"), who = el("div", "who"); x.setAttribute("aria-label", "Remove " + (nick(c) || "this friend"));
+        x.onclick = () => { const name = nick(c) || "your friend"; dropFriend(c); toast("Removed " + name + ". To add them back, use " + c + "."); renderFriends(); };
         who.append(el("b", "", nick(c) || "New friend"));
-        d.append(who, el("span", by === undefined && !failed && !old(c) ? "sk" : "", t), x); box.append(d); });
+        d.append(who, el("span", by === undefined && !failed ? "sk" : "", t), x); box.append(d); });
     if (failed) box.append(el("p", "note", "Couldn't load your matches. Check your connection."));
   };
   if (!fl.length){ box.innerHTML = ""; return; }
   draw(undefined);
   let rows = null, failed = false;
-  try{ if (backend) rows = await backend.friendMatch(live ? liveFriends() : fl); keepNames(rows); }catch{ failed = true; }
+  try{ if (backend) rows = await backend.friendMatch(fl); keepNames(rows); }catch{ failed = true; }
   if (call === friendsCall) draw(rows ? Object.fromEntries(rows.map(r => [r.code, r])) : null, failed);
+}
+
+// ---------- Friends on the live site: the database has the list ----------
+// my_friends gives friends, requests both ways and suggestions in one call. Me draws what it last said straight away
+// and asks again at most every 20 seconds, or at once after a change.
+const liveOn = () => !!backend && backend.mode === "live" && !!backend.myFriends && backend.hasAccount();
+let frCall = 0, frAt = 0, frFailed = false;
+async function loadFriends(force, tries = 0){
+  if (!liveOn() || (!force && Date.now() - frAt < 20000)) return fr;
+  const call = ++frCall, edits = frEdits; frAt = Date.now();
+  let r;
+  try{ r = await backend.myFriends(); frFailed = false; }
+  catch{ if (call === frCall){ frFailed = true; frAt = 0; drawFriends(); } return null; }
+  if (call !== frCall) return null;
+  if (edits !== frEdits && tries < 3) return loadFriends(true, tries + 1);   // the list changed while it was read
+  const had = friends().join();
+  fr = r; store.set("fr", r); keepNames(r.friends); keepNames(r.requests);
+  reconcile(r);
+  if (tries < 3){
+    // Someone who joined from your invite link is added back by itself: your link was your yes.
+    const joined = r.requests.filter(q => q.invited && addedIn(q.code) !== "queued");
+    if (joined.length){
+      for (const q of joined){ delete qErr[q.code]; addFriend(q.code); }
+      await backend.setFriends();
+      const ok = joined.filter(q => addedIn(q.code) === "live");
+      for (const q of ok) track("friend_added", { how: "invite" });
+      if (ok.length) toast(ok.length === 1 ? (ok[0].name || "Someone") + " joined from your invite. You're friends now." : ok.length + " friends joined from your invite.");
+      return loadFriends(true, tries + 1);
+    }
+    // "Not now" used to be kept on the phone only. It goes to the database once, so it holds on every phone.
+    const no = store.get("declined", []);
+    if (no.length){
+      store.set("declined", []);
+      const old = r.requests.filter(q => no.includes(q.code));
+      if (old.length){ await Promise.all(old.map(q => backend.declineFriend(q.code).catch(() => {}))); return loadFriends(true, tries + 1); }
+    }
+  }
+  drawFriends(); loadFV(true);
+  if (friends().join() !== had){ checkBadges(); order = []; renderFeed(); }
+  return r;
+}
+// The database's list wins: its friends and the requests you sent are kept, marked live, and live ones it no longer
+// has are gone (removed, or a block). Friends still waiting on this phone (queued, bad) and stand-ins stay.
+function reconcile(r){
+  const db = [...r.friends, ...r.sent].map(p => p.code), keep = friends().filter(c => db.includes(c) || addedIn(c) !== "live");
+  for (const c of db){ if (!keep.includes(c)) keep.push(c); if (addedIn(c) !== "live") setAddedIn(c, "live"); }
+  for (const c of friends()) if (!keep.includes(c)) setAddedIn(c, null);
+  store.set("friends", keep);
+}
+// After your answer reaches the database: your friends, if they haven't loaded yet, and what they picked.
+function friendsSoon(){ if (!liveOn()) return; if (!frAt && !frFailed) loadFriends(true); else if (!fv || !fv.open) loadFV(true); }
+// Friends for the Friends badge: on the live site only people who added you back, so requests don't count.
+function friendCount(){ return modeNow() !== "live" ? friends().length : fr ? fr.friends.length : liveFriends().length; }
+// A friend's name for a comment: their own, the one you typed, or their @name.
+function friendName(c){ const p = fr && [...fr.friends, ...fr.sent].find(x => x.code === c); return p ? label(p) : nick(c) || "A friend"; }
+
+// A person's name as you know it: their own (once they've added you), the one you typed, or their @name.
+const label = (p, dflt) => p.name || nick(p.code) || (p.username ? "@" + p.username : "") || dflt || "Someone";
+// Short, for lines like "River and 2 friends": the same, or empty when there's no name to give.
+const short = p => p.name || nick(p.code) || (p.username ? "@" + p.username : "");
+const notTold = p => p.name || nick(p.code) ? (p.name || nick(p.code)) + " isn't told." : "They aren't told.";
+const inCommon = n => n ? n + (n === 1 ? " friend" : " friends") + " in common" : "No friends in common";
+const matchOf = p => p.agree != null && p.shared ? pct(p.agree, p.shared) : null;
+// "River", "River and Bo", "River and 2 friends": named friends first.
+function names(list){
+  const s = [...list].sort((a, b) => !short(a) - !short(b)), n = s.length, first = n ? short(s[0]) : "";
+  if (!first) return n === 1 ? "1 friend" : n + " friends";
+  if (n === 1) return first;
+  return n === 2 && short(s[1]) ? first + " and " + short(s[1]) : first + " and " + (n - 1) + (n === 2 ? " friend" : " friends");
+}
+// Someone's round picture: their emoji, or the first letter of their name, on a colour of their own.
+function pface(p, cls){
+  const f = el("span", "face " + (cls || "sm")), n = (p.name || nick(p.code) || "").trim();
+  f.setAttribute("aria-hidden", "true"); f.style.setProperty("--c0", COLORS[hash(p.code || "") % COLORS.length][0]);
+  if (p.avatar) f.textContent = p.avatar; else if (n){ f.textContent = [...n][0].toUpperCase(); f.classList.add("ini"); } else f.innerHTML = PERSON;
+  return f;
+}
+// One person in a list: picture, name, a line or two under it, and on the right a number or buttons. Tapping opens them.
+function prow(p, sub, open, right, ...acts){
+  const d = el("div", "prow"), main = el(open ? "button" : "div", "pmain"), who = el("span", "pwho");
+  who.append(el("b", "", label(p)));
+  for (const s of [].concat(sub)) if (s) who.append(el("small", "", s));
+  main.append(pface(p), who); if (right) main.append(right);
+  if (open){ main.type = "button"; main.onclick = open; }
+  d.append(main, ...acts.filter(Boolean)); return d;
+}
+const pnum = (big, small) => { const n = el("span", "pnum"); n.append(el("b", "", big), el("small", "", small)); return n; };
+const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>';
+
+// Your friends, then requests you sent, then friends still waiting on this phone.
+function drawFriends(){
+  if (modeNow() !== "live") return;
+  const box = $("flist"), on = liveOn(), r = on ? fr : null, rows = [], shown = new Set();
+  if (r){
+    const byMatch = [...r.friends].sort((a, b) => (matchOf(b) ?? -1) - (matchOf(a) ?? -1) || label(a).localeCompare(label(b)));
+    for (const p of byMatch){ shown.add(p.code);
+      rows.push(prow(p, [p.username && p.name ? "@" + p.username : "", p.answered ? "Answered today" : "Not yet today"].filter(Boolean).join(" · "),
+        () => openPerson(p, "friend"), matchOf(p) == null ? null : pnum(matchOf(p) + "%", "match"))); }
+    for (const p of r.sent){ shown.add(p.code);
+      rows.push(prow(p, p.invited ? "Joined from their invite. You're friends once they open Verd." : "Request sent. Waiting for them to accept.", () => openPerson(p, "sent"))); }
+  }
+  for (const c of friends()) if (!shown.has(c)) rows.push(localRow(c, on));
+  box.replaceChildren(...rows);
+  if (frFailed && on) box.append(el("p", "note", r ? "Couldn't refresh your friends. Check your connection." : "Couldn't load your friends. Check your connection."));
+  drawRequests(); drawSuggestions(); drawFriendSettings();
+}
+// A friend added on this phone that the database doesn't list (yet).
+function localRow(c, on){
+  const how = addedIn(c), e = qErr[c], name = nick(c);
+  const sub = how === "live" ? "Loading"
+    : how === "bad" ? "No one has this code. Check it with your friend."
+    : how !== "queued" ? "Added before Verd went live. Send them your new invite link."
+    : !on ? "They get your request after your first answer."
+    : e === "full" ? "Your friend list is full. Remove someone to add them."
+    : e === "limit" ? "That's a lot of requests for one hour. This one goes later."
+    : e === "paused" ? "Friend requests are paused for this account."
+    : e === "offline" ? "Sends when you're back online."
+    : "Sending your request…";
+  let x = null;
+  if (how !== "live"){
+    x = el("button", "fx", "×"); x.type = "button"; x.setAttribute("aria-label", "Remove " + (name || "this friend"));
+    x.onclick = () => { dropFriend(c); toast(name ? "Removed " + name + "." : "Removed."); drawFriends(); };
+  }
+  const row = prow({ code: c, name: name || "New friend" }, sub, null, null, x);
+  if (how === "live") row.querySelector("small").classList.add("sk");
+  return row;
+}
+function renderJoinInv(){
+  const inv = store.get("invite", null); $("joinInv").hidden = !inv;
+  if (inv) $("joinInv").textContent = "Join " + (inv.name || "your friend") + "'s invite";
+}
+// Friend requests: Accept (you're friends), Not now (it's hidden, for good, until you add them yourself), or more.
+function drawRequests(){
+  const box = $("freqs"), list = liveOn() && fr ? fr.requests.filter(q => !q.invited && !friends().includes(q.code)) : [];
+  $("meDot").hidden = !list.length; box.hidden = !list.length; box.replaceChildren(); if (!list.length) return;
+  box.append(el("div", "clabel", list.length === 1 ? "1 friend request" : list.length + " friend requests"));
+  for (const q of list){
+    const row = el("div", "freq"), acts = el("div", "line"), ok = el("button", "b2", "Accept"), no = el("button", "b2 soft", "Not now"), more = el("button", "b2 soft more");
+    ok.type = no.type = more.type = "button"; more.innerHTML = DOTS; more.setAttribute("aria-label", "More about " + label(q));
+    ok.onclick = () => acceptRequest(q, ok); no.onclick = () => declineRequest(q, no); more.onclick = () => openPerson(q, "request");
+    acts.append(ok, no, more);
+    row.append(prow(q, [[q.username && q.name ? "@" + q.username : "", "added you " + ago(q.t) + " ago"].filter(Boolean).join(" · "), inCommon(q.mutual_friends)], () => openPerson(q, "request")), acts);
+    box.append(row);
+  }
+}
+// Adds someone right away (Accept, a suggestion, a search, a code): the database says whether you're friends now or
+// it's a request. false: nothing changed.
+async function addNow(p, how){
+  if (needName()) return false;
+  if (!liveOn()){ toast("Answer today's question first. Then you can add friends here."); return false; }
+  if (p.name) keepNames([p]);
+  delete sentNow[p.code]; delete qErr[p.code];
+  await addFriend(p.code);
+  const r = sentNow[p.code], why = qErr[p.code], who = label(p, "");
+  if (r && addedIn(p.code) === "live"){
+    const yes = r.status === "friends";
+    track(yes ? "friend_added" : "friend_request_sent", { how });
+    toast(yes ? "You and " + label({ ...p, name: r.name || p.name }, "your friend") + " are friends now." : "Request sent. " + (who ? who + " sees" : "They see") + " it on their Me tab.");
+    if (yes) checkBadges();
+  } else {
+    if (why === "none") dropFriend(p.code);
+    toast(why === "none" ? "Couldn't add " + (who || "them") + ". Check the code or @name with your friend."
+      : why === "full" ? "Your friend list is full. Remove someone first."
+      : why === "limit" ? "That's a lot of requests for one hour. It goes later."
+      : why === "paused" ? "Friend requests are paused for this account right now."
+      : "Saved. It sends when you're back online.");
+  }
+  await loadFriends(true);
+  return !!r || why !== "none";
+}
+const acceptRequest = (q, b) => { if (b) b.disabled = true; return addNow(q, "request"); };
+async function declineRequest(q, b){
+  if (b) b.disabled = true;
+  try{ await backend.declineFriend(q.code); }catch{ if (b) b.disabled = false; toast("Couldn't do that. Check your connection and try again."); return false; }
+  toast("Request hidden. " + notTold(q)); await loadFriends(true); return true;
+}
+// Friends of at least 2 of your friends. You can hide one here; they never know either way.
+function drawSuggestions(){
+  const box = $("fsug"), hid = store.get("sugHidden", []);
+  const list = liveOn() && fr ? fr.suggestions.filter(s => !hid.includes(s.code) && !friends().includes(s.code)).slice(0, 5) : [];
+  box.hidden = !list.length; box.replaceChildren(); if (!list.length) return;
+  box.append(el("div", "clabel", "People you may know"));
+  for (const s of list){
+    const add = el("button", "b2", "Add"), x = el("button", "fx", "×");
+    add.type = x.type = "button"; add.setAttribute("aria-label", "Add @" + s.username); x.setAttribute("aria-label", "Hide @" + s.username);
+    add.onclick = async () => { add.disabled = true; if (!await addNow(s, "suggestion")) add.disabled = false; };
+    x.onclick = () => { store.set("sugHidden", [...hid, s.code].slice(-100)); drawSuggestions(); };
+    box.append(prow(s, inCommon(s.mutual_friends), () => openPerson(s, "stranger"), null, add, x));
+  }
+}
+
+// ---------- Find a friend by @name ----------
+// Their exact @name: nothing partial, no browsing, and a few searches an hour (the database counts them).
+const findNote = (t, bad) => { const e = $("fuserNote"); e.textContent = t || "Their exact @name. Nobody can browse names on Verd."; e.className = bad ? "ferr" : "note"; };
+$("fuser").oninput = () => {
+  const v = $("fuser").value, n = v.toLowerCase().replace(/^\s*@/, "").replace(/[^a-z0-9_]/g, "").slice(0, 20);
+  if (v !== n) $("fuser").value = n;
+  findNote(""); $("fuser").removeAttribute("aria-invalid"); $("ffound").replaceChildren();
+};
+$("ffind").onsubmit = async e => { e.preventDefault();
+  const n = $("fuser").value, go = $("ffindGo"), bad = t => { findNote(t, true); $("fuser").setAttribute("aria-invalid", "true"); };
+  if (!n) return bad("Type your friend's @name.");
+  if (!/^[a-z0-9_]{3,20}$/.test(n) || !/[a-z]/.test(n)) return bad("An @name is 3 to 20 letters, numbers or _, with at least one letter.");
+  if (!liveOn()) return bad("Answer today's question first. Then you can find friends by @name.");
+  go.disabled = true; findNote("Looking for @" + n + "…");
+  let r = null;
+  try{ r = await backend.findUser(n); }
+  catch(err){ go.disabled = false; return bad(/enough searches/.test((err && err.message) || "") ? "That's a lot of searches. Try again in a little while." : "Couldn't search right now. Check your connection."); }
+  go.disabled = false;
+  if (!r){ $("ffound").replaceChildren(); return bad("No one has @" + n + ". Check the spelling with your friend."); }
+  findNote(""); drawFound(r);
+};
+function drawFound(r){
+  const state = r.friends ? "friend" : r.they_asked ? "request" : r.you_asked ? "sent" : "stranger";
+  let act = null;
+  if (state === "request" || state === "stranger"){
+    act = el("button", "b2", state === "request" ? "Accept" : "Add"); act.type = "button";
+    act.onclick = async () => { act.disabled = true;
+      if (await addNow(r, state === "request" ? "request" : "username")){ $("fuser").value = ""; $("ffound").replaceChildren(); } else act.disabled = false; };
+  }
+  const sub = [r.name ? "@" + r.username : "", state === "friend" ? "Friends" : state === "sent" ? "Request sent" : state === "request" ? "Added you" : inCommon(r.mutual_friends)].filter(Boolean).join(" · ");
+  $("ffound").replaceChildren(prow(r, sub, () => openPerson(r, state), null, act));
+}
+
+// ---------- Your invite as a QR code ----------
+// For adding someone in person: their camera opens your invite link. The QR maker loads only when it's needed.
+async function shareInvite(url, tok){
+  const text = tok ? "Join me on Verd. Sign in and we're friends right away." : "Answer today's question on Verd, then we can see how often we agree.";
+  try{ if (navigator.share){ await navigator.share({ title: "What's the Verd?", text, url }); return; } }catch(e){ if (e && e.name === "AbortError") return; }
+  copyOrShow(text + " " + url, "Invite link copied. Send it to a friend.");
+}
+$("qrBtn").onclick = async () => {
+  if (needName()) return;
+  if (!/^[A-Z2-9]{6}$/.test(myCode())){ toast("Your QR code is ready after your first answer."); return; }
+  const b = $("qrBtn"); b.disabled = true;
+  let qr = null, tok = null;
+  try{ [qr, tok] = await Promise.all([import("./qr-lite.js").then(m => m.qrcode), backend && backend.myInvite ? backend.myInvite() : null]); }catch{}
+  b.disabled = false;
+  if (!qr){ toast("Couldn't load the QR code. Check your connection."); return; }
+  track("share_clicked", { what: "invite_qr" });
+  openPpl({ view: "qr", url: inviteUrl(tok), tok: !!tok, qr });
+};
+// A QR code as an SVG: black squares on white with a quiet border, sharp at any size.
+function qrSvg(qrcode, text){
+  const q = qrcode(0, "M"); q.addData(text); q.make();
+  const n = q.getModuleCount(), pad = 4, size = n + pad * 2; let d = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += "M" + (c + pad) + " " + (r + pad) + "h1v1h-1z";
+  return '<svg viewBox="0 0 ' + size + " " + size + '" role="img" aria-label="QR code for your invite link" shape-rendering="crispEdges"><rect width="' + size + '" height="' + size + '" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
+}
+
+// ---------- Friend settings ----------
+// Who sees your answers, whether friends of friends can come across you in suggestions, and who you blocked.
+let priv = store.get("priv", null);   // { who: "friends" | "me", sug: true | false }, as the database last said
+function drawFriendSettings(){
+  const box = $("fset");
+  if (!liveOn()){ box.hidden = true; return; }
+  box.hidden = false; paintSettings();
+  backend.account().then(a => {
+    if (!a || !a.who_sees) return;
+    const next = { who: a.who_sees, sug: a.in_suggestions !== false };
+    if (JSON.stringify(next) !== JSON.stringify(priv)){ priv = next; store.set("priv", next); paintSettings(); }
+  }).catch(() => {});
+}
+function paintSettings(){
+  const box = $("fset"), p = priv || { who: "friends", sug: true }, named = signedInReal && !!(store.get("me", null) || {}).username;
+  const g1 = el("div", "fgrp"), seg = el("div", "seg2"), help = el("p", "note", p.who === "me" ? "Nobody sees what you picked. You still count in the totals." : "Friends see what you picked. Everyone else only sees totals.");
+  const lab = el("span", "flabel", "Who sees your answers"); lab.id = "whoLab"; seg.setAttribute("role", "group"); seg.setAttribute("aria-labelledby", "whoLab");
+  for (const [k, t] of [["friends", "Friends"], ["me", "Only me"]]){
+    const b = el("button", "", t); b.type = "button"; b.setAttribute("aria-pressed", String(p.who === k));
+    b.onclick = () => { if (p.who !== k) savePrivacy({ who: k }); }; seg.append(b);
+  }
+  g1.append(lab, seg, help); box.replaceChildren(el("div", "clabel", "Friend settings"), g1);
+  if (named){
+    const g2 = el("div", "fgrp"), row = el("div", "frow"), tog = el("button", "tog"), t = el("span", "flabel", "Show me in suggestions"); t.id = "sugLab";
+    tog.type = "button"; tog.setAttribute("role", "switch"); tog.setAttribute("aria-checked", String(p.sug)); tog.setAttribute("aria-labelledby", "sugLab");
+    tog.onclick = () => savePrivacy({ sug: !p.sug });
+    row.append(t, tog); g2.append(row, el("p", "note", "Friends of your friends can see your @name under People you may know.")); box.append(g2);
+  }
+  const blocked = fr ? fr.blocked : 0;
+  if (blocked){
+    const b = el("button", "frow link"); b.type = "button"; b.append(el("span", "flabel", "Blocked"), el("span", "note", String(blocked)));
+    b.onclick = () => openPpl({ view: "blocked" }); box.append(b);
+  }
+}
+async function savePrivacy(change){
+  const was = priv || { who: "friends", sug: true };
+  priv = { ...was, ...change }; paintSettings();
+  try{ const r = await backend.setPrivacy(change.who ?? null, change.sug ?? null); priv = { who: r.who_sees, sug: r.in_suggestions !== false }; store.set("priv", priv); }
+  catch{ priv = was; paintSettings(); toast("Couldn't save that. Check your connection and try again."); return; }
+  paintSettings();
+  toast(change.who ? (change.who === "me" ? "Saved. Only you see your answers now." : "Saved. Friends see your answers now.")
+    : priv.sug ? "Saved. You can show up in suggestions." : "Saved. You won't show up in suggestions.");
+  backend.account(true).then(a => { keepMe(a); if (!$("me").hidden) renderAccount(); }).catch(() => {});
+  renderFeed();
+}
+
+// ---------- One person: a friend, a request, someone you found ----------
+// ppl: what the sheet shows, as { view, p }. Views: friend, request, sent, stranger (not connected yet), remove,
+// block, report, reported, blocked (your blocks) and qr (your QR code). No browser pop-ups anywhere in it.
+let ppl = null, pplFrom = null;
+const PERSON_VIEWS = ["friend", "request", "sent", "stranger"];
+function openPpl(state){
+  if ($("ppl").hidden) pplFrom = document.activeElement;
+  ppl = state; drawPpl(); $("ppl").hidden = false; pplFocus();
+}
+// Focus goes to the main button, never a red one (a confirm lands on Cancel), or else to Close.
+function pplFocus(){ setTimeout(() => { const f = [...$("pplBody").querySelectorAll(".big:not(:disabled)")].find(x => !x.classList.contains("danger")) || $("pplClose"); f.focus({ preventScroll: true }); }, 60); }
+function closePpl(){ $("ppl").hidden = true; ppl = null; const f = pplFrom; pplFrom = null; if (f && f.isConnected) f.focus({ preventScroll: true }); }
+$("pplClose").onclick = closePpl;
+$("ppl").onclick = e => { if (e.target === $("ppl")) closePpl(); };
+// A person, as what they are to you now (someone you found can be a friend already).
+function openPerson(p, kind){
+  if (fr){
+    const f = fr.friends.find(x => x.code === p.code), q = fr.requests.find(x => x.code === p.code), s = fr.sent.find(x => x.code === p.code);
+    if (f){ p = f; kind = "friend"; } else if (q){ p = { ...p, ...q }; kind = "request"; } else if (s){ p = { ...s, ...p }; kind = "sent"; }
+  }
+  openPpl({ view: kind, p });
+}
+function matchLine(p){
+  const m = matchOf(p);
+  if (m != null) return (m >= 80 ? "Same brain. " : m <= 30 ? "Opposites. " : "") + "You agree on " + m + "% of the questions you both answered.";
+  return "Your match shows once you've both answered " + CONFIG.min.friends + " of the same questions." + (p.shared ? " " + p.shared + " so far." : "");
+}
+function drawPpl(){
+  if (!ppl) return;
+  const { view, p } = ppl, step = el("div", "step"), hd = el("div", "hd"), h = el("h2", ""); h.id = "pplTitle"; hd.append(h);
+  const big = (text, fn, cls) => { const b = el("button", "big" + (cls ? " " + cls : ""), text); b.type = "button"; b.onclick = fn; return b; };
+  const go = v => () => { ppl = { ...ppl, view: v, back: PERSON_VIEWS.includes(ppl.view) ? ppl.view : ppl.back }; drawPpl(); pplFocus(); };
+  const busy = async (b, fn) => { b.disabled = true; try{ await fn(); }finally{ if (b.isConnected) b.disabled = false; } };
+  $("pplKick").textContent = { friend: "Friend", request: "Friend request", sent: "Request sent", stranger: "On Verd", remove: "Remove friend", block: "Block", report: "Report", reported: "Report", blocked: "Friend settings", qr: "Your QR code" }[view] || "";
+  const at = p && p.username ? "@" + p.username : "", name = p ? label(p) : "";
+  if (PERSON_VIEWS.includes(view)){
+    const who = el("div", "who"), id = el("div"); h.textContent = name;
+    id.append(h); if (at && name !== at) id.append(el("p", "", at));
+    who.append(pface(p, "lg"), id); hd.replaceChildren(who);
+    const facts = el("div", "facts"), fact = t => { if (t) facts.append(el("p", "", t)); };
+    if (view === "friend"){ fact(matchLine(p)); fact(inCommon(p.mutual_friends)); fact(p.answered ? "Answered today's question." : "Hasn't answered today's question yet."); if (p.private) fact("Keeps their answers to themselves."); }
+    else if (view === "request"){ fact("Added you " + ago(p.t) + " ago."); fact(inCommon(p.mutual_friends)); }
+    else if (view === "sent") fact(p.invited ? "You joined from their invite link. You're friends once they open Verd." : "You sent a request" + (p.t ? " " + ago(p.t) + " ago" : "") + ". Waiting for them to accept.");
+    else fact(inCommon(p.mutual_friends));
+    step.append(hd, facts);
+    if (view === "friend" && !p.answered) step.append(big("Send " + (short(p) || "them") + " today's question", () => nudge([p])));
+    if (view === "request"){
+      const two = el("div", "two");
+      two.append(big("Accept", e => busy(e.currentTarget, async () => { if (await acceptRequest(p)) closePpl(); })),
+        big("Not now", e => busy(e.currentTarget, async () => { if (await declineRequest(p)) closePpl(); }), "ghost"));
+      step.append(two);
+    }
+    if (view === "stranger") step.append(big("Add friend", e => busy(e.currentTarget, async () => { if (await addNow(p, "username")) closePpl(); })));
+    if (view === "sent") step.append(big("Take back request", e => busy(e.currentTarget, async () => {
+      try{ await backend.removeFriend(p.code); }catch{ toast("Couldn't do that. Check your connection and try again."); return; }
+      dropFriend(p.code); toast("Request taken back. " + notTold(p)); closePpl(); await loadFriends(true);
+    }), "ghost"));
+    const acts = el("div", "acts"), act = (text, fn) => { const b = el("button", "", text); b.type = "button"; b.onclick = fn; acts.append(b); };
+    if (view === "friend") act("Remove friend", go("remove"));
+    act("Block " + (at || name), go("block"));
+    act("Report " + (at || name), go("report"));
+    step.append(acts);
+  } else if (view === "remove"){
+    h.textContent = "Remove " + name + "?";
+    hd.append(el("p", "", "You'll stop seeing each other's answers and how often you agree. " + notTold(p)));
+    step.append(hd, big("Remove", e => busy(e.currentTarget, async () => {
+      try{ await backend.removeFriend(p.code); }catch{ toast("Couldn't remove them. Check your connection and try again."); return; }
+      dropFriend(p.code); toast("Removed. " + notTold(p)); closePpl(); await loadFriends(true);
+    }), "danger"), big("Cancel", go(ppl.back || "friend"), "ghost"));
+  } else if (view === "block"){
+    h.textContent = "Block " + name + "?";
+    hd.append(el("p", "", "Neither of you can find, add or see the other on Verd: no requests, answers or posts. " + notTold(p) + " You can unblock them on Me."));
+    step.append(hd, big("Block", e => busy(e.currentTarget, async () => {
+      try{ await backend.block(p.code); }catch{ toast("Couldn't block them. Check your connection and try again."); return; }
+      dropFriend(p.code); toast("Blocked. " + notTold(p)); closePpl();
+      if ($("ffound").textContent.includes(at || name)) $("ffound").replaceChildren();
+      await loadFriends(true); if (ask.api && ask.api.refresh) ask.api.refresh();
+    }), "danger"), big("Cancel", go(ppl.back || "stranger"), "ghost"));
+  } else if (view === "report"){
+    h.textContent = "Report " + (at || name);
+    hd.append(el("p", "", "What's wrong? A moderator looks at every report, and nobody is told who sent it."));
+    const list = el("div", "reasons");
+    for (const why of ["Being mean or bullying", "Pretending to be someone else", "Spam or scams", "Something else"]){
+      const b = el("button", "", why); b.type = "button";
+      b.onclick = async () => {
+        for (const x of list.children) x.disabled = true;
+        try{ await backend.reportUser(p.code, why); }
+        catch(err){ for (const x of list.children) x.disabled = false;
+          toast(/enough reports/.test((err && err.message) || "") ? "That's a lot of reports today. Try again tomorrow." : "Couldn't send the report. Check your connection and try again."); return; }
+        ppl = { ...ppl, view: "reported" }; drawPpl(); pplFocus();
+      };
+      list.append(b);
+    }
+    step.append(hd, list, big("Cancel", go(ppl.back || "stranger"), "ghost"));
+  } else if (view === "reported"){
+    h.textContent = "Thanks for telling us.";
+    hd.append(el("p", "", "A moderator will take a look. You can also block " + name + ", so you never see each other on Verd."));
+    step.append(hd, big("Block " + (at || name), go("block"), "danger"), big("Done", closePpl, "ghost"));
+  } else if (view === "blocked"){
+    h.textContent = "People you blocked";
+    hd.append(el("p", "", "Neither of you can find, add or see the other on Verd. Unblocking doesn't make you friends again, and they aren't told."));
+    const list = el("div", "plist"); step.append(hd, list);
+    if (!ppl.list){
+      list.append(el("p", "", "Loading…"));
+      backend.myBlocks().then(l => { if (ppl && ppl.view === "blocked"){ ppl.list = l; drawPpl(); } })
+        .catch(() => { if (ppl && ppl.view === "blocked") list.replaceChildren(el("p", "", "Couldn't load them. Check your connection.")); });
+    } else if (!ppl.list.length) list.append(el("p", "", "Nobody right now."));
+    else for (const b of ppl.list){
+      const row = el("div"), un = el("button", "", "Unblock"), who = el("span", "pwho"), n = label(b, "Someone you blocked");
+      un.type = "button"; un.setAttribute("aria-label", "Unblock " + n);
+      un.onclick = () => busy(un, async () => {
+        try{ await backend.unblock(b.code); }catch{ toast("Couldn't unblock. Check your connection and try again."); return; }
+        toast("Unblocked. They aren't told."); ppl.list = ppl.list.filter(x => x.code !== b.code); drawPpl(); await loadFriends(true);
+      });
+      who.append(el("b", "", n), el("small", "", "Blocked " + ago(b.t) + " ago"));
+      row.append(pface(b), who, un); list.append(row);
+    }
+  } else if (view === "qr"){
+    h.textContent = "Add me on Verd";
+    hd.append(el("p", "", ppl.tok ? "Your friend points their camera here and opens the link. You're friends right away." : "Your friend points their camera here and opens the link to send you a friend request."));
+    const box = el("div", "qr"); box.innerHTML = qrSvg(ppl.qr, ppl.url);
+    step.append(hd, box, big("Share invite link", () => shareInvite(ppl.url, ppl.tok)), big("Copy link", () => copyOrShow(ppl.url, "Invite link copied."), "ghost"));
+  }
+  $("pplBody").replaceChildren(step);
+}
+
+// ---------- What your friends picked today ----------
+// Once you've answered (the database won't say before), and only friends who share their answers. Asked for again
+// after your answer arrives, and when you come back to Verd.
+let fvCall = 0, fvAt = 0;
+async function loadFV(force){
+  // Asked even with nobody on the list yet but a request out: they may have added you back since the list was read.
+  if (!liveOn() || !backend.friendsVotes || !fr || !fr.friends.length && !fr.sent.length){ if (fv){ fv = null; afterFV(); } return; }
+  if (!force && fv && Date.now() - fvAt < 30000) return;
+  const call = ++fvCall; let r;
+  try{ r = await backend.friendsVotes(); }catch{ return; }
+  if (call !== fvCall || !r || r.day !== todayKey) return;
+  fvAt = Date.now();
+  if (JSON.stringify(r) !== JSON.stringify(fv)){
+    fv = r; afterFV();
+    // A friend there who isn't on the list yet added you back: the list catches up too.
+    if (r.friends.some(f => !fr.friends.some(x => x.code === f.code))) loadFriends(true);
+  }
+}
+// New answers from friends show up after the reveal, never during it.
+function afterFV(){ setTimeout(() => idle(renderFeed), Math.max(0, revealing - Date.now())); }
+// The line under today's verdict: which friends picked what you picked, or what most of them picked.
+function friendsLine(mine, g){
+  if (!mine || g || !fv || !fv.open || !fv.friends.length || modeNow() !== "live") return null;
+  const ans = fv.friends.filter(f => f.answered); if (!ans.length) return null;
+  const pick = l => l.slice(0, 3).map(f => ({ code: f.code, avatar: f.avatar || null, name: f.name || null }));
+  const shown = ans.filter(f => f.c != null && f.c < options.length), same = shown.filter(f => f.c === mine.choice);
+  if (same.length) return { text: names(same) + " picked " + options[mine.choice] + " too", who: pick(same) };
+  if (shown.length){
+    const by = options.map((_, i) => shown.filter(f => f.c === i)), lead = by.reduce((a, l, i) => l.length > by[a].length ? i : a, 0);
+    return { text: names(by[lead]) + " picked " + options[lead], who: pick(by[lead]) };
+  }
+  return { text: names(ans) + " answered", who: pick(ans) };
+}
+function friendsLineEl(f){
+  const b = el("button", "fline"), st = el("span", "fstack");
+  st.setAttribute("aria-hidden", "true"); for (const p of f.who) st.append(pface(p, "xs"));
+  b.type = "button"; b.append(st, el("span", "", f.text));
+  // The friends slide joins the feed once the reveal is over; a tap before then adds it right away.
+  b.onclick = () => {
+    const find = () => $("feed").querySelector('.slide[data-id="friends"]');
+    if (!find() && friendsReady()) renderFeed();
+    const t = find(); if (t) $("feed").scrollTo({ top: t.offsetTop, behavior: calm() ? "auto" : "smooth" });
+  };
+  return b;
+}
+const friendsReady = () => modeNow() === "live" && !!fv && fv.open && !!fv.friends.length && !!myVotes[todayKey] && !guessing(myVotes[todayKey]);
+// Its own slide under today's question: what friends picked next to everyone (once the verdict is in), who keeps
+// their answers to themselves, and who hasn't answered yet, with one tap to send them today's question.
+function friendsSlide(){
+  const mine = myVotes[todayKey].choice, s = shell("friends", COLORS[(today + 5) % COLORS.length]), body = el("div", "sbody");
+  const ans = fv.friends.filter(f => f.answered), shown = ans.filter(f => f.c != null && f.c < options.length), quiet = ans.filter(f => f.c == null || f.c >= options.length);
+  const notYet = fv.friends.filter(f => !f.answered), k = shown.filter(f => f.c === mine).length, v = shown.length;
+  const kept = l => names(l) + (l.length === 1 && short(l[0]) ? " answered and keeps it private." : " answered and keep it private.");
+  const head = !ans.length ? "None of your friends have answered yet."
+    : !v ? kept(quiet)
+    : k === v ? names(shown) + (v === 1 && short(shown[0]) ? " is" : " are") + " with you."
+    : !k ? (v === 1 ? names(shown) + " picked " + options[shown[0].c] + "." : "None of your friends picked " + options[mine] + ".")
+    : k + " of " + v + " friends " + (k === 1 ? "is" : "are") + " with you.";
+  body.append(el("div", "kicker", "Your friends · No. " + (today + 1)), el("h2", "stext m", head));
+  if (v){
+    const world = todayState() === "revealed" ? shares(countsOf(res.world)) : null, box = el("div", "fans");
+    options.forEach((o, i) => {
+      const who = shown.filter(f => f.c === i), row = el("div", "fopt" + (i === mine ? " you" : "")), bar = el("i", "fbar");
+      bar.style.setProperty("--p", who.length / v); bar.setAttribute("aria-hidden", "true");
+      row.append(el("span", "flab", o), el("b", "", who.length + (who.length === 1 ? " friend" : " friends")), bar);
+      const meta = el("div", "fmeta");
+      if (world) meta.append(el("span", "fev", "Everyone " + world[i] + "%"));
+      for (const f of who.slice(0, 3)){ const c = el("span", "fchip"); c.append(pface(f, "xs"), el("span", "", short(f) || "A friend")); meta.append(c); }
+      if (who.length > 3) meta.append(el("span", "fev", "+" + (who.length - 3) + " more"));
+      if (meta.children.length) row.append(meta);
+      box.append(row);
+    });
+    body.append(box);
+    if (quiet.length) body.append(el("p", "ssub", kept(quiet)));
+  }
+  if (notYet.length){
+    const b = el("button", "cta ghost", notYet.length === 1 && short(notYet[0]) ? "Send " + short(notYet[0]) + " today's question" : "Send them today's question");
+    b.type = "button"; b.onclick = () => nudge(notYet);
+    body.append(el("p", "ssub", "Not yet today: " + names(notYet) + "."), b);
+  }
+  const foot = el("div", "sfoot"), acts = el("div", "sacts");
+  acts.append(iact("share", "Share", "Share", shareDaily));
+  foot.append(el("span", "sinfo", priv && priv.who === "me" ? "Only you see what you picked." : "Your friends see what you picked. Nobody else does."), acts);
+  s.append(body, foot); return s;
+}
+// A nudge is your own share sheet with today's question: Verd itself never sends anyone anything.
+async function nudge(list){
+  track("share_clicked", { what: "nudge" });
+  const n = list.length === 1 ? short(list[0]) : "", text = (n ? n + ", today's" : "Today's") + " Verd is up: " + question + " What's your answer?", url = dayLink(today);
+  try{ if (navigator.share){ await navigator.share({ title: "What's the Verd?", text, url }); return; } }catch(e){ if (e && e.name === "AbortError") return; }
+  copyOrShow(text + " " + url, "Copied. Send it to " + (n || "your friends") + ".");
 }
 $("recapShare").onclick = () => { const r = recapData(), p = profile(); if (!r) return; track("share_clicked", { what: "week" });
   copyOrShow("My week on Verd\n" + r.answered + "/7 days answered" + (r.known ? ", with the majority " + r.maj + " of " + r.known + " times" : "") + "\n" + (p.type ? "I'm a " + p.type + ". " : "") + r.s + " day streak\nWhat are you? " + inviteUrl(), "Copied. Post it anywhere."); };
@@ -1893,9 +2469,9 @@ function takeDayParam(){
   const n = /^\d{4}-\d{2}-\d{2}$/.test(d) ? dayIndex(d, DATA.start) : -1;
   return n >= 0 && n < today ? n : -1;
 }
-// Your name is needed before you invite, add or accept anyone, so friends always see a name, never a code.
+// Your name (or your @name) is needed before you invite, add or accept anyone, so friends always see a name, never a code.
 function needName(){
-  if (cleanName(store.get("myName", ""))) return false;
+  if (cleanName(store.get("myName", "")) || (signedInReal && (store.get("me", null) || {}).username)) return false;
   const e = $("nameErr"); e.hidden = false; $("myname").focus(); $("myname").scrollIntoView({ block: "center" });
   return true;
 }
@@ -1904,9 +2480,7 @@ $("invite").onclick = async () => {
   if (!/^[A-Z2-9]{6}$/.test(myCode())){ toast("Your invite link is ready after your first answer."); return; }
   track("share_clicked", { what: "invite" });
   const tok = backend && backend.myInvite ? await backend.myInvite() : null;
-  const text = tok ? "Join me on Verd. Sign in and we're friends right away." : "Answer today's question on Verd, then we can see how often we agree.", url = inviteUrl(tok);
-  try{ if (navigator.share){ await navigator.share({ title: "What's the Verd?", text, url }); return; } }catch(e){ if (e && e.name === "AbortError") return; }
-  copyOrShow(text + " " + url, "Invite link copied. Send it to a friend.");
+  shareInvite(inviteUrl(tok), tok);
 };
 $("joinInv").onclick = () => joinInvite();
 $("myname").value = store.get("myName", "");
@@ -1958,39 +2532,14 @@ async function acceptInvite(){
   try{
     const r = await backend.acceptInvite(inv.tok); store.set("invite", null);
     if (r && r.own){ toast("That's your own invite link."); return; }
-    keepNames([r]); if (!friends().includes(r.code)) addFriend(r.code);
+    keepNames([r]); addFriend(r.code, "live");   // joining added them in the database already
     track("friend_added", { how: "invite" });
     toast("You and " + (r.name || inv.name || "your friend") + " are friends now."); checkBadges();
   }catch(e){
     if (/invite expired/.test((e && e.message) || "")){ store.set("invite", null); toast("That invite has run out. Ask " + (inv.name || "your friend") + " for a new link."); }
     else toast("Couldn't join. Check your connection and try again.");
   }
-  showCode(); renderMe(); order = []; renderFeed();
-}
-// Friend requests on Me: Accept adds them back (that's all a match needs), Not now hides it on this phone.
-let reqCall = 0;
-async function renderRequests(){
-  const box = $("freqs"), call = ++reqCall;
-  let rows = null; try{ if (backend && backend.friendRequests) rows = await backend.friendRequests(); }catch{}
-  if (call !== reqCall) return;
-  keepNames(rows);
-  // Someone who joined from your invite link is added back by itself: your link was your yes.
-  const joined = (rows || []).filter(r => r.invited && !friends().includes(r.code) && !ownCode(r.code));
-  if (joined.length){ for (const r of joined){ addFriend(r.code); track("friend_added", { how: "invite" }); } toast(joined.length === 1 ? (joined[0].name || "Someone") + " joined from your invite. You're friends now." : joined.length + " friends joined from your invite."); checkBadges(); renderFriends(); }
-  const inv = store.get("invite", null); $("joinInv").hidden = !inv;
-  if (inv) $("joinInv").textContent = "Join " + (inv.name || "your friend") + "'s invite";
-  const no = store.get("declined", []), fl = friends();
-  const list = (rows || []).filter(r => !fl.includes(r.code) && !no.includes(r.code) && !ownCode(r.code));
-  $("meDot").hidden = !list.length; box.hidden = !list.length; box.replaceChildren(); if (!list.length) return;
-  box.append(el("div", "clabel", list.length === 1 ? "1 friend request" : list.length + " friend requests"));
-  for (const r of list){
-    const row = el("div", "freq"), top = el("div", "line"), ok = el("button", "b2", "Accept"), x = el("button", "b2 soft", "Not now"), who = r.name || "Someone";
-    top.append(el("b", "rname", who), el("span", "note", "added you " + ago(r.t) + " ago"));
-    ok.onclick = () => { if (needName()) return;
-      addFriend(r.code); track("friend_added", { how: "request" }); toast("You and " + who + " are friends now."); checkBadges(); renderMe(); order = []; renderFeed(); };
-    x.onclick = () => { store.set("declined", [...no.filter(c => c !== r.code), r.code]); renderRequests(); };
-    const acts = el("div", "line"); acts.append(ok, x); row.append(top, acts); box.append(row);
-  }
+  showCode(); renderMe(); order = []; renderFeed(); loadFriends(true);
 }
 // Add a friend: their 6-character code, or their whole invite link pasted in. Spaces, dashes and lower case are fine.
 // What went wrong is said right under the box, so a name typed in the wrong box is easy to spot.
@@ -2013,14 +2562,16 @@ function friendError(v){
 }
 const showFerr = m => { $("ferr").textContent = m; $("ferr").hidden = !m; $("fcode").setAttribute("aria-invalid", m ? "true" : "false"); };
 $("fcode").oninput = () => { if (!$("ferr").hidden) showFerr(""); };
-$("fform").onsubmit = e => { e.preventDefault();
+$("fform").onsubmit = async e => { e.preventDefault();
   if (needName()) return;
   const v = $("fcode").value, err = friendError(v); if (err){ showFerr(err); $("fcode").focus(); return; }
   const r = readFriend(v), name = cleanName($("fnick").value) || r.name, had = friends().includes(r.code);
   if (name) store.set("nicks", { ...store.get("nicks", {}), [r.code]: name });
-  if (!had){ addFriend(r.code); if (modeNow() === "live") track("friend_request_sent", { how: "code" }); }
   $("fcode").value = $("fnick").value = ""; showFerr(""); document.activeElement && document.activeElement.blur();
-  const who = name || "your friend", mine = myCode();
+  // With an account on the live site it goes straight away, and the database says what happened.
+  if (!had && liveOn()){ await addNow({ code: r.code, name }, "code"); return; }
+  if (!had){ addFriend(r.code); if (modeNow() === "live") track("friend_request_sent", { how: "code" }); }
+  const who = name || "your friend";
   toast(had ? (name ? "Renamed to " + name + "." : who + " is already on your list.") : "Added " + who + "." + sentLine(name));
   checkBadges(); renderMe(); order = []; renderFeed(); };
 function ageOptions(month, year){
@@ -2206,7 +2757,7 @@ function showPageNow(name){
   $("me").hidden = name !== "me"; $("search").hidden = name !== "search"; document.querySelector(".app").classList.toggle("paged", name !== "feed");
   $("navHome").classList.toggle("on", name === "feed"); $("navSearch").classList.toggle("on", name === "search"); $("navMe").classList.toggle("on", name === "me");
   if (name === "search"){ renderSearch(); $("search").scrollTop = 0; setTimeout(() => $("q").focus(), 60); }
-  if (name === "me"){ renderMe(); $("me").scrollTop = 0; }
+  if (name === "me"){ frAt = 0; renderMe(); $("me").scrollTop = 0; }   // opening Me reads the friends list again
   paintStatusBar();
 }
 $("navSearch").onclick = () => showPage("search");
@@ -2216,13 +2767,13 @@ $("navPlus").onclick = openCompose;
 // Every 30 s the countdowns move on. When a new day starts while Verd is open it reloads for the new question,
 // unless you're in the middle of writing something (then on the next tick, or when you come back to it).
 function tick(){
-  if (dayNum() !== today){ const a = document.activeElement; if ($("compose").hidden && $("sheet").hidden && $("acct").hidden && $("signup").hidden && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) location.reload(); return; }
+  if (dayNum() !== today){ const a = document.activeElement; if ($("compose").hidden && $("sheet").hidden && $("acct").hidden && $("signup").hidden && $("ppl").hidden && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) location.reload(); return; }
   setFoot($("feed").querySelector('.slide[data-id="daily"] .sinfo'), dailyFoot());
   for (const e of document.querySelectorAll("[data-tick=drop]")) e.textContent = dropLine();
 }
 setInterval(tick, 30000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") tick(); });
-document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (!$("signup").hidden) closeSignup(); else if (!$("acct").hidden) closeAcct(); else if (!$("dayview").hidden) closeDay(); else if (!$("sheet").hidden) closeSheet(); else if (!$("compose").hidden) closeCompose(); });
+document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (!$("ppl").hidden) closePpl(); else if (!$("signup").hidden) closeSignup(); else if (!$("acct").hidden) closeAcct(); else if (!$("dayview").hidden) closeDay(); else if (!$("sheet").hidden) closeSheet(); else if (!$("compose").hidden) closeCompose(); });
 
 (async function start(){
   const linkedDay = takeDayParam();
@@ -2242,9 +2793,11 @@ document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (
   if (signedIn === "away") return;
   $("mode").textContent = backend.label;
   showCode(); renderNet();
+  // Friends sent from an account this phone no longer has go again with the next one.
+  if (backend.mode === "live" && !backend.hasAccount()) for (const c of liveFriends()) setAddedIn(c, "queued");
   if (friends().length && backend.setFriends) backend.setFriends();
-  renderRequests();
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") renderRequests(); });
+  loadFriends(true); renderJoinInv();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible"){ loadFriends(); loadFV(); } });
   // People's posts. The + button shows only where posting is open.
   const watchPosts = () => { ask.api = backend.ask; $("navPlus").hidden = !postingOpen();
     ask.api.watch((posts, mv, mr) => { ask.posts = posts; ask.myVotes = { ...mv, ...ask.myVotes }; ask.myReports = { ...mr, ...ask.myReports }; checkFlips(); renderTop(); renderFeed(); if (sheetPost) renderSheet(); if (!$("search").hidden) renderSearch(); $("navPlus").hidden = !postingOpen(); }); };

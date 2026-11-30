@@ -3066,7 +3066,8 @@ end $$;
 --   whether they answered today (never what: friends_votes shows that, when they share it), whether they keep
 --   their answers to themselves (private), and how many friends you have in common.
 -- sent: people you added who haven't added you back, newest first. Their code, @username and picture: what adding
---   them showed you already. Never a name, and never whether they said no.
+--   them showed you already, and whether you joined from their invite link (their app adds you back by itself
+--   next time it opens). Never a name, and never whether they said no.
 -- requests: the people friend_requests lists, with how many friends you have in common.
 -- suggestions: friends of at least 2 of your friends, most friends in common first, at most 10. Only people with an
 --   @username who haven't stepped out of suggestions, and never anyone you're connected to already, said no to or
@@ -3106,7 +3107,8 @@ begin
             join public.votes mv on mv.user_id = uid and mv.day = fv.day
            where fv.user_id = p.id and fv.day < t) m), '[]'::jsonb),
     'sent', coalesce((
-      select jsonb_agg(jsonb_build_object('code', p.code, 'username', p.username, 'avatar', p.avatar, 't', verd_private.ms(f.added_at))
+      select jsonb_agg(jsonb_build_object('code', p.code, 'username', p.username, 'avatar', p.avatar, 't', verd_private.ms(f.added_at),
+                                          'invited', exists (select 1 from public.invite_joins j where j.inviter = p.id and j.joiner = uid))
              order by f.added_at desc, p.code)
         from public.friend_adds f
         join public.profiles p on p.code = f.code
