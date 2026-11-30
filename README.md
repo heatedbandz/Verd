@@ -25,7 +25,7 @@ The `main` branch is the live site, served by GitHub Pages as is. From v2 (this 
   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`: the Supabase project's URL and publishable key. Both are public by design: the database's row-level security is what keeps votes private, and `tests/live-rls.mjs` proves it.
   - Optional, each off when empty: `VITE_SENTRY_DSN` (error reports), `VITE_GA_ID` (anonymous stats), `VITE_TURNSTILE_SITE_KEY` (the bot check; also switch on CAPTCHA protection in Supabase with the matching secret key).
   - A build that isn't production refuses to name the live database (`live-project.json`), so a preview can only ever use the test project.
-  - The service role (secret) key is never needed and never goes anywhere in this repo.
+  - The service role (secret) key is never needed and never goes anywhere in this repo. A build refuses one in `VITE_SUPABASE_KEY`.
 - `build.sh` only makes `app.html`, a single-file copy for the claude.ai preview. The website doesn't need it.
 
 ## Tests

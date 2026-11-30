@@ -7,14 +7,18 @@ import { cpSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 // A preview, a branch or a copy on someone's computer never talks to the live database: only Vercel's production
-// build of main may name it. Previews use the separate test project.
+// build of main may name it. Previews use the separate test project. And the page only ever gets the publishable
+// key: a secret key (sb_secret_..., or an old-style service_role key) would get past every row-level rule.
 const LIVE_HOST = new URL(JSON.parse(readFileSync(new URL("./live-project.json", import.meta.url), "utf8")).url).host;
-function guard(env){
+const keyRole = k => { try{ return JSON.parse(Buffer.from(k.split(".")[1], "base64url").toString()).role || ""; }catch{ return ""; } };
+export function guard(env, target = process.env.VERCEL_ENV || "local"){   // production, preview or development on Vercel
   let host = "";
   try{ host = env.VITE_SUPABASE_URL ? new URL(env.VITE_SUPABASE_URL).host : ""; }catch{ throw new Error("VITE_SUPABASE_URL isn't a web address."); }
-  const target = process.env.VERCEL_ENV || "local";   // production, preview or development on Vercel
   if (host === LIVE_HOST && target !== "production")
     throw new Error("This " + target + " build names the live database. Previews and copies use the test project (see .env.example).");
+  const key = String(env.VITE_SUPABASE_KEY || "").trim();
+  if (/^sb_secret_/.test(key) || keyRole(key) === "service_role")
+    throw new Error("VITE_SUPABASE_KEY is a secret key. The page only ever gets the publishable key (sb_publishable_...) from Project Settings > API Keys.");
 }
 
 // Linked by their plain names, so they're copied as they are.
