@@ -3062,9 +3062,10 @@ end $$;
 
 -- Everything the Friends screens show, in one call:
 -- friends: mutual friends (each added the other, no block). Their code, @username, picture and name, how many past
---   questions you both answered (shared) and how many alike (agree, only once shared reaches min_friend_overlap),
---   whether they answered today (never what: friends_votes shows that, when they share it), whether they keep
---   their answers to themselves (private), and how many friends you have in common.
+--   questions you both answered (shared) and how many alike (agree, only once shared reaches min_friend_overlap, and
+--   never for someone who keeps their answers to themselves: 0% or 100% would give their picks away), whether they
+--   answered today (never what: friends_votes shows that, when they share it), whether they keep their answers to
+--   themselves (private), and how many friends you have in common.
 -- sent: people you added who haven't added you back, newest first. Their code, @username and picture: what adding
 --   them showed you already, and whether you joined from their invite link (their app adds you back by itself
 --   next time it opens). Never a name, and never whether they said no.
@@ -3094,7 +3095,7 @@ begin
     'friends', coalesce((
       select jsonb_agg(jsonb_build_object(
                'code', p.code, 'username', p.username, 'avatar', p.avatar, 'name', p.name,
-               'shared', m.shared, 'agree', case when m.shared >= minimum then m.agree end,
+               'shared', m.shared, 'agree', case when m.shared >= minimum and p.vote_visibility = 'friends' then m.agree end,
                'answered', exists (select 1 from public.votes v where v.user_id = p.id and v.day = t),
                'private', p.vote_visibility = 'me',
                'mutual_friends', verd_private.mutual_count(uid, p.id))
@@ -3169,8 +3170,39 @@ begin
   return 'removed';
 end $$;
 
+-- The same rule for apps that still ask by codes: no agreement with someone who keeps their answers to themselves.
+create or replace function public.friend_match(codes text[])
+returns table (code text, shared int, agree int, name text, username text, avatar text)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid     uuid := auth.uid();
+  minimum int := verd_private.cfg('min_friend_overlap');
+  mine    text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  select pr.code into mine from public.profiles pr where pr.id = uid;
+  return query
+    select p.code,
+           count(m.day)::int,
+           case when count(m.day) >= minimum and p.vote_visibility = 'friends' then (count(*) filter (where f.choice = m.choice))::int end,
+           p.name, p.username, p.avatar
+      from public.profiles p
+      join public.friend_adds i_added    on i_added.user_id = uid and i_added.code = p.code
+      join public.friend_adds they_added on they_added.user_id = p.id and they_added.code = mine
+      left join public.votes f on f.user_id = p.id and f.day < verd_private.today()
+      left join public.votes m on m.user_id = uid and m.day = f.day
+     where p.code = any (codes[1:50])
+       and p.id <> uid
+       and not verd_private.blocked_either(uid, p.id)
+     group by p.code, p.name, p.username, p.avatar, p.vote_visibility;
+end $$;
+
 revoke all on function public.my_friends() from public, anon;
 grant execute on function public.my_friends() to authenticated;
+revoke all on function public.friend_match(text[]) from public, anon;
+grant execute on function public.friend_match(text[]) to authenticated;
 
 -- ---------- Done ----------
 -- Tells the API about these functions straight away, then says which version just ran: the SQL Editor shows this

@@ -569,9 +569,13 @@ test('the friends list: friends with how often you agree and whether they answer
   const list = () => call(me.id, 'my_friends');
   const l = await list();
   assert.deepEqual(l.friends, [
-    { code: ana.code, username: 'ana_a', avatar: '🦊', name: 'Ana', shared: 3, agree: 2, answered: true, private: true, mutual_friends: 1 },
+    { code: ana.code, username: 'ana_a', avatar: '🦊', name: 'Ana', shared: 3, agree: null, answered: true, private: true, mutual_friends: 1 },
     { code: ben.code, username: null, avatar: null, name: 'Ben', shared: 2, agree: null, answered: false, private: false, mutual_friends: 1 }],
-    'agreement only from 3 shared answers, today only as answered or not, and the friends you share');
+    'agreement only from 3 shared answers and never with someone who keeps their answers private, today only as answered or not, and the friends you share');
+  // Mo shares their answers, so Ana (who doesn't) still sees how often they agree
+  assert.equal((await call(ana.id, 'my_friends')).friends.find(f => f.code === me.code).agree, 2, 'Mo shares, so Ana sees how often they agree');
+  assert.deepEqual((await matchesOf(me, [ana.code])).map(r => [r.shared, r.agree]), [[3, null]], 'apps that ask by codes get no agreement with Ana either');
+  assert.deepEqual((await matchesOf({ id: ana.id }, [me.code])).map(r => [r.shared, r.agree]), [[3, 2]]);
   assert.deepEqual(l.sent.map(s => [s.code, s.username, s.avatar, s.name, s.invited]), [[dot.code, 'dot_d', '🐼', undefined, false]], 'a request you sent: never their name');
   assert.ok(Number.isInteger(l.sent[0].t));
   assert.deepEqual(l.requests.map(r => [r.code, r.name, r.username, r.mutual_friends, r.invited]), [[eve.code, 'Eve', 'eve_e', 1, false]]);

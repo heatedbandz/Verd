@@ -1,7 +1,8 @@
 // The friends screens, driven in Chromium on an iPhone-sized page against fake-supabase.mjs, which runs the real
 // setup.sql on a local Postgres. What Me shows from the database; finding people by their exact @name; friends'
 // answers next to everyone's, and nothing for strangers or for someone who keeps their answers to themselves;
-// remove, block, unblock, report, take back and Not now; the QR code; the nudge; and the analytics events.
+// remove, block, unblock, report, take back and Not now; the QR code; the nudge; the analytics events; and what a
+// moderator sees of the people reported.
 //
 //   node --test tests/e2e-friends.mjs     (needs Postgres and Playwright)
 import { test, before, after } from 'node:test';
@@ -70,7 +71,7 @@ const befriend = async (a, b) => { await call(a.id, 'add_friend', [b.code]); awa
 // Jordan (me) and their people. River, Bo, Cy and Dee are friends; Cy keeps answers to themselves; Eli asked to be
 // Jordan's friend; Jordan asked Fin; Gia is a friend of River and Bo (2 in common: a suggestion); Hal is a friend of
 // River only (1 in common: never suggested). River, Bo, Cy and Hal answered today, and Jordan, River, Bo and Cy the
-// last 5 days, so the matches are known: River 100%, Bo 60%, Cy 40%.
+// last 5 days, so the matches are known: River 100% and Bo 60%. Cy keeps answers private, so there's none with Cy.
 async function seed(k) {
   const w = {};
   w.me = await person({ username: 'jordan_' + k, name: 'Jordan', avatar: '🚀' });
@@ -133,7 +134,8 @@ test('Me lists friends from the database: matches, a request with a dot, a reque
   const list = await p.innerText('#flist');
   assert.match(list, /River\n@river_a · Answered today\n100%\nmatch/);
   assert.match(list, /Bo\n@bo_a · Answered today\n60%\nmatch/);
-  assert.match(list, /Cy\n@cy_a · Answered today\n40%\nmatch/);
+  assert.match(list, /Cy\n@cy_a · Answered today\n/);
+  assert.doesNotMatch(list, /@cy_a[^\n]*\n\d+%/, 'no match with someone who keeps their answers private: 0% or 100% would give them away');
   assert.match(list, /Dee\n@dee_a · Not yet today/);
   assert.match(list, /@fin_a\nRequest sent\. Waiting for them to accept\./);
   assert.doesNotMatch(list, /Fin\b/, 'no name for someone who hasn\'t added you back');
@@ -150,6 +152,9 @@ test('Me lists friends from the database: matches, a request with a dot, a reque
   assert.equal(await p.evaluate(() => document.activeElement.id), 'pplClose', 'focus moves into the sheet, and not onto Remove friend');
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   assert.equal(await p.$eval('#ppl', e => e.hidden), true, 'Escape closes it');
+  await p.click('#flist .pmain:has-text("@cy_a")'); await p.waitForSelector('#ppl:not([hidden])'); await p.waitForTimeout(200);
+  assert.match(await p.innerText('#ppl'), /Cy keeps their answers to themselves, so there's no match to show\./);
+  assert.doesNotMatch(await p.innerText('#ppl'), /\d+%/);
   assert.deepEqual(errors, []); await ctx.close();
 });
 
@@ -224,6 +229,9 @@ test("friends' answers: only once you've answered, only mutual friends, a privat
   assert.equal(await p.$eval('#fset button:text-is("Only me")', b => b.getAttribute('aria-pressed')), 'true');
   assert.equal((await mine()).c ?? null, null);
   assert.equal((await mine()).answered, true);
+  const match = async () => (await call(w.river.id, 'my_friends')).friends.find(f => f.code === w.me.code);
+  assert.deepEqual([(await match()).agree, (await match()).private], [null, true], "River can't work it out from how often they agree either");
+  assert.equal((await call(w.me.id, 'my_friends')).friends.find(f => f.code === w.river.code).agree, 5, "Jordan still sees how often they agree with River, who shares");
   assert.deepEqual(errors, []); await ctx.close();
 });
 
@@ -327,5 +335,35 @@ test('the friends events reach Google Analytics with one-word labels, and never 
   const sent = JSON.stringify(ev);
   for (const x of Object.values(w)) { assert.ok(!sent.includes(x.code), 'a friend code was sent'); if (x.username) assert.ok(!sent.includes(x.username), 'an @name was sent'); }
   assert.doesNotMatch(sent, /Jordan|River|Bo"|Eli|Gia|Dee/);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('a moderator sees who was reported from a friend\'s sheet and why, never who reported them, and can block them for 7 days', async () => {
+  const w = await seed('g'), mod = await person({ username: 'mod_g', name: 'Mod' });
+  await q('insert into public.moderators (user_id) values ($1)', [mod.id]);
+  await call(w.me.id, 'report_user', [w.cy.code, 'Being mean or bullying']);
+  await call(w.river.id, 'report_user', [w.cy.code, 'Spam or scams']);
+  // Players never see it
+  const me = await page(w);
+  await me.p.click('#navMe'); await me.p.waitForTimeout(900);
+  assert.equal(await me.p.$eval('#review', e => e.hidden), true);
+  await me.ctx.close();
+  const { p, ctx, errors } = await page(w, { init: { es_sb: fake.sessionFor(mod.id, false), es_myName: '"Mod"', es_nameSent: '"Mod"' } });
+  await p.click('#navMe'); await p.waitForSelector('#review:not([hidden]) .ritem', { timeout: 5000 });
+  // Other tests here report people too, so Cy's row is the one looked at.
+  assert.match(await p.innerText('#reviewNote'), /^Nothing waiting\. New posts and comments show up here before anyone else sees them\. \d+ (person was|people were) reported in the last 30 days\.$/);
+  assert.match(await p.innerText('#reviewList'), /^Reported people\n/);
+  const cy = '#reviewList .ritem:has-text("@cy_g")', row = async () => (await p.innerText(cy)).replace(/\n+/g, '\n');
+  assert.match(await row(), /^🌵\n@cy_g\n2 reports · last one \d+m ago · Nothing posted\n(Spam or scams · Being mean or bullying|Being mean or bullying · Spam or scams)\nBlock for 7 days$/);
+  assert.doesNotMatch(await p.innerText('#reviewList'), /jordan_g|river_g|Jordan|River|Cy\b/, 'who reported them, or their name');
+  await p.click(cy + ' button:text-is("Block for 7 days")');
+  assert.equal(await p.$eval(cy + ' .racts button', b => b.textContent), 'Tap again to block for 7 days', 'one tap never blocks');
+  assert.equal(await count('select count(*)::int as n from public.bans where user_id = $1', [w.cy.id]), 0);
+  await p.click(cy + ' button:text-is("Tap again to block for 7 days")'); await p.waitForTimeout(1000);
+  const [ban] = await q("select round(extract(epoch from until - now()) / 86400) as days from public.bans where user_id = $1", [w.cy.id]);
+  assert.equal(+ban.days, 7);
+  assert.match(await row(), /^🌵\n@cy_g\n[^\n]*\n[^\n]*\nBlocked for now: no posts, comments or friend requests\.$/);
+  await assert.rejects(call(w.cy.id, 'add_friend', [w.hal.code]), /friend requests are paused/, 'their friend requests stop');
+  assert.ok((await call(w.me.id, 'my_friends')).friends.some(f => f.code === w.cy.code), 'friends they already have stay');
   assert.deepEqual(errors, []); await ctx.close();
 });

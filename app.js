@@ -304,7 +304,9 @@ const backends = {
         queue: () => rpc("review_queue", {}, true),
         decide: (what, iid, decision, why) => rpc("review_item", { what, iid, decision, why: why || null }, true),
         photos: iid => rpc("get_photos", { pid: iid }, true),
-        block: (what, iid, days, why) => rpc("ban_author", { what, iid, for_days: days, why }, true)
+        block: (what, iid, days, why) => rpc("ban_author", { what, iid, for_days: days, why }, true),
+        people: () => rpc("reported_people", {}, true),
+        blockPerson: (c, days, why) => rpc("ban_person", { c, for_days: days, why }, true)
       },
       watch(dayKey, n, place, cb){
         let s = subs.get(dayKey); if (!s){ s = { n, place, cbs: new Set() }; subs.set(dayKey, s); }
@@ -1771,19 +1773,46 @@ function drawQueue(q){
 const REASONS = ["Personal info", "Mean or unsafe", "Not a yes or no question", "Spam"];
 async function renderReview(a){
   const sec = $("review"); sec.hidden = !(a && a.moderator); if (sec.hidden) return;
-  let q; try{ q = await backend.review.queue(); }catch{ $("reviewNote").textContent = "Couldn't load what's waiting. Check your connection."; $("reviewList").replaceChildren(); return; }
+  // People reported from a friend's sheet come too. If only they can't be read, the posts still show.
+  let q, ppl;
+  try{ [q, ppl] = await Promise.all([backend.review.queue(), backend.review.people ? backend.review.people().catch(() => []) : []]); }
+  catch{ $("reviewNote").textContent = "Couldn't load what's waiting. Check your connection."; $("reviewList").replaceChildren(); return; }
+  const people = ppl.length ? [el("div", "clabel rhead", "Reported people"), ...ppl.map(personRow)] : [];
+  const who = ppl.length ? ppl.length + (ppl.length === 1 ? " person was" : " people were") + " reported in the last 30 days." : "";
   // With auto_approve on, nothing needs a moderator: posts go live at once and slurs are refused before they're saved.
   // Only what people reported is listed, and Review stays hidden when nothing was reported.
   const first = q.review_first !== false;
   if (!first){
-    if (!q.reported.length){ sec.hidden = true; return; }
-    $("reviewNote").textContent = q.reported.length + (q.reported.length === 1 ? " was" : " were") + " reported. Everything else goes live by itself, and slurs are blocked.";
-    $("reviewList").replaceChildren(...q.reported.map(x => reviewRow(x, "reported"))); return;
+    if (!q.reported.length && !ppl.length){ sec.hidden = true; return; }
+    $("reviewNote").textContent = [q.reported.length ? q.reported.length + (q.reported.length === 1 ? " was" : " were") + " reported." : "", who,
+      "Everything else goes live by itself, and slurs are blocked."].filter(Boolean).join(" ");
+    $("reviewList").replaceChildren(...q.reported.map(x => reviewRow(x, "reported")), ...people); return;
   }
   const parts = [q.waiting.length ? q.waiting.length + " waiting" : "", q.reported.length ? q.reported.length + " reported" : ""].filter(Boolean);
-  $("reviewNote").textContent = !parts.length ? "Nothing waiting. New posts and comments show up here before anyone else sees them."
-    : parts.join(" and ") + ". Nothing new shows to others until you approve it.";
-  $("reviewList").replaceChildren(...q.waiting.map(x => reviewRow(x, "waiting")), ...q.reported.map(x => reviewRow(x, "reported")));
+  $("reviewNote").textContent = (!parts.length ? "Nothing waiting. New posts and comments show up here before anyone else sees them."
+    : parts.join(" and ") + ". Nothing new shows to others until you approve it.") + (who ? " " + who : "");
+  $("reviewList").replaceChildren(...q.waiting.map(x => reviewRow(x, "waiting")), ...q.reported.map(x => reviewRow(x, "reported")), ...people);
+}
+// Someone reported from a friend's sheet: their picture and @name, how many people reported them and why, and what
+// they posted before. Never their name, their email or who reported them. Blocking them for 7 days stops their posts,
+// comments and friend requests; they can still answer.
+function personRow(x){
+  const d = el("div", "ritem"), t = x.track || {}, ok = t.approved || 0, no = t.turned_down || 0, who = el("div", "rwho");
+  who.append(pface(x, "xs"), el("b", "", x.username ? "@" + x.username : "No @name yet"));
+  d.append(who, el("div", "rmeta", [x.reports + (x.reports === 1 ? " report" : " reports"), "last one " + ago(x.t) + " ago",
+    ok + no ? ok + " approved and " + no + " turned down before" : "Nothing posted"].join(" · ")));
+  const why = [...new Set(x.reasons || [])];
+  if (why.length) d.append(el("p", "", why.join(" · ")));
+  if (x.blocked){ d.append(el("p", "ron", "Blocked for now: no posts, comments or friend requests.")); return d; }
+  const acts = el("div", "racts"), blk = el("button", "b2 soft", "Block for 7 days");
+  blk.onclick = async () => {
+    if (!blk.dataset.armed){ blk.dataset.armed = "1"; blk.textContent = "Tap again to block for 7 days"; return; }
+    blk.disabled = true;
+    try{ await backend.review.blockPerson(x.code, 7, "Blocked for 7 days by a moderator"); }
+    catch{ toast("Couldn't save that. Try again."); }
+    renderReview(await backend.account(true).catch(() => null));
+  };
+  acts.append(blk); d.append(acts); return d;
 }
 // how: "waiting" (only its writer sees it) or "reported" (it's up, and people reported it).
 function reviewRow(x, how){
@@ -2252,6 +2281,8 @@ function openPerson(p, kind){
 function matchLine(p){
   const m = matchOf(p);
   if (m != null) return (m >= 80 ? "Same brain. " : m <= 30 ? "Opposites. " : "") + "You agree on " + m + "% of the questions you both answered.";
+  // A match would give their picks away (0% or 100% says every one), so Verd doesn't work one out.
+  if (p.private) return (short(p) ? short(p) + " keeps" : "They keep") + " their answers to themselves, so there's no match to show.";
   return "Your match shows once you've both answered " + CONFIG.min.friends + " of the same questions." + (p.shared ? " " + p.shared + " so far." : "");
 }
 function drawPpl(){
@@ -2267,7 +2298,7 @@ function drawPpl(){
     id.append(h); if (at && name !== at) id.append(el("p", "", at));
     who.append(pface(p, "lg"), id); hd.replaceChildren(who);
     const facts = el("div", "facts"), fact = t => { if (t) facts.append(el("p", "", t)); };
-    if (view === "friend"){ fact(matchLine(p)); fact(inCommon(p.mutual_friends)); fact(p.answered ? "Answered today's question." : "Hasn't answered today's question yet."); if (p.private) fact("Keeps their answers to themselves."); }
+    if (view === "friend"){ fact(matchLine(p)); fact(inCommon(p.mutual_friends)); fact(p.answered ? "Answered today's question." : "Hasn't answered today's question yet."); }
     else if (view === "request"){ fact("Added you " + ago(p.t) + " ago."); fact(inCommon(p.mutual_friends)); }
     else if (view === "sent") fact(p.invited ? "You joined from their invite link. You're friends once they open Verd." : "You sent a request" + (p.t ? " " + ago(p.t) + " ago" : "") + ". Waiting for them to accept.");
     else fact(inCommon(p.mutual_friends));
