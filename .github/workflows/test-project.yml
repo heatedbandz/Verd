@@ -7,7 +7,7 @@ name: Test project check
 on:
   push:
     branches: ['upgrade/**']
-    paths: [setup.sql, supabase/**, live-project.json, tests/test-project.mjs, tests/package.json, tests/package-lock.json, .github/workflows/test-project.yml]
+    paths: [setup.sql, supabase/**, live-project.json, tests/test-project.mjs, tests/live-rls.mjs, tests/package.json, tests/package-lock.json, .github/workflows/test-project.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -59,3 +59,12 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         working-directory: tests
         run: npm ci --no-audit --no-fund && node --test test-project.mjs
+      - name: The live project's own attack check, run here first
+        # live-check.yml runs tests/live-rls.mjs on the live project once this reaches main. Running it on the test
+        # project, with this branch's setup.sql, shows it passes before then. It signs in once, as an empty
+        # anonymous user marked verd_check, and writes nothing else.
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          SUPABASE_URL: ${{ vars.TEST_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.TEST_SUPABASE_KEY }}
+        run: node tests/live-rls.mjs

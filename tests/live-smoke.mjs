@@ -2,17 +2,25 @@
 // Passes when the app runs live, the database answers today's count, no account is made just by looking,
 // and nothing logs an error. GitHub runs it after every change (.github/workflows/live-check.yml).
 //
-//   cd tests && node live-smoke.mjs       (needs Playwright with Chromium, and a network that reaches the project)
+//   cd tests && SUPABASE_KEY=sb_publishable_... node live-smoke.mjs     the live project (live-project.json), with
+//        its publishable key (GitHub: the LIVE_SUPABASE_KEY variable). SUPABASE_URL names another project.
+//   (needs Playwright with Chromium, and a network that reaches the project)
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { serveSite } from './serve.mjs';
+import { serveSite, pointAt } from './serve.mjs';
+
+// The page gets its database the way a build would give it (app.js reads it from the host's settings).
+const url = (process.env.SUPABASE_URL || JSON.parse(readFileSync(new URL('../live-project.json', import.meta.url), 'utf8')).url).replace(/\/+$/, '');
+const key = process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '';
+if (!key) { console.error('Set SUPABASE_KEY to the project\'s publishable key (and SUPABASE_URL for a project other than the live one).'); process.exit(2); }
+console.log('Opening Verd against ' + url + '\n');
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 let failed = 0;
 const check = (ok, what, detail = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : '  ' + detail)); if (!ok) failed++; };
 
-const server = await serveSite(8099, undefined, { live: true });
+const server = await serveSite(8099, (p, body) => p === '/app.js' ? Buffer.from(pointAt(body.toString(), url, key)) : body);
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
 const p = await ctx.newPage(), errors = [], calls = [];
@@ -20,7 +28,7 @@ p.on('pageerror', e => errors.push(e.message));
 p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 const failedLoads = [];   // what a "Failed to load resource" error was about: method, path (never the query) and status
 p.on('response', r => { const what = r.request().method() + ' ' + new URL(r.url()).pathname + ' ' + r.status();
-  if (/\.supabase\.co\//.test(r.url())) calls.push(what); if (r.status() >= 400) failedLoads.push(what); });
+  if (r.url().startsWith(url + '/')) calls.push(what); if (r.status() >= 400) failedLoads.push(what); });
 await p.goto('http://localhost:8099/verd/');
 await p.waitForFunction(() => /^Live/.test(document.getElementById('mode').textContent), null, { timeout: 15000 }).catch(() => {});
 await p.waitForTimeout(4000);
@@ -37,10 +45,9 @@ check(!/Couldn't load|Can't connect/.test(await p.innerText('body')), 'no error 
 // The setup done in another order: Google sign-in is on, but the posting part of setup.sql (step 1) isn't installed.
 // The app asks for posts once, hears there's no such function, and stays the daily question with sign-in hidden.
 // That's a setup step still to do, not a fault in the app, so it's a note. Confirmed the way live-rls.mjs checks it.
-const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8'), setting = k => (app.match(new RegExp(k + ': "([^"]*)"')) || [])[1] || '';
 let postingMissing = false;
 if (failedLoads.length && failedLoads.every(f => f === 'POST /rest/v1/rpc/get_posts 404')){
-  const r = await fetch(setting('supabaseUrl').replace(/\/+$/, '') + '/rest/v1/rpc/get_posts', { method: 'POST', headers: { apikey: setting('supabaseKey'), 'Content-Type': 'application/json' }, body: '{}' });
+  const r = await fetch(url + '/rest/v1/rpc/get_posts', { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: '{}' });
   postingMissing = r.status === 404;
 }
 if (postingMissing) console.log('NOTE Google sign-in is on, but the posting part of setup.sql is not installed yet: step 1 of the setup is still to do.');

@@ -2,20 +2,31 @@ name: Live database check
 # Attacks Verd's real Supabase project with the public key, like anyone on the internet could: every attack
 # must be denied. Then opens the app against it without answering. No step casts a vote.
 # Only main runs here: other branches can hold database changes the live project doesn't have yet, so they are
-# checked against the test project instead (test-project.yml).
+# checked against the test project instead (test-project.yml, which runs the same attack there).
+# The app no longer keeps the project's key in its code (the host gives it to the build), so this check reads the
+# live project's publishable key from the repository variable LIVE_SUPABASE_KEY (Settings > Secrets and variables >
+# Actions > Variables). The address comes from live-project.json.
 on:
   push:
     branches: [main]
-    paths: [app.js, setup.sql, tests/live-rls.mjs, tests/live-smoke.mjs, tests/serve.mjs, .github/workflows/live-check.yml]
+    paths: ['*.js', index.html, setup.sql, supabase/**, live-project.json, tests/live-rls.mjs, tests/live-smoke.mjs, tests/serve.mjs, .github/workflows/live-check.yml]
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  SUPABASE_KEY: ${{ vars.LIVE_SUPABASE_KEY }}
 jobs:
   attack:
     name: The public key can't read raw votes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Is the live key there?
+        run: |
+          if [ -z "$SUPABASE_KEY" ]; then
+            echo "::error title=LIVE_SUPABASE_KEY is not set::Add the live project's publishable key (Supabase > Project Settings > API Keys) as the repository variable LIVE_SUPABASE_KEY. Nothing was checked."
+            exit 1
+          fi
       - run: node --version && node tests/live-rls.mjs
   smoke:
     name: The app runs live with no errors
