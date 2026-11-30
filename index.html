@@ -30,6 +30,51 @@
 <link rel="modulepreload" href="errors.js">
 <link rel="modulepreload" href="captcha.js">
 <script type="module" src="app.js"></script>
+<!-- The opening, "what's the VERDict" (#intro, drawn by "The opening" in the styles below). This runs before anything is
+     on screen and picks which one plays: the whole stamp the first time Verd opens each day (Los Angeles time, like the
+     question), a short one after that, and none with Reduce Motion on or in a tab that opens in the background. A reload
+     in the middle carries on where it was (Verd reloads once when today's question changed). A tap or a key skips it. -->
+<script>
+(function(){ try{
+  var h = document.documentElement, now = Date.now(), LONG = 1500, SHORT = 600, full, at = 0, p = {}, day, was, going, done;
+  if (document.visibilityState === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  try{ was = JSON.parse(sessionStorage.getItem("verdIntro") || "null"); }catch(e){}
+  if (was && now >= was.from && now < was.from + (was.full ? LONG : SHORT)){ full = was.full; at = now - was.from; }
+  else {
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).forEach(function(x){ p[x.type] = x.value; });
+    day = JSON.stringify(p.year + "-" + p.month + "-" + p.day);
+    try{ full = localStorage.getItem("es_intro") !== day; localStorage.setItem("es_intro", day); }catch(e){ full = false; }
+    try{ sessionStorage.setItem("verdIntro", JSON.stringify({ from: now, full: full })); }catch(e){}
+  }
+  h.classList.add(full ? "intro" : "intro-s");
+  if (at) h.style.setProperty("--intro-t", at + "ms");
+  function end(){
+    if (done) return; done = true;
+    var el = document.getElementById("intro"); if (el) el.remove();
+    h.classList.remove("intro", "intro-s"); h.style.removeProperty("--intro-t");
+    try{ sessionStorage.removeItem("verdIntro"); }catch(e){}
+    removeEventListener("animationend", ended, true); removeEventListener("pointerdown", skip, true); removeEventListener("keydown", skip, true);
+  }
+  function ended(e){ if (e.target.id === "intro") end(); }
+  function skip(e){
+    var el = document.getElementById("intro");
+    if (!el) return end();
+    // The click a skipping tap makes is the opening's own: it never reaches the answer under the finger, even if the
+    // finger stays down until the opening is gone. The next tap, key or second is the person's again.
+    if (e.type === "pointerdown"){
+      var eat = function(c){ c.preventDefault(); c.stopImmediatePropagation(); off(); };
+      var off = function(){ removeEventListener("click", eat, true); removeEventListener("pointerdown", off, true); removeEventListener("keydown", off, true); };
+      addEventListener("click", eat, true); addEventListener("pointerdown", off, true); addEventListener("keydown", off, true); setTimeout(off, 1000);
+    }
+    if (going) return; going = true;
+    try{ el.animate({ opacity: [getComputedStyle(el).opacity, 0] }, { duration: 160, easing: "ease-out", fill: "forwards" }).onfinish = end; }catch(x){ end(); }
+  }
+  addEventListener("animationend", ended, true);
+  addEventListener("pointerdown", skip, true);
+  addEventListener("keydown", skip, true);
+  setTimeout(end, (full ? LONG : SHORT) - at + 1000);
+}catch(e){} })();
+</script>
 <style>
 /* ---------- Tokens. Every colour, space, radius, shadow, blur, type size and motion value lives here. ---------- */
 /* Colour pairs are checked for WCAG AA by tests/contrast.mjs, including white text on the frosted glass and tiles. */
@@ -41,7 +86,7 @@
   --nav-glass:rgba(14,14,14,.72); --nav-icon:rgba(255,255,255,.72); --paged-glass:rgba(255,255,255,.8); --skeleton:var(--surface-2);
   --font:-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --t-xs:.75rem; --t-sm:.8125rem; --t-md:.875rem; --t-base:1rem; --t-lg:1.125rem; --t-xl:1.25rem; --t-2xl:1.5rem; --t-3xl:1.75rem; --t-4xl:2rem;
-  --t-display:clamp(2.2rem,10.5vw,3.1rem); --t-display-m:clamp(1.8rem,8.2vw,2.4rem); --t-display-s:clamp(1.4rem,6.2vw,1.8rem); --t-display-xs:clamp(1.2rem,5.2vw,1.45rem); --t-hero:5.25rem;
+  --t-display:clamp(2.2rem,10.5vw,3.1rem); --t-display-m:clamp(1.8rem,8.2vw,2.4rem); --t-display-s:clamp(1.4rem,6.2vw,1.8rem); --t-display-xs:clamp(1.2rem,5.2vw,1.45rem); --t-hero:5.25rem; --t-intro:clamp(4.5rem,24vw,7rem);
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s7:28px; --s8:32px; --s12:48px; --s16:64px;
   --r1:8px; --r2:12px; --r3:16px; --r4:20px; --r5:24px; --r6:36px; --r-pill:999px;
   --sh1:0 10px 30px rgba(0,0,0,.28); --sh2:0 14px 36px rgba(0,0,0,.32); --sh3:0 40px 120px rgba(0,0,0,.6);
@@ -49,6 +94,7 @@
   /* One spring for everything that moves under a finger: stiffness 380, damping 26 (6% overshoot, settles in ~500 ms). */
   --spring:linear(0, .04, .139, .27, .412, .551, .677, .786, .874, .943, .993, 1.027, 1.047, 1.058, 1.06, 1.057, 1.051, 1.043, 1.034, 1.026, 1.019, 1.012, 1.007, 1.003, 1, .998, .997, .997, .996, .997, .997, .997, 1);
   --spring-dur:500ms; --ease-out:cubic-bezier(.16,1,.3,1); --dur-press:90ms; --dur-1:160ms; --dur-2:280ms; --dur-3:500ms; --dur-bar:900ms;
+  --dur-intro:1500ms; --dur-intro-s:600ms;   /* the opening, whole and short (the script at the top of the page has them too) */
   --go:#2bd98a; --go-ring:rgba(43,217,138,.28); --go-ink:#3fe39a; --go-tint:#123323; --bad-ink:#ff8a7a;
   --dark:#161616; --dark-2:#202020; --dark-3:#262626; --dark-ink:#f4f4f2; --dark-muted:#a3a39d; --dark-btn:#0b0b0b;
   --tap:44px; --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
@@ -610,10 +656,57 @@ html.vt .page{animation:none}
 .fchip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:var(--r-pill);background:rgba(0,0,0,.24);font-size:var(--t-sm);font-weight:600}
 .slide.fit2 .fans{gap:var(--s2)}
 .slide.fit3 .fmeta{display:none}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- The opening: "what's the VERDict", stamped like a ruling ---------- */
+/* The script at the top of the page puts .intro (the whole thing) or .intro-s (the short one) on <html>, and takes
+   #intro away when it's done or tapped. The whole thing: "what's the" comes up, then VERD slams down like a judge's
+   stamp, the words jolt, the stamp's frame and a spatter of ink flash out, "ict" slides out from under it, and it all
+   lifts away to show the page. --intro-t is how far in it already is (after a reload in the middle). Only transform
+   and opacity move, so the phone's graphics chip does all of it. */
+#intro{display:none}
+.intro #intro,.intro-s #intro{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:0 var(--gut-r) 4vh var(--gut-l);
+  background:var(--feed-bg);color:var(--dark-ink);animation:intro-out var(--dur-intro) linear both;animation-delay:calc(0ms - var(--intro-t,0ms))}
+.ilock{display:grid;justify-items:start;gap:var(--s1);line-height:1;
+  animation:intro-thud 260ms cubic-bezier(.16,1,.3,1) both,intro-lift 420ms cubic-bezier(.4,0,1,1) forwards;
+  animation-delay:calc(430ms - var(--intro-t,0ms)),calc(1080ms - var(--intro-t,0ms))}
+.iwhat{font-size:var(--t-2xl);font-weight:700;letter-spacing:-.02em;color:var(--dark-muted);padding-left:.12em;
+  animation:intro-in 300ms cubic-bezier(.16,1,.3,1) both;animation-delay:calc(40ms - var(--intro-t,0ms))}
+.iword{font-size:var(--t-intro);font-weight:900;letter-spacing:-.05em;white-space:nowrap}
+.iword b{position:relative;z-index:1;display:inline-block;font-weight:900;color:var(--go);transform-origin:50% 70%;
+  animation:intro-stamp 320ms both;animation-delay:calc(200ms - var(--intro-t,0ms))}
+.iword b::before,.iword b::after{content:"";position:absolute;z-index:-1}
+/* the stamp's frame: it comes down with the word, then its print bursts outward */
+.iword b::after{inset:.1em -.1em .02em;border:.04em solid var(--go);border-radius:.16em;animation:intro-frame 620ms cubic-bezier(.16,1,.3,1) both;
+  animation-delay:calc(430ms - var(--intro-t,0ms))}
+/* ink: one dot's shadows, thrown out from under the word as it grows (nothing shows before the stamp lands) */
+.iword b::before{left:50%;top:55%;width:.1em;height:.1em;margin:-.05em;border-radius:50%;opacity:0;animation:intro-ink 640ms cubic-bezier(.16,1,.3,1) forwards;animation-delay:calc(430ms - var(--intro-t,0ms));
+  box-shadow:-1.42em -.46em 0 0 var(--go),1.38em -.58em 0 -.014em var(--go),-1.18em .6em 0 .008em var(--go),1.5em .34em 0 -.02em var(--go),
+    -.5em -.84em 0 -.024em var(--go),.62em .82em 0 0 var(--go),-1.68em .06em 0 -.028em var(--go),.26em -.92em 0 -.028em var(--go),1.06em .74em 0 -.03em var(--go)}
+.iword span{display:inline-block;font-size:.46em;font-weight:800;letter-spacing:-.03em;margin-left:.06em;
+  animation:intro-ict 360ms cubic-bezier(.16,1,.3,1) both;animation-delay:calc(450ms - var(--intro-t,0ms))}
+@keyframes intro-out{0%{opacity:1}72%{opacity:1;animation-timing-function:cubic-bezier(.4,0,1,1)}100%{opacity:0;visibility:hidden}}
+@keyframes intro-in{from{opacity:0;transform:translateY(.4em)}to{opacity:1;transform:none}}
+@keyframes intro-stamp{0%{opacity:0;transform:scale(2.6) rotate(-9deg);animation-timing-function:cubic-bezier(.55,0,1,.45)}
+  30%{opacity:1}72%{transform:scale(.93) rotate(0deg);animation-timing-function:cubic-bezier(.16,1,.3,1)}100%{opacity:1;transform:none}}
+@keyframes intro-thud{0%{transform:none}30%{transform:translateY(5px) scale(.99)}65%{transform:translateY(-2px)}100%{transform:none}}
+@keyframes intro-frame{0%{opacity:.9;transform:scale(.96)}100%{opacity:0;transform:scale(1.25,1.5)}}
+@keyframes intro-ink{0%{opacity:1;transform:scale(.4)}65%{opacity:.9}100%{opacity:0;transform:scale(1)}}
+@keyframes intro-ict{from{opacity:0;transform:translateX(-.5em)}to{opacity:1;transform:none}}
+@keyframes intro-lift{to{opacity:0;transform:scale(1.08)}}
+/* The short one: the words stamp down at once, then lift away. */
+.intro-s #intro{animation-name:intro-out-s;animation-duration:var(--dur-intro-s)}
+.intro-s .ilock{animation:intro-quick 220ms cubic-bezier(.16,1,.3,1) both,intro-lift 280ms cubic-bezier(.4,0,1,1) forwards;
+  animation-delay:calc(0ms - var(--intro-t,0ms)),calc(320ms - var(--intro-t,0ms))}
+.intro-s .iwhat,.intro-s .iword b,.intro-s .iword span{animation:none}
+.intro-s .iword b::before,.intro-s .iword b::after{display:none}
+@keyframes intro-out-s{0%{opacity:1}50%{opacity:1;animation-timing-function:cubic-bezier(.4,0,1,1)}100%{opacity:0;visibility:hidden}}
+@keyframes intro-quick{from{opacity:0;transform:scale(1.3)}to{opacity:1;transform:none}}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}#intro{display:none!important}}
 </style>
 </head>
 <body>
+<div id="intro" aria-hidden="true"><div class="ilock"><span class="iwhat">what’s the</span><span class="iword"><b>VERD</b><span>ict</span></span></div></div>
 <div class="app">
   <div class="stage">
     <main class="feed" id="feed" aria-label="Feed">
