@@ -548,6 +548,89 @@ test('friends\' answers: mutual friends only, after you answer today, and never 
   await denied(as('anon', null, 'select public.friends_votes()'), 'the anon role');
 });
 
+// ---------- The friends list ----------
+
+test('the friends list: friends with how often you agree and whether they answered today, requests both ways, and nothing across a block', async () => {
+  const me = await person({ name: 'Mo', username: 'mo_m' }), ana = await person({ name: 'Ana', username: 'ana_a' });
+  const ben = await person({ name: 'Ben' }), dot = await person({ name: 'Dot', username: 'dot_d' }), eve = await person({ name: 'Eve', username: 'eve_e' });
+  await call(ana.id, 'set_avatar', ['🦊']); await call(dot.id, 'set_avatar', ['🐼']);
+  await befriend(me, ana); await befriend(me, ben); await befriend(ana, ben);
+  await call(me.id, 'add_friend', [dot.code]);    // sent, not answered
+  await call(eve.id, 'add_friend', [me.code]);    // a request
+  await befriend(eve, ana);
+  await call(ana.id, 'set_privacy', ['me']);
+  const n = await todaysAnswers();
+  await vote(ana.id, today, 1, n);
+  for (const [k, mc, ac, bc] of [[1, 0, 0, 1], [2, 1, 1, null], [3, 0, 1, 0]]) {
+    await admin('insert into public.votes (day, user_id, choice) values ($1, $2, $3)', [day(today, -k), me.id, mc]);
+    await admin('insert into public.votes (day, user_id, choice) values ($1, $2, $3)', [day(today, -k), ana.id, ac]);
+    if (bc !== null) await admin('insert into public.votes (day, user_id, choice) values ($1, $2, $3)', [day(today, -k), ben.id, bc]);
+  }
+  const list = () => call(me.id, 'my_friends');
+  const l = await list();
+  assert.deepEqual(l.friends, [
+    { code: ana.code, username: 'ana_a', avatar: '🦊', name: 'Ana', shared: 3, agree: 2, answered: true, private: true, mutual_friends: 1 },
+    { code: ben.code, username: null, avatar: null, name: 'Ben', shared: 2, agree: null, answered: false, private: false, mutual_friends: 1 }],
+    'agreement only from 3 shared answers, today only as answered or not, and the friends you share');
+  assert.deepEqual(l.sent.map(s => [s.code, s.username, s.avatar, s.name]), [[dot.code, 'dot_d', '🐼', undefined]], 'a request you sent: never their name');
+  assert.ok(Number.isInteger(l.sent[0].t));
+  assert.deepEqual(l.requests.map(r => [r.code, r.name, r.username, r.mutual_friends, r.invited]), [[eve.code, 'Eve', 'eve_e', 1, false]]);
+  assert.equal(l.blocked, 0);
+  assert.ok(!JSON.stringify(l).includes('Dot'), 'Dot never added you, so their name stays theirs');
+  // Taking back a request you sent costs nothing later; removing a friend sticks
+  assert.equal(await call(me.id, 'remove_friend', [dot.code]), 'removed');
+  assert.deepEqual((await list()).sent, []);
+  await call(dot.id, 'add_friend', [me.code]);
+  assert.deepEqual((await list()).requests.map(r => r.code), [dot.code, eve.code], 'their own request still shows, newest first');
+  await call(me.id, 'decline_friend', [dot.code]);
+  await call(me.id, 'remove_friend', [ben.code]);
+  assert.deepEqual((await list()).friends.map(f => f.code), [ana.code]);
+  await call(ben.id, 'add_friend', [me.code]);
+  assert.deepEqual((await list()).requests.map(r => r.code), [eve.code], 'a removed friend asking again does not show, and neither does a no');
+  // A block either way: gone from every list
+  await call(eve.id, 'block_user', [me.code]); await call(me.id, 'block_user', [ana.code]);
+  const after = await list();
+  assert.deepEqual([after.friends, after.requests], [[], []]);
+  assert.equal(after.blocked, 1, 'how many you blocked, not who blocked you');
+  // Somebody with no friend code yet, and the browser signed out
+  assert.deepEqual(await call(await user(), 'my_friends'), { friends: [], sent: [], requests: [], suggestions: [], blocked: 0 });
+  await denied(as('anon', null, 'select public.my_friends()'), 'the anon role');
+});
+
+test('friend suggestions: friends of 2 or more of your friends, with an @username, who stay in suggestions, and only their count in common', async () => {
+  const me = await person({ username: 'sun_s' }), a = await person({ name: 'Al' }), b = await person({ name: 'Bea' }), c = await person({ name: 'Cal' });
+  await befriend(me, a); await befriend(me, b); await befriend(me, c);
+  const fof = async (opts, ...of) => { const x = await person(opts); for (const f of of) await befriend(x, f); return x; };
+  const three = await fof({ username: 'three_t', name: 'Tia' }, a, b, c), two = await fof({ username: 'two_t' }, a, b);
+  const one = await fof({ username: 'one_o' }, a), anonymous = await fof({ real: false }, a, b), nameless = await fof({}, a, b);
+  const shy = await fof({ username: 'shy_s' }, a, b), banned = await fof({ username: 'ban_b' }, a, b);
+  const iBlocked = await fof({ username: 'blk_one' }, a, b), blockedMe = await fof({ username: 'blk_two' }, a, b);
+  const declined = await fof({ username: 'no_thanks' }, a, b), asked = await fof({ username: 'asked_a' }, a, b), asker = await fof({ username: 'asker_a' }, a, b);
+  await call(shy.id, 'set_privacy', [null, false]);
+  await admin('insert into public.bans (user_id, reason) values ($1, $2)', [banned.id, 'test']);
+  await call(me.id, 'block_user', [iBlocked.code]); await call(blockedMe.id, 'block_user', [me.code]);
+  await call(declined.id, 'add_friend', [me.code]); await call(me.id, 'decline_friend', [declined.code]);
+  await call(declined.id, 'remove_friend', [me.code]);   // they took their request back: only your no is left
+  await call(me.id, 'add_friend', [asked.code]); await call(asker.id, 'add_friend', [me.code]);
+  const s = (await call(me.id, 'my_friends')).suggestions;
+  assert.deepEqual(s, [{ code: three.code, username: 'three_t', avatar: null, mutual_friends: 3 },
+                       { code: two.code, username: 'two_t', avatar: null, mutual_friends: 2 }], 'most in common first');
+  assert.ok(!JSON.stringify(s).includes('Tia'), 'no names');
+  for (const x of [one, anonymous, nameless, shy, banned, iBlocked, blockedMe, declined, asked, asker])
+    assert.ok(!s.some(y => y.code === x.code), 'not suggested: ' + x.code);
+  // Stepping out of suggestions works right away, and adding a suggestion moves it to sent
+  await call(two.id, 'set_privacy', [null, false]);
+  assert.deepEqual((await call(me.id, 'my_friends')).suggestions.map(x => x.code), [three.code]);
+  await call(me.id, 'add_friend', [three.code]);
+  const l = await call(me.id, 'my_friends');
+  assert.deepEqual(l.suggestions, []); assert.ok(l.sent.some(x => x.code === three.code));
+  // At most 10
+  const many = await person({ username: 'many_m' }), p = await person(), q = await person();
+  await befriend(many, p); await befriend(many, q);
+  for (let i = 0; i < 12; i++) await fof({ username: 'pal_' + i }, p, q);
+  assert.equal((await call(many.id, 'my_friends')).suggestions.length, 10);
+});
+
 // ---------- Live counts ----------
 
 // What a Realtime client on this channel would be allowed to read (the check Realtime runs when someone joins).
@@ -673,7 +756,7 @@ const CALLABLE = {
     'friend_match(codes text[])', 'friend_requests()', 'friends_votes(d date)', 'get_archive(before date, lim integer)',
     'get_board(d date, n smallint, cc text, st text)', 'get_photos(pid bigint)', 'get_posts(cc text, st text, ci text)',
     'get_question(d date)', 'get_results(d date, n smallint, cc text, st text, ci text)', 'import_votes(items jsonb)',
-    'judge_post(pid bigint, yes boolean, cc text, st text, ci text)', 'my_blocks()', 'my_invite()', 'my_profile()', 'my_votes()',
+    'judge_post(pid bigint, yes boolean, cc text, st text, ci text)', 'my_blocks()', 'my_friends()', 'my_invite()', 'my_profile()', 'my_votes()',
     'question_queue()', 'queue_question(d date, q text, answers text[], topic text)', 'remove_friend(c text)',
     'report_item(what text, iid bigint, cc text, st text, ci text)', 'report_user(c text, why text)', 'reported_people()',
     'review_item(what text, iid bigint, decision text, why text)', 'review_queue()', 'set_avatar(a text)', 'set_birth(y integer, m integer)',
