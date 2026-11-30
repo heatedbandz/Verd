@@ -103,3 +103,10 @@ test('the friends screens: the person sheet, the switch and the two-way choice o
     assert.ok(r >= UI, `a friends bar on ${c}: ${r.toFixed(2)}`);
   }
 });
+
+test("the opening: VERD's green, \"ict\" and \"what's the\" on its dark cover", () => {
+  for (const fg of ['go', 'dark-ink', 'dark-muted']){
+    const r = ratio(rgb(light[fg]), rgb(light['feed-bg']));
+    assert.ok(r >= AA, `${fg} on feed-bg is ${r.toFixed(2)}`);
+  }
+});
