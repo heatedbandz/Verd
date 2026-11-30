@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import pg from 'pg';
-import { startFakeSupabase } from './fake-supabase.mjs';
-import { serveSite } from './serve.mjs';
+import { startFakeSupabase, PACIFIC_ALREADY } from './fake-supabase.mjs';
+import { serveSite, pointAt } from './serve.mjs';
 import { shares } from '../core.js';
 
 const require = createRequire(import.meta.url);
@@ -20,12 +20,11 @@ let fake, site, siteServer, browser, today, yesterday;
 
 const day = (base, delta) => { const d = new Date(base + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0, 10); };
 async function newUser() { return (await fake.pool.query('insert into auth.users (id) values (gen_random_uuid()) returning id')).rows[0].id; }
-async function page(init = {}, hash = '') {
+async function page(init = {}, hash = '', edit = js => js) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx.route('**/app.js', async route => {
     const r = await route.fetch(); let js = await r.text();
-    js = js.replace('supabaseUrl: ""', `supabaseUrl: "${fake.url}"`).replace('supabaseKey: ""', `supabaseKey: "${fake.anonKey}"`);
-    if (!js.includes(`supabaseUrl: "${fake.url}"`)) throw new Error('app.js is not pointed at the stand-in database');
+    js = edit(pointAt(js, fake.url, fake.anonKey));
     await route.fulfill({ response: r, body: js });
   });
   if (Object.keys(init).length) await ctx.addInitScript(items => { if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); } }, init);
@@ -48,6 +47,7 @@ before(async () => {
   const setupPool = new pg.Pool({ connectionString: url.toString() });
   await setupPool.query(readFileSync(new URL('./supabase-stub.sql', import.meta.url), 'utf8'));
   await setupPool.query(readFileSync(new URL('../setup.sql', import.meta.url), 'utf8'));
+  await setupPool.query(PACIFIC_ALREADY);
   today = (await setupPool.query('select verd_private.today()::text as d')).rows[0].d;
   const y = new Date(today + 'T00:00:00Z'); y.setUTCDate(y.getUTCDate() - 1); yesterday = y.toISOString().slice(0, 10);
   await setupPool.end();
@@ -119,7 +119,7 @@ test('a vote with no signal waits in the outbox and syncs when back online', asy
 test('installed and opened with no signal: Verd still works live, and the answer is sent when the signal is back', async () => {
   // This site serves app.js with the keys already in it, because the service worker caches what the server sends.
   const keyed = await serveSite(8096, (path, body) => path !== '/app.js' ? body
-    : Buffer.from(body.toString().replace('supabaseUrl: ""', `supabaseUrl: "${fake.url}"`).replace('supabaseKey: ""', `supabaseKey: "${fake.anonKey}"`)));
+    : Buffer.from(pointAt(body.toString(), fake.url, fake.anonKey)));
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const p = await ctx.newPage(), errors = []; p.on('pageerror', e => errors.push(e.message));
@@ -189,6 +189,43 @@ test('with no connection a cached count still shows; with none cached there is a
   await ctx.close();
 });
 
+// Verd waits 12 seconds for each call to the database; these pages wait 1.5 so the tests don't take minutes.
+const shortWait = js => { const out = js.replace('wait: 12000,', 'wait: 1500,'); assert.notEqual(out, js, 'app.js has no wait setting'); return out; };
+const hang = route => {};   // the "database" takes the request and never answers
+
+test('a database that never answers: a vote waits in the outbox, and goes once it answers again', async () => {
+  const { p, ctx, errors } = await page({}, '', shortWait);
+  const asked = []; p.on('request', r => asked.push(new URL(r.url()).pathname));
+  await ctx.route('**/auth/v1/**', hang); await ctx.route('**/rest/v1/rpc/cast_vote', hang);
+  const before = (await dbVotes(today)).length;
+  await tap(p, 1); await p.waitForTimeout(2500);
+  assert.ok(asked.includes('/auth/v1/signup'), 'signing up was never tried');
+  assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('es_outbox') || '[]').length), 1, 'the vote left the outbox');
+  assert.equal((await dbVotes(today)).length, before);
+  await ctx.unroute('**/auth/v1/**', hang); await ctx.unroute('**/rest/v1/rpc/cast_vote', hang);
+  await p.evaluate(() => dispatchEvent(new Event('online')));
+  await p.waitForFunction(() => JSON.parse(localStorage.getItem('es_outbox') || '[]').length === 0, null, { timeout: 5000 });
+  assert.equal((await dbVotes(today)).length, before + 1, 'the vote reached the database');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("a database that never answers: today's count stops waiting and says so, and Try again works once it answers", async () => {
+  const { p, ctx, errors } = await page({}, '', shortWait);
+  await tap(p, 0); await p.waitForTimeout(1200);
+  await ctx.route('**/rest/v1/rpc/get_results', hang);
+  await p.evaluate(d => localStorage.removeItem('es_res:' + d), today);
+  await p.reload();
+  await p.waitForFunction(() => /Couldn't load the count right now\./.test(document.querySelector('.slide[data-id=daily]').innerText), null, { timeout: 4000 });
+  assert.match(await p.innerText('#net'), /Can't connect/);
+  await ctx.unroute('**/rest/v1/rpc/get_results', hang);
+  await p.click('.slide[data-id=daily] .cta'); await p.waitForTimeout(1200);
+  assert.doesNotMatch(await p.innerText('.slide[data-id=daily]'), /Couldn't load/);
+  assert.equal(await p.$eval('#net', e => e.hidden), true);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("the next day, yesterday's final verdict says how your answer did", async () => {
   const have = (await fake.pool.query('select count(*)::int as n from public.votes where day = $1', [yesterday])).rows[0].n;
   for (let i = have; i < 12; i++) {
@@ -212,7 +249,7 @@ test('invites: no account just for opening one, and a match needs both of you to
   const { p, ctx, errors } = await page({}, '#f=' + fcode + '&n=Jay');
   assert.ok(!fake.calls.includes('POST /auth/v1/signup'), 'opening an invite made an account: ' + fake.calls.join(', '));
   await p.click('#navMe'); await p.waitForTimeout(500);
-  assert.match(await p.innerText('#flist'), /Jay\s+Matches start after your first answer\./);
+  assert.match(await p.innerText('#flist'), /Jay\s+They get your request after your first answer\./);
   await p.click('#navHome'); await p.waitForTimeout(300); await tap(p, 0); await p.waitForTimeout(1500);
   const rows = (await fake.pool.query('select user_id from public.friend_adds where code = $1', [fcode])).rows;
   assert.equal(rows.length, 1, 'the database got your friend list once you had an account');
@@ -223,7 +260,7 @@ test('invites: no account just for opening one, and a match needs both of you to
   await fake.pool.query('insert into public.friend_adds (user_id, code) values ($1, $2)', [friend, mycode]);
   for (const [d, c] of [[1, 0], [2, 0], [3, 1]]) await fake.pool.query('insert into public.votes (day, user_id, choice, country) values ($1, $2, $3, $4) on conflict do nothing', [day(today, -d), me, c, 'US']);
   await p.click('#navHome'); await p.waitForTimeout(300); await p.click('#navMe'); await p.waitForTimeout(900);
-  assert.match(await p.innerText('#flist'), /Jay\s+67% match/);
+  assert.match(await p.innerText('#flist'), /Jay[^\n]*\n[^\n]*\n67%\s+match/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -248,13 +285,17 @@ test('friend requests: someone who added you shows up on Me with a dot, and Acce
   assert.equal((await fake.pool.query('select count(*)::int as n from public.friend_adds where user_id = $1 and code = $2', [me, fcode])).rows[0].n, 1, 'accepting adds them back');
   assert.match(await p.innerText('#flist'), /Jay/); assert.doesNotMatch(await p.innerText('#flist'), new RegExp(fcode), 'a name, not a code');
   assert.doesNotMatch(await p.innerText('#flist'), /Waiting for them/, 'they added you, so it is mutual');
-  // Not now hides a request on this phone
+  // Not now hides the request on every phone, and they aren't told
   const other = await newUser(), ocode = (await fake.pool.query('select verd_private.ensure_profile($1) as c', [other])).rows[0].c;
   await fake.pool.query('insert into public.friend_adds (user_id, code) values ($1, $2)', [other, mycode]);
   await p.reload(); await p.waitForTimeout(1500); await p.click('#navMe'); await p.waitForSelector('#freqs:not([hidden])');
   assert.match(await p.innerText('#freqs'), /Someone/, 'no name yet'); assert.doesNotMatch(await p.innerText('#freqs'), new RegExp(ocode));
-  await p.click('#freqs button:text-is("Not now")'); await p.waitForTimeout(300);
+  await p.click('#freqs button:text-is("Not now")'); await p.waitForTimeout(800);
   assert.equal(await p.$eval('#freqs', e => e.hidden), true);
+  assert.match(await p.innerText('#toast'), /Request hidden\. They aren't told\./);
+  assert.equal((await fake.pool.query('select count(*)::int as n from public.friend_declines where user_id = $1 and from_user = $2', [me, other])).rows[0].n, 1);
+  await p.reload(); await p.waitForTimeout(1500); await p.click('#navMe'); await p.waitForTimeout(700);
+  assert.equal(await p.$eval('#freqs', e => e.hidden), true, 'it stays hidden');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -270,9 +311,15 @@ test('friends added before Verd went live are asked for a new link, their stand-
   const list = await p.innerText('#flist');
   assert.match(list, /Jay\s+Added before Verd went live\. Send them your new invite link\./);
   assert.match(list, new RegExp('Sam\\s+Request sent\\. Waiting for them to accept\\.'));
-  await p.click('#flist button[aria-label="Remove Sam"]'); await p.waitForTimeout(800);
-  assert.deepEqual(await sent(), [], 'removing a friend takes them off your list in the database too');
+  // A request you sent is taken back from its sheet; a stand-in is removed with its ×
+  await p.click('#flist .pmain:has-text("Sam")'); await p.waitForSelector('#ppl:not([hidden])');
+  assert.match(await p.innerText('#ppl'), /Request sent[\s\S]*Waiting for them to accept\./);
+  await p.click('#ppl button:text-is("Take back request")'); await p.waitForTimeout(800);
+  assert.deepEqual(await sent(), [], 'taking back a request takes them off your list in the database too');
   assert.doesNotMatch(await p.innerText('#flist'), /Sam/);
+  await p.click('#flist button[aria-label="Remove Jay"]'); await p.waitForTimeout(300);
+  assert.doesNotMatch(await p.innerText('#flist'), /Jay/);
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('es_friends'))), []);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -362,14 +409,22 @@ test('posting stays closed until Verd has a moderator, even for someone signed i
   const { p, ctx, errors } = await page({ es_born: JSON.stringify(yearsAgo(40, '03')) });
   await p.waitForTimeout(400);
   assert.equal(await p.$eval('#navPlus', e => e.hidden), true, 'the + button shows with no moderator');
-  // The account section is there (Google sign-in is on). Signing in from Me: no account existed, so this is a fresh Google one.
+  // The account section is there (Google sign-in is on). Signing up from Me: no account existed, so this is a fresh
+  // Google one. The age is known on this phone, so the sheet starts at step 2, Google; step 3 is the @name.
   await p.click('#navMe'); await p.waitForSelector('#account:not([hidden])');
-  assert.match(await p.innerText('#account'), /Sign in to post and comment\. Your name is never shown to anyone\./);
-  await p.click('#acctBtn'); await p.waitForSelector('#acct:not([hidden])');
-  assert.match(await p.innerText('#acct'), /Sign in to post[\s\S]*your birth month and year are kept with the account/);
-  await p.click('#ago'); await google(p, 'mod@verd.test');
+  assert.match(await p.innerText('#account'), /Keep your streak on any phone, and let friends find you by @name\. Your name and email are never shown on Verd\./);
+  await p.click('#acctBtn'); await p.waitForSelector('#signup:not([hidden])');
+  assert.match(await p.innerText('#signup'), /2 of 3[\s\S]*Keep your streak[\s\S]*Your name and email are never shown on Verd\./);
+  await p.click('#suGo'); await google(p, 'mod@verd.test');
   assert.equal(new URL(p.url()).search, '', 'the one-time code is left in the address');
-  assert.match(await p.innerText('#account'), /Signed in with Google\./);
+  await p.waitForSelector('#signup:not([hidden]) #suName');
+  assert.match(await p.innerText('#signup'), /3 of 3[\s\S]*Pick your @name/);
+  await p.fill('#suName', 'verdmod'); await p.waitForSelector('#suDone:not([disabled])');
+  await p.click('#suDone'); await p.waitForSelector('#signup', { state: 'hidden' });
+  assert.match(await p.innerText('#toast'), /You're @verdmod\. Your streak is saved\./);
+  // The account section asks the database for the new @name just after the toast, so it can take a moment.
+  await p.waitForFunction(() => /@verdmod[\s\S]*Signed in with Google\./.test(document.getElementById('account').innerText), null, { timeout: 5000 })
+    .catch(async () => assert.fail('the account section never showed @verdmod: ' + await p.innerText('#account')));
   const uid = await uidOf(p), u = (await fake.pool.query('select is_anonymous, email from auth.users where id = $1', [uid])).rows[0];
   assert.deepEqual(u, { is_anonymous: false, email: 'mod@verd.test' });
   assert.equal((await fake.pool.query('select born from public.profiles where id = $1', [uid])).rows[0].born, (new Date().getUTCFullYear() - 40) * 12 + 2, 'the age from this phone is kept with the account');
@@ -533,7 +588,7 @@ test('a Google account that already has Verd: this phone signs in to it, and not
   await tap(p, 0); await p.waitForTimeout(900);
   const anon = await uidOf(p), votesBefore = (await dbVotes(today)).length;
   await p.click('#navMe'); await p.waitForSelector('#account:not([hidden])');
-  await p.click('#acctBtn'); await p.waitForSelector('#acct:not([hidden])'); await p.click('#ago');
+  await p.click('#acctBtn'); await p.waitForSelector('#signup:not([hidden])'); await p.click('#suGo');
   await google(p, 'writer@verd.test');   // linking is refused: that Google account is the writer's
   await google(p, 'writer@verd.test');   // so the app signs in to the writer's account instead
   const writer = (await fake.pool.query("select id from auth.users where email = 'writer@verd.test'")).rows[0].id;
@@ -541,7 +596,9 @@ test('a Google account that already has Verd: this phone signs in to it, and not
   assert.notEqual(anon, writer);
   assert.equal((await dbVotes(today)).length, votesBefore, "today's answer was counted again");
   assert.equal((await fake.pool.query('select is_anonymous from auth.users where id = $1', [anon])).rows[0].is_anonymous, true);
-  assert.match(await p.innerText('#account'), /Signed in with Google\./);
+  // The writer has no @name yet, so the sheet asks for one. Not now: it can wait.
+  await p.waitForSelector('#signup:not([hidden]) #suName'); await p.click('#suClose');
+  assert.match(await p.innerText('#account'), /Signed in with Google\. Pick your @name so friends can find you\./);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -553,7 +610,7 @@ test('if Supabase manual linking is off, signing in says so instead of making a 
     await tap(p, 1); await p.waitForTimeout(900);
     const users = (await fake.pool.query('select count(*)::int as n from auth.users')).rows[0].n;
     await p.click('#navMe'); await p.waitForSelector('#account:not([hidden])');
-    await p.click('#acctBtn'); await p.waitForSelector('#acct:not([hidden])'); await p.click('#ago'); await p.waitForTimeout(600);
+    await p.click('#acctBtn'); await p.waitForSelector('#signup:not([hidden])'); await p.click('#suGo'); await p.waitForTimeout(600);
     assert.match(await p.innerText('#toast'), /Signing in isn't fully switched on yet\./);
     assert.ok(!/fake-google/.test(p.url()));
     assert.equal((await fake.pool.query('select count(*)::int as n from auth.users')).rows[0].n, users);

@@ -1,0 +1,70 @@
+name: Test project check
+# Loads this branch's setup.sql into the separate free TEST Supabase project (never the live one), then attacks it
+# from outside like anyone on the internet could, and votes, adds friends, blocks and deletes accounts on it
+# (tests/test-project.mjs). Skips with a note until the test project is set up in Settings > Secrets and variables >
+# Actions: variables TEST_SUPABASE_URL and TEST_SUPABASE_KEY (its publishable key), secret TEST_DB_URL (its Session
+# pooler connection string).
+on:
+  push:
+    branches: ['upgrade/**']
+    paths: [setup.sql, supabase/**, live-project.json, tests/test-project.mjs, tests/live-rls.mjs, tests/package.json, tests/package-lock.json, .github/workflows/test-project.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-project
+  cancel-in-progress: false
+jobs:
+  check:
+    name: Database, privacy rules and anonymous sign-in on the test project
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TEST_SUPABASE_URL: ${{ vars.TEST_SUPABASE_URL }}
+      TEST_SUPABASE_KEY: ${{ vars.TEST_SUPABASE_KEY }}
+      TEST_DB_URL: ${{ secrets.TEST_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is the test project set up?
+        id: ready
+        run: |
+          missing=""
+          [ -n "$TEST_SUPABASE_URL" ] || missing="$missing TEST_SUPABASE_URL (variable)"
+          [ -n "$TEST_SUPABASE_KEY" ] || missing="$missing TEST_SUPABASE_KEY (variable)"
+          [ -n "$TEST_DB_URL" ] || missing="$missing TEST_DB_URL (secret)"
+          if [ -n "$missing" ]; then
+            echo "::notice title=Test project not set up yet::Missing:$missing. Nothing was checked."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          live=$(node -p "new URL(require('./live-project.json').url).host")
+          test=$(echo "$TEST_SUPABASE_URL" | sed 's|^https\?://||; s|/.*||')
+          ref=$(echo "$live" | cut -d. -f1)
+          if [ -z "$ref" ] || [ "$test" = "$live" ] || echo "$TEST_DB_URL" | grep -qF "$ref"; then
+            echo "::error title=That is the live project::TEST_SUPABASE_URL or TEST_DB_URL points at the live project. Nothing was run."
+            exit 1
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.ok == 'true'
+        with:
+          node-version: 22
+      - name: Load setup.sql into the test project
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          command -v psql >/dev/null || (sudo apt-get update -q && sudo apt-get install -y -q postgresql-client)
+          node tools/build-setup.mjs --check
+          psql "$TEST_DB_URL" -v ON_ERROR_STOP=1 -q -f setup.sql
+      - name: Attack it and use it from outside
+        if: steps.ready.outputs.ok == 'true'
+        working-directory: tests
+        run: npm ci --no-audit --no-fund && node --test test-project.mjs
+      - name: The live project's own attack check, run here first
+        # live-check.yml runs tests/live-rls.mjs on the live project once this reaches main. Running it on the test
+        # project, with this branch's setup.sql, shows it passes before then. It signs in once, as an empty
+        # anonymous user marked verd_check, and writes nothing else.
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          SUPABASE_URL: ${{ vars.TEST_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.TEST_SUPABASE_KEY }}
+        run: node tests/live-rls.mjs

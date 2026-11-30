@@ -10,8 +10,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import pg from 'pg';
-import { startFakeSupabase } from './fake-supabase.mjs';
-import { serveSite } from './serve.mjs';
+import { startFakeSupabase, PACIFIC_ALREADY } from './fake-supabase.mjs';
+import { serveSite, pointAt } from './serve.mjs';
 import { shares } from '../core.js';
 
 const require = createRequire(import.meta.url);
@@ -27,6 +27,7 @@ before(async () => {
   pool = new pg.Pool({ connectionString: url.toString() });
   await pool.query(readFileSync(new URL('./supabase-stub.sql', import.meta.url), 'utf8'));
   await pool.query(readFileSync(new URL('../setup.sql', import.meta.url), 'utf8'));
+  await pool.query(PACIFIC_ALREADY);
   today = (await pool.query('select verd_private.today()::text as d')).rows[0].d;
   fake = await startFakeSupabase({ databaseUrl: url.toString(), port: 54331 });
   site = await serveSite(8095);
@@ -44,10 +45,12 @@ async function seed(day, counts){
 async function open(scheme){
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme, serviceWorkers: 'block', acceptDownloads: true });
   await ctx.route('**/app.js', async route => {
-    const r = await route.fetch(); const js = (await r.text()).replace('supabaseUrl: ""', `supabaseUrl: "${fake.url}"`).replace('supabaseKey: ""', `supabaseKey: "${fake.anonKey}"`);
+    const r = await route.fetch(); const js = pointAt(await r.text(), fake.url, fake.anonKey);
     await route.fulfill({ response: r, body: js });
   });
   if (process.env.NOVT) await ctx.addInitScript(() => { delete Document.prototype.startViewTransition; });
+  // The "keep your streak" card comes up after the reveal and covers the share row; it has its own test in e2e-live.mjs.
+  await ctx.addInitScript(() => localStorage.setItem('es_nudgeOff', '99999'));
   await ctx.addInitScript(() => {
     window.__ev = [];
     new PerformanceObserver(l => { for (const e of l.getEntries()) if (e.interactionId) window.__ev.push({ id: e.interactionId, dur: e.duration }); }).observe({ type: 'event', durationThreshold: 16, buffered: true });

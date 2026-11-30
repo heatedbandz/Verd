@@ -19,3 +19,26 @@ grant usage on schema public to anon, authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant all on functions to anon, authenticated;
 alter default privileges in schema public grant all on sequences to anon, authenticated;
+-- Realtime, as far as setup.sql uses it: realtime.send() writes a broadcast into realtime.messages, and a client
+-- may read (hear) one only where a policy on realtime.messages allows it, with realtime.topic() = its channel.
+create schema if not exists realtime;
+create table if not exists realtime.messages (
+  id          bigint generated always as identity primary key,
+  topic       text not null,
+  extension   text not null,
+  event       text,
+  payload     jsonb,
+  private     boolean default false,
+  inserted_at timestamptz not null default now()
+);
+alter table realtime.messages enable row level security;
+create or replace function realtime.topic() returns text language sql stable as $$
+  select nullif(current_setting('realtime.topic', true), '')
+$$;
+create or replace function realtime.send(payload jsonb, event text, topic text, private boolean default true) returns void
+language sql as $$
+  insert into realtime.messages (topic, extension, event, payload, private) values (topic, 'broadcast', event, payload, private)
+$$;
+grant usage on schema realtime to anon, authenticated;
+grant select, insert on realtime.messages to anon, authenticated;
+grant execute on function realtime.topic() to anon, authenticated;

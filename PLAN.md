@@ -541,3 +541,12 @@ To pause posting at any time, run `update public.app_config set value = 1 where 
 To let new posts and comments go live without waiting for review, run `update public.app_config set value = 1 where key = 'auto_approve';`. Use 0 to make them wait again. Only do this if the parent agrees: see **Posts can go live at once**.
 
 To switch on photo posts for friends, run `update public.app_config set value = 1 where key = 'photos';`. Use 0 to stop them and hide every photo post at once. Only do this if the parent agrees: see **Photo posts for friends**.
+
+## Sturdier when the database is slow or down (2026-11-27, in v2 2026-11-30)
+
+| Change | Why |
+|---|---|
+| Every call to Supabase gives up after 12 seconds (45 for a call carrying photos), counting the time to read the answer. | Before, a database that was slow, overloaded or paused left Verd waiting for as long as the browser did, which can be minutes. Now today's count says **Couldn't load the count right now** with **Try again**. A vote that runs out of time is treated like no signal: it stays in the outbox and is sent on the next try. |
+| The live check also runs every morning at 6:17 AM Pacific, app check only. | It catches the database going down or being paused (Supabase pauses free projects after a week of inactivity) before people notice. GitHub emails a failed scheduled run. It makes no account, so daily runs leave nothing in **Authentication → Users**. The attack test still runs on every change. |
+
+- **Tests:** two browser tests against a database that takes each call and never answers: a vote waits in the outbox and goes once it answers again, and today's count stops waiting and offers Try again. Both fail without the time limit. First made for the old app in pull request #2, then brought into v2.

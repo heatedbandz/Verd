@@ -192,15 +192,15 @@ test('friend match: only between two people who added each other, past days only
   assert.deepEqual(await match(a, [codeB]), [], 'knowing a code is not enough: they have to add you too');
   // their own code, a lowercase duplicate and junk are skipped
   assert.equal(await setFriends(b, [codeA.toLowerCase(), codeA, 'bad!!', codeB]), 1);
-  assert.deepEqual(await match(a, [codeB]), [{ code: codeB, shared: 0, agree: null, name: null }], 'friends both ways, nothing in common yet');
+  assert.deepEqual(await match(a, [codeB]), [{ code: codeB, shared: 0, agree: null, name: null, username: null, avatar: null }], 'friends both ways, nothing in common yet');
   await put(a, day(today, -3), 0); await put(b, day(today, -3), 0);
   await put(a, day(today, -4), 1); await put(b, day(today, -4), 0);
   await put(b, day(today, -6), 1);   // only they answered: not shared
-  assert.deepEqual(await match(a, [codeB]), [{ code: codeB, shared: 2, agree: null, name: null }], 'no agreement shown with 2 shared answers');
+  assert.deepEqual(await match(a, [codeB]), [{ code: codeB, shared: 2, agree: null, name: null, username: null, avatar: null }], 'no agreement shown with 2 shared answers');
   await put(a, day(today, -5), 1); await put(b, day(today, -5), 1);
   await vote(a, today, 1); await vote(b, today, 1);   // today must not count
-  assert.deepEqual(await match(a, [codeB, codeA, 'ZZZZZZ']), [{ code: codeB, shared: 3, agree: 2, name: null }], 'today, your own code and unknown codes left out');
-  assert.deepEqual(await match(b, [codeA]), [{ code: codeA, shared: 3, agree: 2, name: null }], 'the same both ways');
+  assert.deepEqual(await match(a, [codeB, codeA, 'ZZZZZZ']), [{ code: codeB, shared: 3, agree: 2, name: null, username: null, avatar: null }], 'today, your own code and unknown codes left out');
+  assert.deepEqual(await match(b, [codeA]), [{ code: codeA, shared: 3, agree: 2, name: null, username: null, avatar: null }], 'the same both ways');
   // Removing someone ends it for both of you.
   assert.equal(await setFriends(b, []), 0);
   assert.deepEqual(await match(a, [codeB]), []);
@@ -216,7 +216,8 @@ test('friend requests: only people who added you and you have not added back, on
   await as('authenticated', c, 'select public.set_friends($1)', [[await codeOf(a)]]);
   const got = await reqs(a);
   assert.deepEqual(got.map(r => r.code).sort(), [await codeOf(b), await codeOf(c)].sort());
-  assert.deepEqual(Object.keys(got[0]).sort(), ['code', 'invited', 'name', 't'], 'nothing but the code, their name, when, and whether they joined from your invite');
+  assert.deepEqual(Object.keys(got[0]).sort(), ['avatar', 'code', 'invited', 'name', 't', 'username'],
+    'nothing but the code, their name, username and picture, when, and whether they joined from your invite');
   await as('authenticated', a, 'select public.set_friends($1)', [[await codeOf(b)]]);
   assert.deepEqual((await reqs(a)).map(r => r.code), [await codeOf(c)], 'accepted ones are gone');
   assert.deepEqual(await reqs(b), [], 'b already added a');
@@ -246,10 +247,17 @@ test('names: cleaned, required, no slurs, and only friends or people you added s
   assert.deepEqual((await as('authenticated', c, 'select * from public.friend_match($1)', [[await codeOf(a)]])).rows, []);
 });
 
-test('friend lists: signed in only, at most 50, and never readable', async () => {
+test('friend lists: signed in only, at most 50, new requests limited per hour, and never readable', async () => {
   const u = await user(), L = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const codes = Array.from({ length: 70 }, (_, i) => 'FRND' + L[Math.floor(i / 24)] + L[i % 24]);
-  assert.equal((await as('authenticated', u, 'select public.set_friends($1) as k', [codes])).rows[0].k, 50);
+  // 20 new requests an hour: the rest wait for a later save, without an error (the app saves the whole list)
+  assert.equal((await as('authenticated', u, 'select public.set_friends($1) as k', [codes])).rows[0].k, 20);
+  await admin("update public.app_config set value = 1000 where key = 'friend_requests_per_hour'");
+  try {
+    assert.equal((await as('authenticated', u, 'select public.set_friends($1) as k', [codes])).rows[0].k, 50);
+  } finally {
+    await admin("update public.app_config set value = 20 where key = 'friend_requests_per_hour'");
+  }
   assert.equal((await admin('select count(*)::int as n from public.friend_adds where user_id = $1', [u])).rows[0].n, 50);
   await denied(as('anon', null, `select public.set_friends('{AAAAAA}')`), 'anon sets a friend list');
   await denied(as('authenticated', u, 'select * from public.friend_adds'), 'reads friend lists');

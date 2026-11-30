@@ -2,20 +2,26 @@
 // Every check must be denied. It casts no votes, so real results stay clean. It signs in once, as one
 // anonymous user marked verd_check, with no votes and an empty profile, so a run is easy to tell apart from people.
 //
-//   node tests/live-rls.mjs        checks the project app.js uses (GitHub runs it after every change)
-//   SUPABASE_URL=https://xxxx.supabase.co SUPABASE_KEY=sb_publishable_... node tests/live-rls.mjs
+//   SUPABASE_KEY=sb_publishable_... node tests/live-rls.mjs     the live project (live-project.json), with its
+//                                                                publishable key (GitHub: the LIVE_SUPABASE_KEY variable)
+//   SUPABASE_URL=https://xxxx.supabase.co SUPABASE_KEY=sb_publishable_... node tests/live-rls.mjs     another project
 // (SUPABASE_ANON_KEY works too, for an older project's anon public key.)
 import { readFileSync } from 'node:fs';
-const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8'), setting = k => (app.match(new RegExp(k + ': "([^"]*)"')) || [])[1] || '';
-const url = (process.env.SUPABASE_URL || setting('supabaseUrl')).replace(/\/+$/, ''), key = process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || setting('supabaseKey');
-if (!url || !key) { console.error('Set SUPABASE_URL and SUPABASE_KEY, or put them in app.js'); process.exit(2); }
+const read = f => readFileSync(new URL(f, import.meta.url), 'utf8');
+const app = read('../app.js'), setting = k => (app.match(new RegExp(k + ': "([^"]*)"')) || [])[1] || '';   // the old app kept them in app.js
+const url = (process.env.SUPABASE_URL || JSON.parse(read('../live-project.json')).url || setting('supabaseUrl')).replace(/\/+$/, '');
+const key = process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || setting('supabaseKey');
+if (!url || !key) { console.error('Set SUPABASE_KEY to the project\'s publishable key (and SUPABASE_URL for a project other than the live one).'); process.exit(2); }
 console.log('Checking ' + url + '\n');
 
 let failed = 0;
 const check = (ok, what, detail = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : '  ' + detail)); if (!ok) failed++; };
 // Signed out, the key goes only in apikey, as the app sends it: a publishable key isn't a token.
 const h = token => ({ apikey: key, ...(token ? { Authorization: 'Bearer ' + token } : {}), 'Content-Type': 'application/json' });
-const today = new Date().toISOString().slice(0, 10);
+// Today as the database counts it (it moves from UTC days to Pacific ones once): get_question says. An older
+// setup.sql without it counted UTC days.
+const asked = await fetch(`${url}/rest/v1/rpc/get_question`, { method: 'POST', headers: h(), body: '{}' }).then(r => r.ok ? r.json() : null).catch(() => null);
+const today = (asked && asked.day) || new Date().toISOString().slice(0, 10);
 
 let signInError = '';
 async function signIn() {
@@ -25,6 +31,9 @@ async function signIn() {
   return b.access_token;
 }
 const denied = r => r.status === 401 || r.status === 403 || r.status === 404;
+// Every table setup.sql makes, so a new one is checked the day it's added. The posting ones are checked with posting.
+const TABLES = [...new Set([...read('../setup.sql').matchAll(/create table if not exists public\.(\w+)/g)].map(m => m[1]))];
+const POSTING = ['posts', 'post_votes', 'comments', 'reports', 'moderators', 'bans', 'post_photos'];
 
 // Set up as PLAN.md says: setup.sql run, and anonymous sign-ins switched on. If either is missing the rest
 // still runs, so one run shows everything that needs doing.
@@ -33,7 +42,7 @@ check(probe.ok, 'setup.sql is installed (the results function answers)', `${prob
 const user = await signIn();
 check(!!user, 'anonymous sign-ins are switched on (Authentication > Sign In / Providers)', signInError);
 for (const [who, token] of user ? [['anon', null], ['signed-in user', user]] : [['anon', null]]) {
-  for (const t of ['votes', 'profiles', 'suggestions', 'app_config', 'blocked_terms', 'friend_adds']) {
+  for (const t of TABLES.filter(t => !POSTING.includes(t))) {
     const r = await fetch(`${url}/rest/v1/${t}?select=*`, { headers: h(token) });
     const body = await r.text();
     check(denied(r) || body === '[]', `${who} cannot read ${t}`, `${r.status} ${body.slice(0, 120)}`);
@@ -68,7 +77,9 @@ if (user) {
 }
 
 // Personal functions need a session.
-for (const [fn, args] of [['cast_vote', { d: today, c: 0, n: 2 }], ['my_profile', {}], ['friend_match', { codes: ['AAAAAA'] }], ['import_votes', { items: [] }], ['suggest_question', { q: 'Is this a test?', answers: ['Yes', 'No'] }]]) {
+for (const [fn, args] of [['cast_vote', { d: today, c: 0, n: 2 }], ['my_profile', {}], ['friend_match', { codes: ['AAAAAA'] }], ['import_votes', { items: [] }], ['suggest_question', { q: 'Is this a test?', answers: ['Yes', 'No'] }],
+    ['my_friends', {}], ['my_votes', {}], ['friends_votes', { d: today }], ['add_friend', { c: 'AAAAAA' }], ['find_user', { n: 'verd' }], ['block_user', { c: 'AAAAAA' }],
+    ['report_user', { c: 'AAAAAA', why: 'spam' }], ['set_privacy', { who_sees: 'me' }], ['delete_account', { sure: false }], ['my_invite', {}], ['reported_people', {}], ['ban_person', { c: 'AAAAAA', for_days: 7, why: 'x' }]]) {
   const r = await fetch(`${url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: h(), body: JSON.stringify(args) });
   check(denied(r) || r.status === 400, `anon cannot call ${fn}`, `${r.status} ${(await r.text()).slice(0, 120)}`);
 }
@@ -91,7 +102,7 @@ else {
   check(gp.ok && b && Array.isArray(b.posts), 'anyone can read approved posts', `${gp.status} ${text.slice(0, 160)}`);
   check(!/user_id|reviewed_by|"email"/.test(text), 'posts carry no account ids or emails', text.slice(0, 160));
   for (const [who, token] of user ? [['anon', null], ['signed-in user', user]] : [['anon', null]]) {
-    for (const t of ['posts', 'post_votes', 'comments', 'reports', 'moderators', 'bans', 'post_photos']) {
+    for (const t of POSTING) {
       const r = await fetch(`${url}/rest/v1/${t}?select=*`, { headers: h(token) });
       const body = await r.text();
       check(denied(r) || body === '[]', `${who} cannot read ${t}`, `${r.status} ${body.slice(0, 120)}`);

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm ci --no-audit --no-fund",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/q/:day", "destination": "/api/share?d=:day" }
+  ],
+  "functions": {
+    "api/share.js": { "includeFiles": "{index.html,core.js}", "maxDuration": 10 },
+    "api/og.js": { "includeFiles": "{index.html,core.js,api/_fonts/**,node_modules/@resvg/resvg-wasm/index_bg.wasm,node_modules/harfbuzzjs/*.wasm}", "maxDuration": 10 }
+  },
+  "headers": [
+    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/((?!api/|q/).*)", "headers": [
+      { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" },
+      { "key": "X-Frame-Options", "value": "DENY" },
+      { "key": "X-Content-Type-Options", "value": "nosniff" },
+      { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+      { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=()" }
+    ] }
+  ]
+}

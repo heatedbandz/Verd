@@ -1585,10 +1585,1629 @@ do $$ begin
   update public.comments set status = 'removed', reason = 'Mean or unsafe', reviewed_at = now() where status = 'approved' and verd_private.blocked(body);
 end $$;
 
+-- ---------- supabase/migrations/20261129000100_pacific_day.sql ----------
+-- A new question at midnight Pacific instead of midnight UTC (4 PM Pacific).
+--
+-- The switch can't happen at just any moment. From midnight UTC to midnight Pacific the UTC date is a day ahead,
+-- so switching then would take everyone back to yesterday's question. The first run of this file writes down
+-- the first moment both clocks agree: straight away from midnight to 4 PM Pacific, otherwise the next Pacific
+-- midnight. Before that moment days follow UTC, after it Pacific. The question that is open across the switch
+-- stays open up to 32 hours, and no day is skipped or repeated. Running this file again keeps the first moment.
+
+create table if not exists verd_private.clock (
+  id           boolean primary key default true check (id),   -- one row
+  pacific_from timestamptz not null
+);
+revoke all on verd_private.clock from public, anon, authenticated;
+
+-- The first moment at or after t when the UTC date and the Pacific date are the same day.
+create or replace function verd_private.first_shared_moment(t timestamptz) returns timestamptz
+language sql stable as $$
+  select case when (t at time zone 'utc')::date = (t at time zone 'America/Los_Angeles')::date then t
+              else ((t at time zone 'America/Los_Angeles')::date + 1)::timestamp at time zone 'America/Los_Angeles' end
+$$;
+
+insert into verd_private.clock (pacific_from) values (verd_private.first_shared_moment(now()))
+on conflict (id) do nothing;
+
+-- The question day a moment belongs to.
+create or replace function verd_private.day_of(t timestamptz) returns date
+language sql stable security definer set search_path = public as $$
+  select case when t < coalesce((select c.pacific_from from verd_private.clock c), '-infinity'::timestamptz)
+              then (t at time zone 'utc')::date
+              else (t at time zone 'America/Los_Angeles')::date end
+$$;
+
+create or replace function verd_private.today() returns date
+language sql stable as $$ select verd_private.day_of(now()) $$;
+
+-- When the next question opens after moment t: the next UTC midnight while days still follow UTC, otherwise
+-- the next Pacific midnight. (The switch itself never changes the day, so it is never the answer.)
+create or replace function verd_private.next_day_at(t timestamptz) returns timestamptz
+language plpgsql stable security definer set search_path = public as $$
+declare
+  d    date := verd_private.day_of(t);
+  pf   timestamptz := coalesce((select c.pacific_from from verd_private.clock c), '-infinity'::timestamptz);
+  utc  timestamptz := (d + 1)::timestamp at time zone 'utc';
+begin
+  if t < pf and utc < pf then
+    return utc;
+  end if;
+  return (d + 1)::timestamp at time zone 'America/Los_Angeles';
+end $$;
+
+-- The answer streak, counted the same way as before, with "while the question was open" judged by the
+-- question day of the moment the answer came in.
+create or replace function verd_private.streak(uid uuid) returns int
+language plpgsql stable security definer set search_path = public as $$
+declare
+  t    date := verd_private.today();
+  d    date;
+  last date;
+  s    int := 0;   -- the streak so far
+  fz   int := 1;   -- freezes held
+  n    int := 0;   -- days answered
+begin
+  for d in select v.day from public.votes v
+            where v.user_id = uid and v.day <= t and verd_private.day_of(v.created_at) <= v.day + 1
+            order by v.day loop
+    n := n + 1;
+    if last is not null and d - last - 1 <= fz then
+      fz := fz - (d - last - 1);
+      s := s + 1;
+    else
+      s := 1;
+    end if;
+    if n % 5 = 0 and fz < 3 then
+      fz := fz + 1;
+    end if;
+    last := d;
+  end loop;
+  return case when last is not null and t - last - 1 <= fz then s else 0 end;
+end $$;
+
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+
+-- ---------- supabase/migrations/20261129000200_questions.sql ----------
+-- Questions live in the database: editors can queue days ahead, everyone gets the same question for a day, and
+-- the archive shows past questions with their final results. A day nobody queued reruns an older question and
+-- says which, so Verd never goes without one.
+
+-- 2 to 4 answers, each 1 to 30 characters with no spaces around it, no two the same.
+create or replace function verd_private.answers_ok(a text[]) returns boolean
+language sql immutable as $$
+  select a is not null and array_ndims(a) = 1 and array_length(a, 1) between 2 and 4
+     and not exists (select 1 from unnest(a) x where x is null or x <> btrim(x) or char_length(x) not between 1 and 30)
+     and (select count(distinct lower(x)) from unnest(a) x) = array_length(a, 1)
+$$;
+
+create table if not exists public.questions (
+  active_date date   primary key,                 -- one question per day
+  text        text   not null check (char_length(text) between 5 and 140),
+  answers     text[] not null check (verd_private.answers_ok(answers)),
+  topic       text   not null default 'takes' check (topic ~ '^[a-z]{2,12}$'),
+  created_by  uuid   references auth.users (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+
+-- Who may queue questions (besides moderators). The account owner adds someone in the SQL Editor:
+--   insert into public.editors (user_id) select id from auth.users where email = 'their@email.com';
+create table if not exists public.editors (
+  user_id  uuid primary key references auth.users (id) on delete cascade,
+  added_at timestamptz not null default now()
+);
+
+alter table public.questions enable row level security;
+alter table public.editors   enable row level security;
+revoke all on public.questions, public.editors from public, anon, authenticated;
+
+-- The questions Verd has asked since launch, on the days they ran, then the ones queued after them.
+-- An editor's change to a day still to come is kept when this file runs again.
+insert into public.questions (active_date, text, answers, topic) values
+  ('2026-11-17', 'Would you rather be able to fly or be invisible?', array['Fly', 'Be invisible'], 'rather'),
+  ('2026-11-18', 'Cats or dogs?', array['Cats', 'Dogs'], 'takes'),
+  ('2026-11-19', 'Is a hot dog a sandwich?', array['Yes', 'No'], 'food'),
+  ('2026-11-20', 'Would you go to Mars if you could never come back?', array['Yes, I''d go', 'No way'], 'future'),
+  ('2026-11-21', 'Which is better: morning or night?', array['Morning', 'Night'], 'life'),
+  ('2026-11-22', 'Would you rather know the future or change the past?', array['Know the future', 'Change the past'], 'rather'),
+  ('2026-11-23', 'Do you put pineapple on pizza?', array['Yes', 'Never'], 'food'),
+  ('2026-11-24', 'Should school start later in the day?', array['Yes', 'No'], 'school'),
+  ('2026-11-25', 'Would you rather live by the beach or in the mountains?', array['Beach', 'Mountains'], 'rather'),
+  ('2026-11-26', 'Will humans live on another planet within 50 years?', array['Yes', 'No'], 'future'),
+  ('2026-11-27', 'Would you take $1 million now or $5,000 a month for life?', array['$1 million now', '$5,000 a month'], 'money'),
+  ('2026-11-28', 'Sweet or salty snacks?', array['Sweet', 'Salty'], 'food'),
+  ('2026-11-29', 'Would you rather speak every language or play every instrument?', array['Every language', 'Every instrument'], 'rather'),
+  ('2026-11-30', 'Is it okay to text while someone is talking to you?', array['Sometimes', 'Never'], 'tech'),
+  ('2026-12-01', 'Summer or winter?', array['Summer', 'Winter'], 'takes'),
+  ('2026-12-02', 'Would you trust a self-driving car with your life?', array['Yes', 'Not yet'], 'tech'),
+  ('2026-12-03', 'Do you believe in aliens?', array['Yes', 'No', 'Not sure'], 'future'),
+  ('2026-12-04', 'Would you give up your phone for a month for $10,000?', array['Easily', 'No chance'], 'money'),
+  ('2026-12-05', 'Books or movies?', array['Books', 'Movies'], 'takes'),
+  ('2026-12-06', 'Should everyone learn to code at school?', array['Yes', 'No'], 'school'),
+  ('2026-12-07', 'Would you rather be famous or rich?', array['Famous', 'Rich'], 'rather'),
+  ('2026-12-08', 'Do you shower in the morning or at night?', array['Morning', 'Night'], 'life'),
+  ('2026-12-09', 'Would you rather explore space or the deep ocean?', array['Space', 'Deep ocean'], 'rather'),
+  ('2026-12-10', 'Is cereal a soup?', array['Yes', 'No'], 'food'),
+  ('2026-12-11', 'Would you rather never use social media again or never watch TV again?', array['No social media', 'No TV'], 'rather'),
+  ('2026-12-12', 'Do you think AI will make life better overall?', array['Better', 'Worse', 'Not sure'], 'tech'),
+  ('2026-12-13', 'Would you rather have no homework or no exams?', array['No homework', 'No exams'], 'school'),
+  ('2026-12-14', 'Tea or coffee?', array['Tea', 'Coffee', 'Neither'], 'food'),
+  ('2026-12-15', 'Would you live 200 years if you could?', array['Yes', 'No'], 'future'),
+  ('2026-12-16', 'Would you rather be the funniest or the smartest person in the room?', array['Funniest', 'Smartest'], 'rather'),
+  ('2026-12-17', 'Should the minimum age for social media be 16?', array['Yes', 'No'], 'tech'),
+  ('2026-12-18', 'Do you make your bed every morning?', array['Yes', 'No'], 'life'),
+  ('2026-12-19', 'Would you rather time travel to the past or the future?', array['Past', 'Future'], 'rather'),
+  ('2026-12-20', 'Is it better to rent or to own a home?', array['Rent', 'Own'], 'money'),
+  ('2026-12-21', 'Would you eat bugs to save the planet?', array['Yes', 'No'], 'food'),
+  ('2026-12-22', 'Do you sleep with socks on?', array['Yes', 'No'], 'life'),
+  ('2026-12-23', 'Would you rather work from home or in an office?', array['Home', 'Office'], 'rather'),
+  ('2026-12-24', 'Should we bring back extinct animals like the mammoth?', array['Yes', 'No'], 'future'),
+  ('2026-12-25', 'Would you rather have a rewind button or a pause button for your life?', array['Rewind', 'Pause'], 'rather'),
+  ('2026-12-26', 'Are you happier today than a year ago?', array['Happier', 'Same', 'Less happy'], 'life'),
+  -- The 14 starter questions the owner approved on 2026-11-28, from the day after the built-in 40 end.
+  ('2026-12-27', 'Is water wet?', array['Yes', 'No'], 'takes'),
+  ('2026-12-28', 'Pancakes or waffles?', array['Pancakes', 'Waffles'], 'food'),
+  ('2026-12-29', 'Would you rather talk to animals or read minds?', array['Talk to animals', 'Read minds'], 'rather'),
+  ('2026-12-30', 'Is it rude to leave someone on read?', array['Rude', 'It''s fine'], 'tech'),
+  ('2026-12-31', 'Would you rather be 5 years older or 5 years younger?', array['Older', 'Younger'], 'rather'),
+  ('2027-01-01', 'Would you want to know your future job right now?', array['Tell me', 'Surprise me'], 'future'),
+  ('2027-01-02', 'Does ketchup go in the fridge or the cupboard?', array['Fridge', 'Cupboard'], 'food'),
+  ('2027-01-03', 'Is it okay to recline your seat on a plane?', array['Go for it', 'Never'], 'takes'),
+  ('2027-01-04', 'Should phones be banned in class?', array['Ban them', 'Keep them'], 'school'),
+  ('2027-01-05', 'Can money buy happiness?', array['Yes', 'No', 'A little'], 'money'),
+  ('2027-01-06', 'Big city or small town?', array['Big city', 'Small town'], 'life'),
+  ('2027-01-07', 'Would you get a brain chip that lets you learn anything instantly?', array['Sign me up', 'No way'], 'future'),
+  ('2027-01-08', 'Is it worth paying more for a brand name?', array['Worth it', 'Never'], 'money'),
+  ('2027-01-09', 'Would you take a 4-day school week with longer days?', array['Take it', 'Keep 5 days'], 'school')
+on conflict (active_date) do nothing;
+
+-- The question for a day: its own row, or for a day nobody queued, a rerun of an older one (rerun_of says which,
+-- and the same day always reruns the same one). Nothing before the first question.
+create or replace function verd_private.question_for(d date)
+returns table (day date, text text, answers text[], topic text, rerun_of date)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  k     int;
+  first date;
+begin
+  return query select q.active_date, q.text, q.answers, q.topic, null::date from public.questions q where q.active_date = d;
+  if found then return; end if;
+  select count(*), min(q.active_date) into k, first from public.questions q where q.active_date < d;
+  if k = 0 then return; end if;
+  return query
+    select d, q.text, q.answers, q.topic, q.active_date
+      from public.questions q where q.active_date < d
+     order by q.active_date offset ((d - first) % k) limit 1;
+end $$;
+
+-- Editors: someone on the editors list or a moderator, signed in with a real account.
+create or replace function verd_private.is_editor(uid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select uid is not null and verd_private.real(uid)
+     and (exists (select 1 from public.editors e where e.user_id = uid) or verd_private.is_mod(uid))
+$$;
+
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+
+-- Today's question (no day given) or an earlier one. Anyone can read it; days still to come stay hidden.
+-- today: the question day right now. next_at: when the next question opens, in ms, for the countdown.
+create or replace function public.get_question(d date default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  t date := verd_private.today();
+  k date := coalesce(d, t);
+  q record;
+  base jsonb;
+begin
+  if k > t then
+    raise exception 'that question is not out yet' using errcode = '22023';
+  end if;
+  base := jsonb_build_object('day', k, 'today', t, 'next_at', verd_private.ms(verd_private.next_day_at(now())));
+  select * into q from verd_private.question_for(k);
+  if not found then
+    return base || jsonb_build_object('text', null);
+  end if;
+  return base || jsonb_build_object('text', q.text, 'answers', to_jsonb(q.answers), 'topic', q.topic, 'rerun_of', q.rerun_of);
+end $$;
+
+-- Past questions, newest first, starting the day before `before` (default today), with their final world results
+-- under the same minimum as get_results. At most 30 a call.
+create or replace function public.get_archive(before date default null, lim int default 14)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  t     date := verd_private.today();
+  d     date := least(coalesce(before, t), t) - 1;
+  want  int  := greatest(1, least(coalesce(lim, 14), 30));
+  first date := (select min(q.active_date) from public.questions q);
+  out   jsonb := '[]'::jsonb;
+  q     record;
+begin
+  while first is not null and d >= first and jsonb_array_length(out) < want loop
+    select * into q from verd_private.question_for(d);
+    if found then
+      out := out || jsonb_build_array(jsonb_build_object(
+        'day', d, 'text', q.text, 'answers', to_jsonb(q.answers), 'topic', q.topic, 'rerun_of', q.rerun_of,
+        'world', verd_private.level(d, array_length(q.answers, 1)::smallint, 'world', null, null, null, true)));
+    end if;
+    d := d - 1;
+  end loop;
+  return out;
+end $$;
+
+-- Your own answers, newest first (at most 400): the day, the answer, and whether it came in while its question was
+-- open, which is what counts for a streak. The app works the streak out from these with the same rules as here.
+create or replace function public.my_votes()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('d', v.day, 'c', v.choice, 'on_time', verd_private.day_of(v.created_at) <= v.day + 1)
+                     order by v.day desc)
+      from (select x.day, x.choice, x.created_at from public.votes x where x.user_id = uid order by x.day desc limit 400) v), '[]'::jsonb);
+end $$;
+
+-- Vote. Keeps your first answer; a second call changes nothing. Returns the results.
+-- Today's question, plus yesterday's for votes made offline just before the new one opened. The answer has to be one
+-- the day's question has.
+create or replace function public.cast_vote(d date, c smallint, n smallint, cc text default 'XX', st text default null, ci text default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  k_st text := verd_private.place(st);
+  k    int;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if d is null or d < verd_private.today() - 1 or d > verd_private.today() then
+    raise exception 'that question is closed' using errcode = '22023';
+  end if;
+  if n is null or n < 2 or n > 4 or c is null or c < 0 or c >= n then
+    raise exception 'bad answer' using errcode = '22023';
+  end if;
+  select array_length(q.answers, 1) into k from verd_private.question_for(d) q;
+  if k is not null and c >= k then
+    raise exception 'bad answer' using errcode = '22023';
+  end if;
+  perform verd_private.ensure_profile(uid);
+  insert into public.votes (day, user_id, choice, country, state, city)
+  values (d, uid, c, verd_private.country(cc), k_st,
+          case when k_st is null then null else verd_private.place(ci) end)
+  on conflict (day, user_id) do nothing;
+  return public.get_results(d, n, cc, st, ci);
+end $$;
+
+-- The queue, for editors: every question from tomorrow on, how many days in a row are ready from tomorrow, and the
+-- first day without one.
+create or replace function public.question_queue()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid   uuid := auth.uid();
+  t     date := verd_private.today();
+  ready int  := 0;
+begin
+  if not verd_private.is_editor(uid) then
+    raise exception 'editors only' using errcode = '42501';
+  end if;
+  while ready < 400 and exists (select 1 from public.questions q where q.active_date = t + ready + 1) loop
+    ready := ready + 1;
+  end loop;
+  return jsonb_build_object(
+    'today', t, 'days_ready', ready, 'first_gap', t + ready + 1,
+    'queue', coalesce((select jsonb_agg(jsonb_build_object('day', q.active_date, 'text', q.text, 'answers', to_jsonb(q.answers), 'topic', q.topic)
+                                        order by q.active_date)
+                         from public.questions q where q.active_date > t), '[]'::jsonb));
+end $$;
+
+-- Put a question on a day still to come, or replace the one there. Days that are open or past never change,
+-- because people's answers point at them. Same word filter as everything else.
+create or replace function public.queue_question(d date, q text, answers text[], topic text default 'takes')
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid   uuid := auth.uid();
+  clean text := btrim(regexp_replace(coalesce(q, ''), '\s+', ' ', 'g'));
+  tp    text := lower(btrim(coalesce(topic, 'takes')));
+  a     text[];
+begin
+  if not verd_private.is_editor(uid) then
+    raise exception 'editors only' using errcode = '42501';
+  end if;
+  if d is null or d <= verd_private.today() then
+    raise exception 'only days still to come' using errcode = '22023';
+  end if;
+  if d > verd_private.today() + 366 then
+    raise exception 'at most a year ahead' using errcode = '22023';
+  end if;
+  select array_agg(btrim(regexp_replace(x, '\s+', ' ', 'g')) order by i) into a
+    from unnest(answers) with ordinality as u(x, i);
+  if char_length(clean) not between 5 and 140 or not verd_private.answers_ok(a) or tp !~ '^[a-z]{2,12}$' then
+    raise exception 'bad question' using errcode = '22023';
+  end if;
+  if verd_private.blocked(clean || ' ' || array_to_string(a, ' ')) then
+    raise exception 'blocked words' using errcode = '22023';
+  end if;
+  insert into public.questions (active_date, text, answers, topic, created_by)
+  values (d, clean, a, tp, uid)
+  on conflict (active_date) do update
+     set text = excluded.text, answers = excluded.answers, topic = excluded.topic, created_by = excluded.created_by, created_at = now();
+  return public.question_queue();
+end $$;
+
+create or replace function public.unqueue_question(d date)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if not verd_private.is_editor(uid) then
+    raise exception 'editors only' using errcode = '42501';
+  end if;
+  if d is null or d <= verd_private.today() then
+    raise exception 'only days still to come' using errcode = '22023';
+  end if;
+  delete from public.questions q where q.active_date = d;
+  return public.question_queue();
+end $$;
+
+revoke all on function public.get_question(date) from public;
+revoke all on function public.get_archive(date, int) from public;
+revoke all on function public.my_votes() from public, anon;
+revoke all on function public.question_queue() from public, anon;
+revoke all on function public.queue_question(date, text, text[], text) from public, anon;
+revoke all on function public.unqueue_question(date) from public, anon;
+grant execute on function public.get_question(date) to anon, authenticated;
+grant execute on function public.get_archive(date, int) to anon, authenticated;
+grant execute on function public.my_votes() to authenticated;
+grant execute on function public.question_queue() to authenticated;
+grant execute on function public.queue_question(date, text, text[], text) to authenticated;
+grant execute on function public.unqueue_question(date) to authenticated;
+
+-- ---------- supabase/migrations/20261129000300_people.sql ----------
+-- People: @usernames, emoji pictures, who sees your answers, adding a friend, saying no to a request, removing a
+-- friend, blocking, reporting a person, and limits on friend requests and @username searches.
+--
+-- A block works both ways: the friendship and any request between the two end, and neither can find, see or add
+-- the other, in friend requests, friend lists, matches, @username searches, invite links, posts, comments and
+-- photos. Everything here that takes a person takes their friend code, which the app has for everyone it shows.
+-- Only find_user and username_check take an @username, and both are limited per hour, so nobody can test names
+-- in bulk.
+
+insert into public.app_config (key, value) values
+  ('friend_requests_per_hour', 20),     -- new friend requests (to people who haven't added you) per person per hour
+  ('lookups_per_hour', 60),             -- @username searches per hour, signed in with Google
+  ('lookups_per_hour_anonymous', 10),   -- and without signing in
+  ('username_checks_per_hour', 120),    -- "is this @username free?" checks while someone picks one
+  ('people_reports_per_day', 10)        -- reports about people, per person per day
+on conflict (key) do nothing;
+
+-- ---------- Profiles ----------
+
+-- The emoji someone can pick as their picture. The app shows the same list.
+create or replace function verd_private.avatars() returns text[]
+language sql immutable as $$
+  select array['😀', '😎', '🤠', '🥳', '😺', '🐶', '🦊', '🐼', '🐸', '🐵', '🦁', '🐯', '🐨', '🐙', '🦄', '🐝', '🦋', '🐢', '🐬', '🌵',
+               '🌻', '🌈', '⭐', '🔥', '⚡', '🌙', '🌞', '🍕', '🍩', '🍉', '🥑', '🎧', '🎮', '🏀', '⚽', '🛹', '🎸', '🚀', '💎', '🎨']
+$$;
+
+-- username: unique, 3 to 20 lowercase letters, numbers or _, with at least one letter. Only accounts signed in with
+-- Google get one, so an @username always belongs to a real account.
+alter table public.profiles add column if not exists username text
+  check (username is null or (username ~ '^[a-z0-9_]{3,20}$' and username ~ '[a-z]'));
+create unique index if not exists profiles_by_username on public.profiles (username) where username is not null;
+alter table public.profiles add column if not exists avatar text check (avatar is null or avatar = any (verd_private.avatars()));
+-- Who may see your answer to each question: your friends (the default) or only you. Strangers never can.
+alter table public.profiles add column if not exists vote_visibility text not null default 'friends'
+  check (vote_visibility in ('friends', 'me'));
+-- Whether you can come up in other people's friend suggestions.
+alter table public.profiles add column if not exists suggestable boolean not null default true;
+
+-- ---------- Blocks, declines, reports ----------
+
+create table if not exists public.blocks (
+  blocker    uuid not null references auth.users (id) on delete cascade,
+  blocked    uuid not null references auth.users (id) on delete cascade,
+  shown      jsonb,   -- the username, picture and name the blocker could already see, for their list of blocks
+  created_at timestamptz not null default now(),
+  primary key (blocker, blocked),
+  check (blocker <> blocked)
+);
+create index if not exists blocks_by_blocked on public.blocks (blocked);
+
+-- Someone said no to a friend request, or removed a friend. That person's requests stop showing for them, until
+-- they add the person themselves.
+create table if not exists public.friend_declines (
+  user_id    uuid not null references auth.users (id) on delete cascade,   -- who said no
+  from_user  uuid not null references auth.users (id) on delete cascade,   -- to whom
+  created_at timestamptz not null default now(),
+  primary key (user_id, from_user)
+);
+
+-- Reports about a person (posts and comments are reported with report_item). Moderators read them with
+-- reported_people. One per reporter and person: a new one replaces the old.
+create table if not exists public.user_reports (
+  reporter   uuid not null references auth.users (id) on delete cascade,
+  reported   uuid not null references auth.users (id) on delete cascade,
+  reason     text check (reason is null or char_length(reason) between 1 and 200),
+  created_at timestamptz not null default now(),
+  primary key (reporter, reported),
+  check (reporter <> reported)
+);
+create index if not exists user_reports_by_reported on public.user_reports (reported, created_at);
+
+-- @username searches and checks in the last hour, so they can be limited.
+create table if not exists verd_private.lookups (
+  user_id uuid not null,
+  kind    text not null,
+  at      timestamptz not null default now()
+);
+create index if not exists lookups_by_user on verd_private.lookups (user_id, kind, at);
+create index if not exists lookups_by_time on verd_private.lookups (at);
+
+alter table public.blocks          enable row level security;
+alter table public.friend_declines enable row level security;
+alter table public.user_reports    enable row level security;
+revoke all on public.blocks, public.friend_declines, public.user_reports from public, anon, authenticated;
+revoke all on all tables in schema verd_private from public, anon, authenticated;
+
+-- ---------- Helpers ----------
+
+-- A username as typed: no @ in front, no spaces around it, lower case.
+create or replace function verd_private.username_clean(n text) returns text
+language sql immutable as $$ select lower(btrim(regexp_replace(coalesce(n, ''), '^\s*@', ''))) $$;
+
+-- Why this (cleaned) username can't be had, or null when it can. Whether it's taken is checked separately.
+create or replace function verd_private.username_problem(n text) returns text
+language sql stable security definer set search_path = public as $$
+  select case
+    when n !~ '^[a-z0-9_]{3,20}$' or n !~ '[a-z]' then 'bad username'
+    when n = any (array['verd', 'verdapp', 'verd_app', 'verd_official', 'verdofficial', 'verd_team', 'verdteam', 'team_verd',
+                        'teamverd', 'verd_support', 'verdsupport', 'admin', 'administrator', 'mod', 'mods', 'moderator',
+                        'moderators', 'support', 'help', 'official', 'team', 'staff', 'root', 'system', 'null', 'undefined',
+                        'anonymous', 'someone', 'everyone', 'friends', 'settings', 'account', 'login', 'signin', 'signup',
+                        'about', 'privacy', 'terms', 'api', 'www', 'app'])
+      then 'username not allowed'
+    when verd_private.blocked(n) or verd_private.blocked(replace(n, '_', ' ')) then 'blocked words'
+  end
+$$;
+
+create or replace function verd_private.blocked_either(a uuid, b uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.blocks k
+                  where (k.blocker = a and k.blocked = b) or (k.blocker = b and k.blocked = a))
+$$;
+
+-- Mutual friends: each added the other's code, and neither blocked the other.
+create or replace function verd_private.mutual(a uuid, b uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select a is not null and b is not null and exists (
+    select 1 from public.profiles pa, public.profiles pb
+     where pa.id = a and pb.id = b
+       and exists (select 1 from public.friend_adds f where f.user_id = a and f.code = pb.code)
+       and exists (select 1 from public.friend_adds f where f.user_id = b and f.code = pa.code))
+     and not verd_private.blocked_either(a, b)
+$$;
+
+-- Everyone who is mutual friends with uid.
+create or replace function verd_private.friends_of(uid uuid) returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select x.id
+    from public.profiles me
+    join public.friend_adds mine on mine.user_id = me.id
+    join public.profiles x on x.code = mine.code
+   where me.id = uid and x.id <> uid
+     and exists (select 1 from public.friend_adds back where back.user_id = x.id and back.code = me.code)
+     and not verd_private.blocked_either(uid, x.id)
+$$;
+
+-- How many friends two people have in common.
+create or replace function verd_private.mutual_count(a uuid, b uuid) returns int
+language sql stable security definer set search_path = public as $$
+  select count(*)::int
+    from (select f from verd_private.friends_of(a) f intersect select f from verd_private.friends_of(b) f) s
+   where s.f <> a and s.f <> b
+$$;
+
+-- The person with this friend code, or null.
+create or replace function verd_private.by_code(c text) returns uuid
+language sql stable security definer set search_path = public as $$
+  select p.id from public.profiles p where p.code = upper(btrim(coalesce(c, '')))
+$$;
+
+-- Count one search or check of this kind for uid, or refuse when the last hour already had per_hour of them.
+create or replace function verd_private.spend_lookup(uid uuid, k text, per_hour int) returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  delete from verd_private.lookups l where l.at < now() - interval '1 hour';
+  if (select count(*) from verd_private.lookups l where l.user_id = uid and l.kind = k) >= per_hour then
+    raise exception 'that is enough searches for now' using errcode = '22023';
+  end if;
+  insert into verd_private.lookups (user_id, kind) values (uid, k);
+end $$;
+
+-- May this viewer see this post in their feed? Approved, for their place or a mutual friend, not hidden,
+-- not reported by them, its writer isn't blocked from posting, and neither of them blocked the other. A photo post also needs photos switched on and a viewer
+-- who is signed in (not anonymous) and 13 or older, and one report hides it until the moderator looks.
+create or replace function verd_private.sees(p public.posts, uid uuid, k_cc text, k_st text, k_ci text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p.status = 'approved'
+     and not verd_private.hidden('post', p.id, p.kept_at)
+     and not verd_private.banned(p.user_id)
+     and not verd_private.blocked_either(p.user_id, uid)
+     and not exists (select 1 from public.reports r where r.kind = 'post' and r.item_id = p.id and r.user_id = uid)
+     and (p.photos = 0
+          or (verd_private.photos_on() and verd_private.real(uid) and verd_private.age_ok(uid)
+              and not exists (select 1 from public.reports r
+                               where r.kind = 'post' and r.item_id = p.id and (p.kept_at is null or r.created_at > p.kept_at))))
+     and case p.scope
+           when 'world'   then true
+           when 'country' then p.country = k_cc
+           when 'state'   then p.country = k_cc and p.state = k_st
+           when 'city'    then p.country = k_cc and p.state = k_st and p.city = k_ci
+           when 'friends' then verd_private.mutual(p.user_id, uid)
+           else false
+         end
+$$;
+
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+
+-- ---------- Usernames, pictures, privacy ----------
+
+-- Whether a username is free, for the check while someone picks one. If not: why, and up to 3 free ones like it.
+create or replace function public.username_check(n text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid   uuid := auth.uid();
+  uname text := verd_private.username_clean(n);
+  why   text;
+  base  text;
+  c     text;
+  free  text[] := '{}';
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if not verd_private.real(uid) then
+    raise exception 'sign in with Google first' using errcode = '42501';
+  end if;
+  perform verd_private.spend_lookup(uid, 'check', coalesce(verd_private.cfg('username_checks_per_hour'), 120));
+  why := verd_private.username_problem(uname);
+  if why is null and exists (select 1 from public.profiles p where p.username = uname and p.id <> uid) then
+    why := 'username taken';
+  end if;
+  if why is null then
+    return jsonb_build_object('name', uname, 'ok', true, 'why', null, 'suggestions', '[]'::jsonb);
+  end if;
+  base := left(regexp_replace(uname, '[^a-z0-9_]', '', 'g'), 16);
+  if why in ('username taken', 'username not allowed') and base ~ '[a-z]' and char_length(base) >= 2 then
+    foreach c in array array[base || (10 + floor(random() * 90))::int, base || '_' || (100 + floor(random() * 900))::int,
+                             base || '_' || (10 + floor(random() * 90))::int, base || (100 + floor(random() * 900))::int,
+                             'the_' || base, base || '_hq'] loop
+      exit when coalesce(array_length(free, 1), 0) = 3;
+      if verd_private.username_problem(c) is null and not exists (select 1 from public.profiles p where p.username = c) then
+        free := free || c;
+      end if;
+    end loop;
+  end if;
+  return jsonb_build_object('name', uname, 'ok', false, 'why', why, 'suggestions', to_jsonb(free));
+end $$;
+
+-- Claim or change your @username. Needs an account signed in with Google. Errors, in plain words for the app:
+-- bad username, username not allowed, blocked words, username taken.
+create or replace function public.set_username(n text)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid   uuid := auth.uid();
+  uname text := verd_private.username_clean(n);
+  why   text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if not verd_private.real(uid) then
+    raise exception 'sign in with Google first' using errcode = '42501';
+  end if;
+  why := verd_private.username_problem(uname);
+  if why is not null then
+    raise exception '%', why using errcode = '22023';
+  end if;
+  perform verd_private.ensure_profile(uid);
+  begin
+    update public.profiles set username = uname where id = uid;
+  exception when unique_violation then
+    raise exception 'username taken' using errcode = '22023';
+  end;
+  return uname;
+end $$;
+
+-- Your picture: one of the emoji in the list, or null for none.
+create or replace function public.set_avatar(a text)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if a is not null and not (a = any (verd_private.avatars())) then
+    raise exception 'bad avatar' using errcode = '22023';
+  end if;
+  perform verd_private.ensure_profile(uid);
+  update public.profiles set avatar = a where id = uid;
+  return a;
+end $$;
+
+-- Who sees your answers ('friends' or 'me') and whether you can come up in friend suggestions. Leaving one out
+-- keeps it as it is.
+create or replace function public.set_privacy(who_sees text default null, in_suggestions boolean default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p   public.profiles;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if who_sees is not null and who_sees not in ('friends', 'me') then
+    raise exception 'bad setting' using errcode = '22023';
+  end if;
+  perform verd_private.ensure_profile(uid);
+  update public.profiles x
+     set vote_visibility = coalesce(who_sees, x.vote_visibility), suggestable = coalesce(in_suggestions, x.suggestable)
+   where x.id = uid
+  returning * into p;
+  return jsonb_build_object('who_sees', p.vote_visibility, 'in_suggestions', p.suggestable);
+end $$;
+
+-- Moderators only: take away an @username that isn't OK, by code. Its owner can pick a new one.
+create or replace function public.clear_username(c text)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not verd_private.is_mod(auth.uid()) then
+    raise exception 'moderators only' using errcode = '42501';
+  end if;
+  update public.profiles p set username = null where p.code = upper(btrim(coalesce(c, '')));
+  if not found then
+    raise exception 'no such person' using errcode = '22023';
+  end if;
+  return 'cleared';
+end $$;
+
+-- ---------- Finding and adding friends ----------
+
+-- Find someone by their exact @username: no partial matches and no browsing, a few searches an hour. Never
+-- yourself, and nobody with a block between you (they look like nobody has the name). Comes back with their code,
+-- username and picture, how many friends you share, whether you're friends already or a request is waiting either
+-- way, and their name only if you're friends or they added you (the same rule as everywhere else).
+create or replace function public.find_user(n text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid   uuid := auth.uid();
+  uname text := verd_private.username_clean(n);
+  mine  text;
+  p     public.profiles;
+  they  boolean;
+  fr    boolean;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  perform verd_private.spend_lookup(uid, 'find',
+    case when verd_private.real(uid) then coalesce(verd_private.cfg('lookups_per_hour'), 60)
+         else coalesce(verd_private.cfg('lookups_per_hour_anonymous'), 10) end);
+  mine := verd_private.ensure_profile(uid);
+  select * into p from public.profiles x where x.username = uname and x.id <> uid;
+  if not found or verd_private.blocked_either(uid, p.id) then
+    return null;
+  end if;
+  they := exists (select 1 from public.friend_adds f where f.user_id = p.id and f.code = mine);
+  fr := verd_private.mutual(uid, p.id);
+  return jsonb_build_object(
+    'code', p.code, 'username', p.username, 'avatar', p.avatar,
+    'name', case when fr or they then p.name end,
+    'mutual_friends', verd_private.mutual_count(uid, p.id),
+    'friends', fr,
+    'you_asked', exists (select 1 from public.friend_adds f where f.user_id = uid and f.code = p.code),
+    'they_asked', they);
+end $$;
+
+-- Add one friend by code: a friend request, or a yes to theirs. Comes back with status 'friends' (you'd both added
+-- each other) or 'requested'. New requests are limited per hour and paused while an account is blocked from
+-- posting; saying yes to a request never is. Adding someone takes back an earlier no to them.
+create or replace function public.add_friend(c text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid    uuid := auth.uid();
+  them   uuid := verd_private.by_code(c);
+  mine   text;
+  yes    boolean;
+  recent int;
+  p      public.profiles;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  mine := verd_private.ensure_profile(uid);
+  if them is null or them = uid or verd_private.blocked_either(uid, them) then
+    raise exception 'no such person' using errcode = '22023';
+  end if;
+  select * into p from public.profiles x where x.id = them;
+  yes := exists (select 1 from public.friend_adds f where f.user_id = them and f.code = mine);
+  if not exists (select 1 from public.friend_adds f where f.user_id = uid and f.code = p.code) then
+    if (select count(*) from public.friend_adds f where f.user_id = uid) >= 50 then
+      raise exception 'your friend list is full' using errcode = '22023';
+    end if;
+    if not yes then
+      if verd_private.banned(uid) then
+        raise exception 'friend requests are paused for this account' using errcode = '42501';
+      end if;
+      select count(*) into recent from public.friend_adds f
+       where f.user_id = uid and f.added_at > now() - interval '1 hour'
+         and not exists (select 1 from public.profiles x join public.friend_adds back on back.user_id = x.id and back.code = mine
+                          where x.code = f.code);
+      if recent >= coalesce(verd_private.cfg('friend_requests_per_hour'), 20) then
+        raise exception 'that is enough friend requests for now' using errcode = '22023';
+      end if;
+    end if;
+    insert into public.friend_adds (user_id, code) values (uid, p.code) on conflict do nothing;
+  end if;
+  delete from public.friend_declines d where d.user_id = uid and d.from_user = them;
+  return jsonb_build_object('code', p.code, 'username', p.username, 'avatar', p.avatar,
+                            'name', case when yes then p.name end,
+                            'status', case when yes then 'friends' else 'requested' end);
+end $$;
+
+-- Your friend list, as the app has it. It replaces what was saved, so removing someone here ends the match for
+-- both of you. Up to 50 codes; your own code, malformed ones and anyone with a block between you are skipped. New
+-- requests beyond the hourly limit (or any, while the account is blocked from posting) are left out this time and
+-- go in on a later save; yeses to requests always go in. Returns how many codes are saved.
+create or replace function public.set_friends(codes text[])
+returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid    uuid := auth.uid();
+  mine   text;
+  wanted text[];
+  fresh  text[];
+  room   int;
+  k      int;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  mine := verd_private.ensure_profile(uid);
+  select coalesce(array_agg(distinct upper(c)), '{}') into wanted
+    from unnest((coalesce(codes, '{}'::text[]))[1:50]) as c
+   where upper(c) ~ '^[A-Z2-9]{6}$' and upper(c) <> mine
+     and not exists (select 1 from public.profiles p where p.code = upper(c) and verd_private.blocked_either(uid, p.id));
+  -- Codes still on the list keep the time they were first added, so a friend request stays in its place.
+  delete from public.friend_adds f where f.user_id = uid and f.code <> all (wanted);
+  select coalesce(array_agg(c order by c), '{}') into fresh
+    from unnest(wanted) as c
+   where not exists (select 1 from public.friend_adds f where f.user_id = uid and f.code = c)
+     and not exists (select 1 from public.profiles p join public.friend_adds back on back.user_id = p.id and back.code = mine
+                      where p.code = c);
+  if cardinality(fresh) > 0 then
+    if verd_private.banned(uid) then
+      room := 0;
+    else
+      select greatest(0, coalesce(verd_private.cfg('friend_requests_per_hour'), 20) - count(*)) into room
+        from public.friend_adds f
+       where f.user_id = uid and f.added_at > now() - interval '1 hour'
+         and not exists (select 1 from public.profiles p join public.friend_adds back on back.user_id = p.id and back.code = mine
+                          where p.code = f.code);
+    end if;
+    if cardinality(fresh) > room then
+      wanted := array(select c from unnest(wanted) as c where c <> all (fresh[room + 1:]));
+    end if;
+  end if;
+  insert into public.friend_adds (user_id, code) select uid, c from unnest(wanted) as c
+  on conflict (user_id, code) do nothing;
+  delete from public.friend_declines d
+   where d.user_id = uid and d.from_user in (select p.id from public.profiles p where p.code = any (wanted));
+  select count(*) into k from public.friend_adds f where f.user_id = uid;
+  return k;
+end $$;
+
+-- Friend requests: people who added your code that you haven't added back, newest first (the last 60 days, at most
+-- 20). Never anyone with a block between you, and never someone you said no to or removed (until you add them
+-- yourself). Accepting is add_friend (or adding their code to your list with set_friends); saying no is
+-- decline_friend. invited: they joined from your invite link, so the app adds them back without asking.
+drop function if exists public.friend_requests();
+create or replace function public.friend_requests()
+returns table (code text, t bigint, invited boolean, name text, username text, avatar text)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  mine text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  select pr.code into mine from public.profiles pr where pr.id = uid;
+  if mine is null then
+    return;
+  end if;
+  return query
+    select p.code, verd_private.ms(f.added_at),
+           exists (select 1 from public.invite_joins j where j.inviter = uid and j.joiner = p.id),
+           p.name, p.username, p.avatar
+      from public.friend_adds f
+      join public.profiles p on p.id = f.user_id
+     where f.code = mine and p.id <> uid and f.added_at > now() - interval '60 days'
+       and not exists (select 1 from public.friend_adds back where back.user_id = uid and back.code = p.code)
+       and not verd_private.blocked_either(uid, p.id)
+       and not exists (select 1 from public.friend_declines d where d.user_id = uid and d.from_user = p.id)
+     order by f.added_at desc
+     limit 20;
+end $$;
+
+-- How often you agree with friends, by their codes. Only friends who added you too get a row (shared = 0 when you
+-- have no past answers in common yet), never across a block. Past days only (today stays private), agreement only
+-- once you share enough answers. Never anyone's actual answers: friends_votes shows those, when they allow it.
+-- name, username, avatar: the friend's, now that you've both added each other.
+drop function if exists public.friend_match(text[]);
+create or replace function public.friend_match(codes text[])
+returns table (code text, shared int, agree int, name text, username text, avatar text)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid     uuid := auth.uid();
+  minimum int := verd_private.cfg('min_friend_overlap');
+  mine    text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  select pr.code into mine from public.profiles pr where pr.id = uid;
+  return query
+    select p.code,
+           count(m.day)::int,
+           case when count(m.day) >= minimum then (count(*) filter (where f.choice = m.choice))::int end,
+           p.name, p.username, p.avatar
+      from public.profiles p
+      join public.friend_adds i_added    on i_added.user_id = uid and i_added.code = p.code
+      join public.friend_adds they_added on they_added.user_id = p.id and they_added.code = mine
+      left join public.votes f on f.user_id = p.id and f.day < verd_private.today()
+      left join public.votes m on m.user_id = uid and m.day = f.day
+     where p.code = any (codes[1:50])
+       and p.id <> uid
+       and not verd_private.blocked_either(uid, p.id)
+     group by p.code, p.name, p.username, p.avatar;
+end $$;
+
+-- Join from an invite link: you add the inviter, and the inviter's app adds you back by itself (friend_requests
+-- says invited). Returns the inviter's code, name, username and picture, or own: true for your own link. A link
+-- from someone with a block between you works like an expired one.
+create or replace function public.accept_invite(tok text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid     uuid := auth.uid();
+  inviter uuid;
+  theirs  text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  select i.user_id into inviter from public.invites i
+   where i.token = lower(coalesce(tok, '')) and i.created_at > now() - interval '14 days';
+  if inviter is null or verd_private.blocked_either(uid, inviter) then
+    raise exception 'invite expired' using errcode = '22023';
+  end if;
+  perform verd_private.ensure_profile(uid);
+  theirs := verd_private.ensure_profile(inviter);
+  if inviter = uid then
+    return jsonb_build_object('own', true, 'code', theirs);
+  end if;
+  if (select count(*) from public.friend_adds f where f.user_id = uid) < 50 then
+    insert into public.friend_adds (user_id, code) values (uid, theirs) on conflict do nothing;
+  end if;
+  delete from public.friend_declines d where d.user_id = uid and d.from_user = inviter;
+  insert into public.invite_joins (inviter, joiner) values (inviter, uid) on conflict do nothing;
+  return (select jsonb_build_object('code', theirs, 'name', pr.name, 'username', pr.username, 'avatar', pr.avatar)
+            from public.profiles pr where pr.id = inviter);
+end $$;
+
+-- Say no to a friend request, by code. Their requests stop showing for you, until you add them yourself.
+create or replace function public.decline_friend(c text)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  them uuid := verd_private.by_code(c);
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if them is null or them = uid then
+    raise exception 'no such person' using errcode = '22023';
+  end if;
+  insert into public.friend_declines (user_id, from_user) values (uid, them) on conflict do nothing;
+  delete from public.invite_joins j where j.inviter = uid and j.joiner = them;
+  return 'declined';
+end $$;
+
+-- Remove a friend, by code: the friendship ends for both of you, and their requests stop showing for you until you
+-- add them again yourself.
+create or replace function public.remove_friend(c text)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  them uuid := verd_private.by_code(c);
+  mine text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if them is null or them = uid then
+    raise exception 'no such person' using errcode = '22023';
+  end if;
+  mine := verd_private.ensure_profile(uid);
+  delete from public.friend_adds f
+   where (f.user_id = uid and f.code = upper(btrim(c))) or (f.user_id = them and f.code = mine);
+  delete from public.invite_joins j where (j.inviter = uid and j.joiner = them) or (j.inviter = them and j.joiner = uid);
+  insert into public.friend_declines (user_id, from_user) values (uid, them) on conflict do nothing;
+  return 'removed';
+end $$;
+
+-- ---------- Blocking and reporting ----------
+
+-- Block someone, by code. Ends any friendship and request between you, and from then on neither of you can find,
+-- see or add the other. The list of blocks keeps only what you could already see of them.
+create or replace function public.block_user(c text)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  them uuid := verd_private.by_code(c);
+  mine text;
+  seen jsonb;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if them is null or them = uid then
+    raise exception 'no such person' using errcode = '22023';
+  end if;
+  mine := verd_private.ensure_profile(uid);
+  if verd_private.mutual(uid, them) or exists (select 1 from public.friend_adds f where f.user_id = them and f.code = mine) then
+    select jsonb_build_object('username', p.username, 'avatar', p.avatar, 'name', p.name) into seen
+      from public.profiles p where p.id = them;
+  end if;
+  insert into public.blocks (blocker, blocked, shown) values (uid, them, seen)
+  on conflict (blocker, blocked) do update set shown = coalesce(public.blocks.shown, excluded.shown);
+  delete from public.friend_adds f
+   where (f.user_id = uid and f.code = upper(btrim(c))) or (f.user_id = them and f.code = mine);
+  delete from public.invite_joins j where (j.inviter = uid and j.joiner = them) or (j.inviter = them and j.joiner = uid);
+  return 'blocked';
+end $$;
+
+-- Unblock, by code (from my_blocks). It doesn't make you friends again.
+create or replace function public.unblock_user(c text)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  delete from public.blocks k where k.blocker = uid and k.blocked = verd_private.by_code(c);
+  return 'unblocked';
+end $$;
+
+-- The people you blocked, newest first, so you can unblock them: their code, when, and the username, picture and
+-- name you could see when you blocked them (null when you couldn't).
+create or replace function public.my_blocks()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('code', p.code, 't', verd_private.ms(k.created_at),
+                                                       'username', k.shown ->> 'username', 'avatar', k.shown ->> 'avatar',
+                                                       'name', k.shown ->> 'name') order by k.created_at desc)
+                     from public.blocks k join public.profiles p on p.id = k.blocked
+                    where k.blocker = uid), '[]'::jsonb);
+end $$;
+
+-- Report a person, by code, with an optional reason. A new report about the same person replaces your old one.
+-- A few a day. Moderators see them in reported_people.
+create or replace function public.report_user(c text, why text default null)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  them uuid := verd_private.by_code(c);
+  r    text := nullif(left(btrim(coalesce(why, '')), 200), '');
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if them is null or them = uid then
+    raise exception 'no such person' using errcode = '22023';
+  end if;
+  if verd_private.blocked(r) then
+    r := null;   -- the report still counts; the words aren't kept
+  end if;
+  if (select count(*) from public.user_reports u where u.reporter = uid and u.created_at > now() - interval '1 day')
+     >= coalesce(verd_private.cfg('people_reports_per_day'), 10) then
+    raise exception 'that is enough reports for today' using errcode = '22023';
+  end if;
+  insert into public.user_reports (reporter, reported, reason) values (uid, them, r)
+  on conflict (reporter, reported) do update set reason = excluded.reason, created_at = now();
+  return 'reported';
+end $$;
+
+-- Moderators only: people reported in the last 30 days, most reported first. Their code, username and picture, how
+-- many people reported them, the latest reasons, how much of theirs was approved and turned down, and whether
+-- they're blocked from posting. Never a name, an email or who reported them.
+create or replace function public.reported_people()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not verd_private.is_mod(auth.uid()) then
+    raise exception 'moderators only' using errcode = '42501';
+  end if;
+  return coalesce((
+    select jsonb_agg(x.j order by x.k desc, x.latest desc)
+      from (select count(*) as k, max(u.created_at) as latest,
+                   jsonb_build_object('code', p.code, 'username', p.username, 'avatar', p.avatar, 'reports', count(*),
+                                      'reasons', (select coalesce(jsonb_agg(z.reason), '[]'::jsonb)
+                                                    from (select u2.reason from public.user_reports u2
+                                                           where u2.reported = p.id and u2.reason is not null
+                                                             and u2.created_at > now() - interval '30 days'
+                                                           order by u2.created_at desc limit 5) z),
+                                      'track', verd_private.track(p.id),
+                                      'blocked', verd_private.banned(p.id),
+                                      't', verd_private.ms(max(u.created_at))) as j
+              from public.user_reports u join public.profiles p on p.id = u.reported
+             where u.created_at > now() - interval '30 days'
+             group by p.id, p.code, p.username, p.avatar) x), '[]'::jsonb);
+end $$;
+
+-- Moderators only: stop a reported person posting, commenting and sending friend requests, by code, for some days
+-- or until a moderator deletes their row in bans. Everything of theirs still waiting for review is turned down.
+create or replace function public.ban_person(c text, for_days int default null, why text default null)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  them uuid := verd_private.by_code(c);
+  r    text := nullif(left(btrim(coalesce(why, '')), 80), '');
+begin
+  if not verd_private.is_mod(uid) then
+    raise exception 'moderators only' using errcode = '42501';
+  end if;
+  if them is null then
+    raise exception 'no such person' using errcode = '22023';
+  end if;
+  if verd_private.is_mod(them) then
+    raise exception 'moderators cannot be blocked here' using errcode = '22023';
+  end if;
+  insert into public.bans (user_id, until, reason, by_user)
+  values (them, case when for_days > 0 then now() + make_interval(days => for_days) end, r, uid)
+  on conflict (user_id) do update set until = excluded.until, reason = excluded.reason, by_user = excluded.by_user, created_at = now();
+  update public.posts x set status = 'rejected', reason = coalesce(r, 'Blocked by a moderator'), reviewed_at = now(), reviewed_by = uid
+   where x.user_id = them and x.status = 'pending';
+  update public.comments x set status = 'rejected', reason = coalesce(r, 'Blocked by a moderator'), reviewed_at = now(), reviewed_by = uid
+   where x.user_id = them and x.status = 'pending';
+  return 'blocked';
+end $$;
+
+-- ---------- Your profile ----------
+
+-- Your friend code (made on first use), and what your account may do: real = signed in with a real account, not
+-- anonymous; age_given / age_ok = month and year given, 13 or older; open = posting is open; editor = may queue
+-- questions. public_wait: minutes between your public posts (every, from your answer streak), seconds until the
+-- next one can go (next), and the rule behind it (step off per streak day, down to min). Then your @username,
+-- picture, who sees your answers, whether you can come up in suggestions, and your answer streak, counted here
+-- from this account's answers, so every phone shows the same.
+create or replace function public.my_profile()
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  wait int;
+  p    public.profiles;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  wait := verd_private.public_wait(uid);
+  perform verd_private.ensure_profile(uid);
+  select * into p from public.profiles x where x.id = uid;
+  return jsonb_build_object(
+    'code', p.code,
+    'real', verd_private.real(uid),
+    'age_given', p.born is not null,
+    'age_ok', verd_private.age_ok(uid),
+    'moderator', verd_private.is_mod(uid),
+    'editor', verd_private.is_editor(uid),
+    'blocked', verd_private.banned(uid),
+    'open', verd_private.posting_open(),
+    'public_wait', jsonb_build_object('every', wait, 'next', verd_private.public_next(uid, wait),
+                                      'step', coalesce(verd_private.cfg('public_wait_step'), 5),
+                                      'min', coalesce(verd_private.cfg('public_wait_min'), 5)),
+    'username', p.username,
+    'avatar', p.avatar,
+    'who_sees', p.vote_visibility,
+    'in_suggestions', p.suggestable,
+    'streak', verd_private.streak(uid));
+end $$;
+
+-- The feed's posts for this viewer and place: approved ones they may see, plus their own, from the last
+-- 14 days, newest first. The split comes back only for your own posts and ones you've judged; before that,
+-- only how many judged and whether it's close. Comments: approved ones, plus your own. Nothing from anyone
+-- with a block between them and the viewer.
+create or replace function public.get_posts(cc text default null, st text default null, ci text default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  k_cc text := verd_private.country(cc);
+  k_st text := verd_private.place(st);
+  k_ci text := verd_private.place(ci);
+  list jsonb;
+begin
+  with shown as (
+    select p.* from public.posts p
+     where p.created_at > now() - interval '14 days'
+       and (p.user_id = uid or verd_private.sees(p, uid, k_cc, k_st, k_ci))
+     order by p.created_at desc
+     limit 60
+  ), tally as (
+    select s.id,
+           count(pv.v) filter (where pv.v = 1)::int  as yes,
+           count(pv.v) filter (where pv.v = -1)::int as no,
+           (select x.v from public.post_votes x where x.post_id = s.id and x.user_id = uid) as mine
+      from shown s left join public.post_votes pv on pv.post_id = s.id
+     group by s.id
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', s.id, 'body', s.body, 'color', s.color, 'scope', s.scope, 'country', s.country, 'a', s.opt_a, 'b', s.opt_b,
+           'photos', s.photos,
+           't', verd_private.ms(s.created_at),
+           'mine', s.user_id is not distinct from uid,
+           'status', case when s.user_id = uid then s.status end,
+           'reason', case when s.user_id = uid then s.reason end,
+           'code', case when s.scope = 'friends' and s.user_id is distinct from uid
+                        then (select pr.code from public.profiles pr where pr.id = s.user_id) end,
+           'my_vote', t.mine,
+           'total', t.yes + t.no,
+           'yes', case when s.user_id = uid or t.mine is not null then t.yes end,
+           'no',  case when s.user_id = uid or t.mine is not null then t.no end,
+           'close', t.yes + t.no >= 4 and abs(t.yes * 100.0 / nullif(t.yes + t.no, 0) - 50) <= 10,
+           'comments', (
+             select coalesce(jsonb_agg(jsonb_build_object(
+                      'id', c.id, 'body', c.body, 'side', c.side, 't', verd_private.ms(c.created_at),
+                      'mine', c.user_id is not distinct from uid,
+                      'status', case when c.user_id = uid then c.status end,
+                      'code', case when c.user_id is distinct from uid and verd_private.mutual(c.user_id, uid)
+                                   then (select pr.code from public.profiles pr where pr.id = c.user_id) end)
+                    order by c.created_at), '[]'::jsonb)
+               from public.comments c
+              where c.post_id = s.id
+                and (c.user_id = uid
+                     or (c.status = 'approved'
+                         and not verd_private.hidden('comment', c.id, c.kept_at)
+                         and not verd_private.banned(c.user_id)
+                         and not verd_private.blocked_either(c.user_id, uid)
+                         and not exists (select 1 from public.reports r
+                                          where r.kind = 'comment' and r.item_id = c.id and r.user_id = uid))))
+         ) order by s.created_at desc), '[]'::jsonb)
+    into list
+    from shown s join tally t on t.id = s.id;
+  return jsonb_build_object('open', verd_private.posting_open(), 'review_first', verd_private.review_first(),
+                            'photos_on', verd_private.photos_on(), 'posts', list);
+end $$;
+
+revoke all on function public.username_check(text) from public, anon;
+revoke all on function public.set_username(text) from public, anon;
+revoke all on function public.set_avatar(text) from public, anon;
+revoke all on function public.set_privacy(text, boolean) from public, anon;
+revoke all on function public.clear_username(text) from public, anon;
+revoke all on function public.find_user(text) from public, anon;
+revoke all on function public.add_friend(text) from public, anon;
+revoke all on function public.set_friends(text[]) from public, anon;
+revoke all on function public.friend_requests() from public, anon;
+revoke all on function public.friend_match(text[]) from public, anon;
+revoke all on function public.accept_invite(text) from public, anon;
+revoke all on function public.decline_friend(text) from public, anon;
+revoke all on function public.remove_friend(text) from public, anon;
+revoke all on function public.block_user(text) from public, anon;
+revoke all on function public.unblock_user(text) from public, anon;
+revoke all on function public.my_blocks() from public, anon;
+revoke all on function public.report_user(text, text) from public, anon;
+revoke all on function public.reported_people() from public, anon;
+revoke all on function public.ban_person(text, int, text) from public, anon;
+revoke all on function public.my_profile() from public, anon;
+revoke all on function public.get_posts(text, text, text) from public;
+grant execute on function public.username_check(text) to authenticated;
+grant execute on function public.set_username(text) to authenticated;
+grant execute on function public.set_avatar(text) to authenticated;
+grant execute on function public.set_privacy(text, boolean) to authenticated;
+grant execute on function public.clear_username(text) to authenticated;
+grant execute on function public.find_user(text) to authenticated;
+grant execute on function public.add_friend(text) to authenticated;
+grant execute on function public.set_friends(text[]) to authenticated;
+grant execute on function public.friend_requests() to authenticated;
+grant execute on function public.friend_match(text[]) to authenticated;
+grant execute on function public.accept_invite(text) to authenticated;
+grant execute on function public.decline_friend(text) to authenticated;
+grant execute on function public.remove_friend(text) to authenticated;
+grant execute on function public.block_user(text) to authenticated;
+grant execute on function public.unblock_user(text) to authenticated;
+grant execute on function public.my_blocks() to authenticated;
+grant execute on function public.report_user(text, text) to authenticated;
+grant execute on function public.reported_people() to authenticated;
+grant execute on function public.ban_person(text, int, text) to authenticated;
+grant execute on function public.my_profile() to authenticated;
+grant execute on function public.get_posts(text, text, text) to anon, authenticated;
+
+-- ---------- supabase/migrations/20261129000400_friends_votes.sql ----------
+-- What your friends answered. Only mutual friends (each added the other, no block), and only for today once you
+-- have answered it yourself, or for a day that is over. A friend who set "only me" shows as answered, never what.
+
+create or replace function public.friends_votes(d date default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  t    date := verd_private.today();
+  k    date := coalesce(d, t);
+  mine smallint;
+  open boolean;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if k > t then
+    raise exception 'that question is not out yet' using errcode = '22023';
+  end if;
+  select v.choice into mine from public.votes v where v.day = k and v.user_id = uid;
+  open := k < t or mine is not null;
+  -- day; mine: your answer; open: whether answers show yet. friends: every friend, with whether they answered,
+  -- their answer (c) when open and they share it, and private when they set "only me". Answered ones first.
+  return jsonb_build_object(
+    'day', k,
+    'mine', mine,
+    'open', open,
+    'friends', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'code', p.code, 'username', p.username, 'avatar', p.avatar, 'name', p.name,
+               'answered', v.user_id is not null,
+               'private', p.vote_visibility = 'me',
+               'c', case when open and p.vote_visibility = 'friends' then v.choice end)
+             order by v.user_id is null, p.name nulls last, p.code)
+        from verd_private.friends_of(uid) f
+        join public.profiles p on p.id = f
+        left join public.votes v on v.day = k and v.user_id = p.id), '[]'::jsonb));
+end $$;
+
+revoke all on function public.friends_votes(date) from public, anon;
+grant execute on function public.friends_votes(date) to authenticated;
+
+-- ---------- supabase/migrations/20261129000500_live_counts.sql ----------
+-- Live counts. Each new answer sends the day's world totals to a private Realtime channel, results:<day>, at most
+-- once every 3 seconds per day. Only people who answered that day can join it (the policy on realtime.messages
+-- below), so nobody sees today's numbers before answering, and nobody can send on it. The totals follow the same
+-- rule as get_results: below 10 answers only how many answered, never the split. The app also refreshes the
+-- totals now and then, so answers that came in just after a send still show up.
+--
+-- Needs Supabase Realtime (realtime.send and realtime.messages). Without it votes still work: the send is skipped.
+
+create table if not exists verd_private.live_sent (
+  day     date primary key,
+  sent_at timestamptz not null
+);
+revoke all on verd_private.live_sent from public, anon, authenticated;
+
+create or replace function verd_private.send_live() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  last timestamptz;
+  n    smallint;
+begin
+  if new.day < verd_private.today() - 1 then
+    return null;   -- answers copied in for old days (import_votes) change nothing live
+  end if;
+  begin
+    select s.sent_at into last from verd_private.live_sent s where s.day = new.day;
+    if last > now() - interval '3 seconds' then
+      return null;
+    end if;
+    -- One sender at a time per day; anyone else skips rather than waits, so answering never slows down.
+    if not pg_try_advisory_xact_lock(7316, hashtext(new.day::text)) then
+      return null;
+    end if;
+    insert into verd_private.live_sent (day, sent_at) values (new.day, now())
+    on conflict (day) do update set sent_at = excluded.sent_at
+     where verd_private.live_sent.sent_at <= now() - interval '3 seconds';
+    if not found then
+      return null;
+    end if;
+    select coalesce(cardinality(q.answers), 4)::smallint into n from verd_private.question_for(new.day) q;
+    perform realtime.send(
+      jsonb_build_object('day', new.day, 'world', verd_private.level(new.day, coalesce(n, 4::smallint), 'world', null, null, null, true)),
+      'totals', 'results:' || new.day::text, true);
+  exception when others then
+    null;   -- live counts are extra: an answer never fails because of them
+  end;
+  return null;
+end $$;
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+
+drop trigger if exists votes_send_live on public.votes;
+create trigger votes_send_live after insert on public.votes for each row execute function verd_private.send_live();
+
+-- The policy check has to run as the browser's own role, so it lives in a schema the API doesn't publish.
+create schema if not exists verd_live;
+revoke all on schema verd_live from public, anon;
+grant usage on schema verd_live to authenticated;
+
+-- May the signed-in person hear this channel? Only results:<day>, and only after answering that day.
+create or replace function verd_live.may_hear(topic text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare
+  d date;
+begin
+  if topic is null or topic !~ '^results:[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+    return false;
+  end if;
+  begin
+    d := substring(topic from 9)::date;
+  exception when others then
+    return false;
+  end;
+  return exists (select 1 from public.votes v where v.user_id = auth.uid() and v.day = d);
+end $$;
+revoke all on function verd_live.may_hear(text) from public, anon;
+grant execute on function verd_live.may_hear(text) to authenticated;
+
+do $$
+begin
+  if to_regclass('realtime.messages') is not null then
+    drop policy if exists "verd: voters hear their day" on realtime.messages;
+    create policy "verd: voters hear their day" on realtime.messages for select to authenticated
+      using (realtime.messages.extension = 'broadcast' and verd_live.may_hear((select realtime.topic())));
+  end if;
+end $$;
+
+-- ---------- supabase/migrations/20261129000600_delete_account.sql ----------
+-- Deleting your account, for real: the sign-in itself and everything that hangs off it (answers, friends, invites,
+-- posts, comments, judgments, reports, blocks, settings) goes, through the cascades on auth.users. Your friend code
+-- is taken off everyone's friend lists too, so a future account that happens to get the same code inherits nothing.
+-- The app asks first and signs out after. Results for past days lose these answers, as promised.
+
+create or replace function public.delete_account(sure boolean default false)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  mine text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if sure is not true then
+    raise exception 'confirm first' using errcode = '22023';
+  end if;
+  select p.code into mine from public.profiles p where p.id = uid;
+  if mine is not null then
+    delete from public.friend_adds f where f.code = mine;
+  end if;
+  delete from verd_private.lookups l where l.user_id = uid;
+  delete from auth.users u where u.id = uid;
+  return 'deleted';
+end $$;
+
+revoke all on function public.delete_account(boolean) from public, anon;
+grant execute on function public.delete_account(boolean) to authenticated;
+
+-- ---------- supabase/migrations/20261130000100_next_topic.sql ----------
+-- Tomorrow's topic, for the line at the end of the feed ("Tomorrow's topic: Food"). Only the topic: tomorrow's
+-- question itself stays hidden until its day. It comes with today's question (no day given, or today's).
+create or replace function public.get_question(d date default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  t    date := verd_private.today();
+  k    date := coalesce(d, t);
+  q    record;
+  nxt  record;
+  base jsonb;
+begin
+  if k > t then
+    raise exception 'that question is not out yet' using errcode = '22023';
+  end if;
+  base := jsonb_build_object('day', k, 'today', t, 'next_at', verd_private.ms(verd_private.next_day_at(now())));
+  if k = t then
+    select * into nxt from verd_private.question_for(t + 1);
+    base := base || jsonb_build_object('next_topic', nxt.topic);
+  end if;
+  select * into q from verd_private.question_for(k);
+  if not found then
+    return base || jsonb_build_object('text', null);
+  end if;
+  return base || jsonb_build_object('text', q.text, 'answers', to_jsonb(q.answers), 'topic', q.topic, 'rerun_of', q.rerun_of);
+end $$;
+
+-- ---------- supabase/migrations/20261130000200_friends_list.sql ----------
+-- The friends screens, from the database. Until now the app kept your friend list on the phone and sent all of it
+-- with set_friends, so a second phone with an older list could undo a friend added on the first, and a new phone
+-- started with nobody. Now the database is the list: the app adds with add_friend, removes with remove_friend and
+-- reads everything back with my_friends, so every phone you sign in on shows the same friends. set_friends stays
+-- for apps that still send their list.
+
+-- Everything the Friends screens show, in one call:
+-- friends: mutual friends (each added the other, no block). Their code, @username, picture and name, how many past
+--   questions you both answered (shared) and how many alike (agree, only once shared reaches min_friend_overlap, and
+--   never for someone who keeps their answers to themselves: 0% or 100% would give their picks away), whether they
+--   answered today (never what: friends_votes shows that, when they share it), whether they keep their answers to
+--   themselves (private), and how many friends you have in common.
+-- sent: people you added who haven't added you back, newest first. Their code, @username and picture: what adding
+--   them showed you already, and whether you joined from their invite link (their app adds you back by itself
+--   next time it opens). Never a name, and never whether they said no.
+-- requests: the people friend_requests lists, with how many friends you have in common.
+-- suggestions: friends of at least 2 of your friends, most friends in common first, at most 10. Only people with an
+--   @username who haven't stepped out of suggestions, and never anyone you're connected to already, said no to or
+--   removed, anyone with a block either way, or anyone blocked from posting. Only their @username, picture and how
+--   many friends you share: never who those friends are, and never a name.
+-- blocked: how many people you blocked (my_blocks lists them).
+create or replace function public.my_friends()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid     uuid := auth.uid();
+  t       date := verd_private.today();
+  minimum int := verd_private.cfg('min_friend_overlap');
+  mine    text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  select pr.code into mine from public.profiles pr where pr.id = uid;
+  if mine is null then
+    return jsonb_build_object('friends', '[]'::jsonb, 'sent', '[]'::jsonb, 'requests', '[]'::jsonb, 'suggestions', '[]'::jsonb, 'blocked', 0);
+  end if;
+  return jsonb_build_object(
+    'friends', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'code', p.code, 'username', p.username, 'avatar', p.avatar, 'name', p.name,
+               'shared', m.shared, 'agree', case when m.shared >= minimum and p.vote_visibility = 'friends' then m.agree end,
+               'answered', exists (select 1 from public.votes v where v.user_id = p.id and v.day = t),
+               'private', p.vote_visibility = 'me',
+               'mutual_friends', verd_private.mutual_count(uid, p.id))
+             order by lower(coalesce(p.name, p.username, p.code)), p.code)
+        from verd_private.friends_of(uid) f
+        join public.profiles p on p.id = f
+        cross join lateral (
+          select count(*)::int as shared, (count(*) filter (where fv.choice = mv.choice))::int as agree
+            from public.votes fv
+            join public.votes mv on mv.user_id = uid and mv.day = fv.day
+           where fv.user_id = p.id and fv.day < t) m), '[]'::jsonb),
+    'sent', coalesce((
+      select jsonb_agg(jsonb_build_object('code', p.code, 'username', p.username, 'avatar', p.avatar, 't', verd_private.ms(f.added_at),
+                                          'invited', exists (select 1 from public.invite_joins j where j.inviter = p.id and j.joiner = uid))
+             order by f.added_at desc, p.code)
+        from public.friend_adds f
+        join public.profiles p on p.code = f.code
+       where f.user_id = uid and p.id <> uid
+         and not exists (select 1 from public.friend_adds back where back.user_id = p.id and back.code = mine)
+         and not verd_private.blocked_either(uid, p.id)), '[]'::jsonb),
+    'requests', coalesce((
+      select jsonb_agg(jsonb_build_object('code', r.code, 't', r.t, 'invited', r.invited, 'name', r.name, 'username', r.username,
+                                          'avatar', r.avatar, 'mutual_friends', verd_private.mutual_count(uid, verd_private.by_code(r.code)))
+             order by r.t desc, r.code)
+        from public.friend_requests() r), '[]'::jsonb),
+    'suggestions', coalesce((
+      select jsonb_agg(jsonb_build_object('code', z.code, 'username', z.username, 'avatar', z.avatar, 'mutual_friends', z.k)
+             order by z.k desc, z.username)
+        from (select p.code, p.username, p.avatar, s.k
+                from (select y as who, count(*)::int as k
+                        from verd_private.friends_of(uid) mf, lateral verd_private.friends_of(mf) y
+                       where y <> uid
+                       group by y) s
+                join public.profiles p on p.id = s.who
+               where s.k >= 2 and p.username is not null and p.suggestable
+                 and not verd_private.banned(p.id)
+                 and not verd_private.blocked_either(uid, p.id)
+                 and not exists (select 1 from public.friend_adds a
+                                  where (a.user_id = uid and a.code = p.code) or (a.user_id = p.id and a.code = mine))
+                 and not exists (select 1 from public.friend_declines d where d.user_id = uid and d.from_user = p.id)
+               order by s.k desc, p.username
+               limit 10) z), '[]'::jsonb),
+    'blocked', (select count(*)::int from public.blocks k where k.blocker = uid));
+end $$;
+
+-- Remove a friend, or take back a friend request you sent, by code. A friendship ends for both of you, and their
+-- requests stop showing for you until you add them again yourself. Taking back a request they never answered
+-- leaves their own requests to you alone, so a mistaken tap costs nothing later.
+create or replace function public.remove_friend(c text)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid    uuid := auth.uid();
+  them   uuid := verd_private.by_code(c);
+  mine   text;
+  theirs boolean;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if them is null or them = uid then
+    raise exception 'no such person' using errcode = '22023';
+  end if;
+  mine := verd_private.ensure_profile(uid);
+  theirs := exists (select 1 from public.friend_adds f where f.user_id = them and f.code = mine);
+  delete from public.friend_adds f
+   where (f.user_id = uid and f.code = upper(btrim(c))) or (f.user_id = them and f.code = mine);
+  delete from public.invite_joins j where (j.inviter = uid and j.joiner = them) or (j.inviter = them and j.joiner = uid);
+  if theirs then
+    insert into public.friend_declines (user_id, from_user) values (uid, them) on conflict do nothing;
+  end if;
+  return 'removed';
+end $$;
+
+-- The same rule for apps that still ask by codes: no agreement with someone who keeps their answers to themselves.
+create or replace function public.friend_match(codes text[])
+returns table (code text, shared int, agree int, name text, username text, avatar text)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid     uuid := auth.uid();
+  minimum int := verd_private.cfg('min_friend_overlap');
+  mine    text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  select pr.code into mine from public.profiles pr where pr.id = uid;
+  return query
+    select p.code,
+           count(m.day)::int,
+           case when count(m.day) >= minimum and p.vote_visibility = 'friends' then (count(*) filter (where f.choice = m.choice))::int end,
+           p.name, p.username, p.avatar
+      from public.profiles p
+      join public.friend_adds i_added    on i_added.user_id = uid and i_added.code = p.code
+      join public.friend_adds they_added on they_added.user_id = p.id and they_added.code = mine
+      left join public.votes f on f.user_id = p.id and f.day < verd_private.today()
+      left join public.votes m on m.user_id = uid and m.day = f.day
+     where p.code = any (codes[1:50])
+       and p.id <> uid
+       and not verd_private.blocked_either(uid, p.id)
+     group by p.code, p.name, p.username, p.avatar, p.vote_visibility;
+end $$;
+
+revoke all on function public.my_friends() from public, anon;
+grant execute on function public.my_friends() to authenticated;
+revoke all on function public.friend_match(text[]) from public, anon;
+grant execute on function public.friend_match(text[]) to authenticated;
+
 -- ---------- Done ----------
 -- Tells the API about these functions straight away, then says which version just ran: the SQL Editor shows this
 -- line as the result. "Success. No rows returned" instead means an older copy of this file ran.
 notify pgrst, 'reload schema';
-select 'Verd is set up, with posting (setup.sql of 2026-11-20, with the stronger slur filter, custom answers, friend requests, invite links, photos for friends, friend names and streak post limits). New posts '
+select 'Verd is set up, with posting and v2 (setup.sql of 2026-11-30, with questions in the database, usernames, blocks, answers from friends, live counts, account deletion and tomorrow''s topic). New posts '
        || case when verd_private.review_first() then 'wait for review.' else 'go live at once.' end
        || case when verd_private.photos_on() then ' Photo posts are on.' else ' Photo posts are off.' end as result;

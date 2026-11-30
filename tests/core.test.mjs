@@ -2,7 +2,8 @@
 //   cd tests && node --test core.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shares, leader, localLevel, dayState, promptLine, verdictMain, lockedLines, pickTeaser, guessLine, bucket, flavor, countdown, inDays, NO_STREAK, streakOn, answerOn, streakNote, publicWaitNote } from '../core.js';
+import { shares, leader, localLevel, dayState, promptLine, verdictMain, lockedLines, pickTeaser, guessLine, bucket, flavor, countdown, inDays, NO_STREAK, streakOn, answerOn, streakNote, publicWaitNote,
+  pacificDate, pacificMidnight, dayIndex, dayDate, dayAt, nextOpen, questionFor } from '../core.js';
 
 const MIN = { world: 10, country: 30, state: 30, city: 30 };
 // Builds a results object the way the database sends it: counts are null below the minimum.
@@ -209,4 +210,40 @@ test('the public post wait reads plainly: how long is left, or how often, and ho
   assert.equal(publicWaitNote(w(5), 0), 'You can post publicly every 5 minutes.');
   assert.equal(publicWaitNote(w(30), 12), 'Your next public post can go in 12 minutes.');
   assert.equal(publicWaitNote(null, 1), 'Your next public post can go in 1 minute.');
+});
+
+// ---------- Days: Verd's day is the Pacific day, and the database's clock wins ----------
+const START = '2026-11-17';
+test("a day is Los Angeles's date, through both clock changes", () => {
+  assert.equal(pacificDate(Date.parse('2026-11-30T01:55:00Z')), '2026-11-29', '5:55 PM in LA is still the 29th');
+  assert.equal(pacificDate(Date.parse('2026-11-30T08:00:00Z')), '2026-11-30', 'midnight in LA');
+  assert.equal(pacificDate(Date.parse('2026-11-30T07:59:59Z')), '2026-11-29');
+  // Midnight is 8:00 UTC in winter and 7:00 UTC in summer, and the switch days have 23 and 25 hours.
+  for (const [d, utc] of [['2026-12-01', '08'], ['2027-07-01', '07'], ['2027-03-14', '08'], ['2027-03-15', '07'], ['2027-11-07', '07'], ['2027-11-08', '08']])
+    assert.equal(new Date(pacificMidnight(d)).toISOString(), d + 'T' + utc + ':00:00.000Z', d);
+  assert.equal(dayIndex('2026-11-17', START), 0);
+  assert.equal(dayIndex('2027-03-15', START), 118, 'whole days, even across the spring change');
+  assert.equal(dayDate(118, START), '2027-03-15');
+  for (let n = 0; n < 800; n += 37) assert.equal(dayIndex(dayDate(n, START), START), n);
+});
+
+test("the database's day wins until it says the next one has started, and never goes back", () => {
+  const t = Date.parse('2026-11-30T01:55:00Z');   // 5:55 PM on the 29th in LA: day 12
+  assert.equal(dayAt(t, START, null), 12, 'no word from the database: the Pacific day');
+  const until = Date.parse('2026-11-30T08:00:00Z');
+  assert.equal(dayAt(t, START, { n: 13, until }), 13, 'a database still on UTC days is a day ahead until 4 PM: it wins');
+  assert.equal(dayAt(until - 1, START, { n: 12, until }), 12);
+  assert.equal(dayAt(until, START, { n: 12, until }), 13, 'its day is over: the next one, even before asking again');
+  assert.equal(dayAt(until + 3 * 864e5, START, { n: 12, until }), 16, 'days later: the Pacific day');
+  assert.equal(nextOpen(12, START, { n: 12, until }), until, 'the next question opens when the database said');
+  assert.equal(nextOpen(12, START, null), Date.parse('2026-11-30T08:00:00Z'), 'or at Pacific midnight');
+});
+
+test('days without their own question rerun the earlier ones in order, as the database does', () => {
+  const rows = { 0: ['A'], 1: ['B'], 2: ['C'] };
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(n => questionFor(n, rows)[0]), ['A', 'B', 'C', 'A', 'B', 'C', 'A']);
+  // An editor's question on day 5 joins the rotation for the days after it.
+  const more = { ...rows, 5: ['F'] };
+  assert.deepEqual([3, 4, 5, 6, 7, 8, 9, 10].map(n => questionFor(n, more)[0]), ['A', 'B', 'F', 'C', 'F', 'A', 'B', 'C']);
+  assert.equal(questionFor(0, {}), null);
 });

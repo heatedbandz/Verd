@@ -1,0 +1,27 @@
+{
+  "name": "verd",
+  "private": true,
+  "type": "module",
+  "description": "What's the Verd? One question a day for the whole planet.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
+    "@sentry/browser": "11.12.0",
+    "@supabase/realtime-js": "2.119.0",
+    "qrcode-generator": "2.0.4",
+    "satori": "0.63.2"
+  },
+  "devDependencies": {
+    "vite": "8.3.8"
+  },
+  "overrides": {
+    "fflate": "0.8.3"
+  }
+}
