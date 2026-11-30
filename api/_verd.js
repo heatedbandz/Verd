@@ -15,13 +15,15 @@ export const colorOf = n => COLORS[((n % COLORS.length) + COLORS.length) % COLOR
 // { day, n, text, answers, today } for a day that's out. "future" for one that isn't yet, null for none.
 // Throws when the database can't be reached, so a picture is never made from a guess.
 export async function question(day){
-  const n = dayIndex(day, DATA.start);
+  const n = dayIndex(day, DATA.start), local = dayIndex(pacificDate(Date.now()), DATA.start);
   if (n < 0) return null;
+  // The database's day is never more than one ahead of Los Angeles's, so later days aren't worth asking about.
+  if (n > local + 1) return "future";
   const base = (process.env.VITE_SUPABASE_URL || "").replace(/\/+$/, ""), key = process.env.VITE_SUPABASE_KEY || "";
   if (!base || !key){   // no database (a copy on someone's computer): the questions built into the page
-    if (n > dayIndex(pacificDate(Date.now()), DATA.start)) return "future";
+    if (n > local) return "future";
     const q = questionFor(n, BUILT_IN);
-    return q ? { day, n, text: q[0], answers: q[1], today: n === dayIndex(pacificDate(Date.now()), DATA.start) } : null;
+    return q ? { day, n, text: q[0], answers: q[1], today: n === local } : null;
   }
   const r = await fetch(base + "/rest/v1/rpc/get_question", { method: "POST", signal: AbortSignal.timeout(5000),
     headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ d: day }) });

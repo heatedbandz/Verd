@@ -20,7 +20,7 @@ export const PACIFIC_ALREADY = "update verd_private.clock set pacific_from = '-i
 
 export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = 'sb_publishable_test-key' }) {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
-  const tokens = new Map(), refresh = new Map(), calls = [];
+  const tokens = new Map(), refresh = new Map(), calls = [], signups = [];
   const flows = new Map(), codes = new Map();   // Google sign-ins under way, and one-time codes waiting for their verifier
   let offline = false, google = true, manualLinking = true;
   const issue = (uid, anonymous = true) => {
@@ -113,6 +113,7 @@ export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = '
         : { status: 404, body: { error_code: 'flow_state_not_found', msg: 'invalid flow state, no valid flow state found' } };
     }
     else if (url.pathname === '/auth/v1/signup') {
+      signups.push(args);   // what came with it (the bot check's token, when there is one)
       const uid = randomUUID();
       await pool.query('insert into auth.users (id) values ($1)', [uid]);
       out = { status: 200, body: issue(uid) };
@@ -140,8 +141,10 @@ export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = '
   });
   await new Promise(r => server.listen(port, r));
   return {
-    url: `http://localhost:${port}`, anonKey, calls, pool,
+    url: `http://localhost:${port}`, anonKey, calls, signups, pool,
     userOf: token => tokens.get(token) || null,
+    // A signed-in session for an account a test made, in the shape the app keeps it (es_sb).
+    sessionFor(uid, anonymous = true) { const s = issue(uid, anonymous); return JSON.stringify({ at: s.access_token, rt: s.refresh_token, exp: s.expires_at }); },
     setOffline(v) { offline = v; },
     setGoogle(v) { google = v; },
     setManualLinking(v) { manualLinking = v; },

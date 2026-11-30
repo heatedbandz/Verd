@@ -49,6 +49,8 @@ async function open(scheme){
     await route.fulfill({ response: r, body: js });
   });
   if (process.env.NOVT) await ctx.addInitScript(() => { delete Document.prototype.startViewTransition; });
+  // The "keep your streak" card comes up after the reveal and covers the share row; it has its own test in e2e-live.mjs.
+  await ctx.addInitScript(() => localStorage.setItem('es_nudgeOff', '99999'));
   await ctx.addInitScript(() => {
     window.__ev = [];
     new PerformanceObserver(l => { for (const e of l.getEntries()) if (e.interactionId) window.__ev.push({ id: e.interactionId, dur: e.duration }); }).observe({ type: 'event', durationThreshold: 16, buffered: true });

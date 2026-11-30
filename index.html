@@ -26,6 +26,9 @@
 <link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="splash/828x1792.png">
 <link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:667px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="splash/750x1334.png">
 <link rel="modulepreload" href="core.js">
+<link rel="modulepreload" href="analytics.js">
+<link rel="modulepreload" href="errors.js">
+<link rel="modulepreload" href="captcha.js">
 <script type="module" src="app.js"></script>
 <style>
 /* ---------- Tokens. Every colour, space, radius, shadow, blur, type size and motion value lives here. ---------- */
@@ -38,7 +41,7 @@
   --nav-glass:rgba(14,14,14,.72); --nav-icon:rgba(255,255,255,.72); --paged-glass:rgba(255,255,255,.8); --skeleton:var(--surface-2);
   --font:-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --t-xs:.75rem; --t-sm:.8125rem; --t-md:.875rem; --t-base:1rem; --t-lg:1.125rem; --t-xl:1.25rem; --t-2xl:1.5rem; --t-3xl:1.75rem; --t-4xl:2rem;
-  --t-display:clamp(2.2rem,10.5vw,3.1rem); --t-display-m:clamp(1.8rem,8.2vw,2.4rem); --t-display-s:clamp(1.4rem,6.2vw,1.8rem); --t-hero:5.25rem;
+  --t-display:clamp(2.2rem,10.5vw,3.1rem); --t-display-m:clamp(1.8rem,8.2vw,2.4rem); --t-display-s:clamp(1.4rem,6.2vw,1.8rem); --t-display-xs:clamp(1.2rem,5.2vw,1.45rem); --t-hero:5.25rem;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s7:28px; --s8:32px; --s12:48px; --s16:64px;
   --r1:8px; --r2:12px; --r3:16px; --r4:20px; --r5:24px; --r6:36px; --r-pill:999px;
   --sh1:0 10px 30px rgba(0,0,0,.28); --sh2:0 14px 36px rgba(0,0,0,.32); --sh3:0 40px 120px rgba(0,0,0,.6);
@@ -354,8 +357,36 @@ button{border:0;background:none;padding:0;cursor:pointer}
 /* The verdict makes the tiles taller, so the fills have room to rise. */
 .answers.counted:not(.stack) .ans{min-height:176px;transition:min-height var(--dur-3) var(--ease-out)}
 @media (max-height:700px){.answers.counted:not(.stack) .ans{min-height:128px}}
-.slide.nudged .sfoot{visibility:hidden}
-.slide.nudged{padding-bottom:calc(var(--navh) + 150px)}
+/* A card above the nav (the Day 1 card, the stats question) lifts the slide clear of it: --cardh is the card's own height, */
+/* set when it opens, and the footer line steps aside under it. */
+.slide.nudged .sfoot,.slide.nudged .hint{display:none}
+.slide.nudged{padding-bottom:calc(var(--s3) + var(--safe-b) + 68px + var(--cardh,150px) + var(--s3))}
+/* A short screen (Safari's bars on a small iPhone) or a card can leave a slide less room than its words need. fit() in */
+/* app.js then steps it down: fit1 takes the question one size smaller, fit2 tightens the spacing and the tiles, fit3 */
+/* is the smallest type, fit4 the last resort. Nothing runs into the logo or the answers. */
+.slide.fitting .ans{transition:none!important}
+.slide.fit1 .stext{font-size:var(--t-display-m);letter-spacing:-.04em;line-height:1.06}
+.slide.fit1 .stext.m,.slide.fit2 .stext{font-size:var(--t-display-s);letter-spacing:-.03em;line-height:1.12}
+.slide.fit1 .stext.s,.slide.fit2 .stext.m,.slide.fit2 .stext.s,.slide.fit3 .stext{font-size:var(--t-display-xs);letter-spacing:-.02em;line-height:1.15}
+.slide.fit2 .sbody{gap:var(--s2)}
+.slide.fit2 .answers:not(.stack):not(.guess) .ans{min-height:88px}
+.slide.fit2 .answers.counted:not(.stack) .ans{min-height:100px}
+.slide.fit2 .answers.guess .ans{min-height:52px}
+.slide.fit2 .answers.stack .ans{min-height:var(--tap)}
+.slide.fit2 .answers:not(.guess) .ans{padding:var(--s3)}
+.slide.fit2 .answers:not(.guess) .alabel{font-size:var(--t-lg)}
+.slide.fit2 .answers:not(.stack) .apct{font-size:var(--t-3xl)}
+.slide.fit2 .live{margin:0}
+.slide.fit3{padding-top:calc(var(--safe-t) + 56px)}
+.slide.fit3 .sbody{gap:6px}
+.slide.fit3 .sverdict{font-size:var(--t-md)}
+.slide.fit3 .ssub,.slide.fit3 .live{font-size:var(--t-sm)}
+.slide.fit3.nudged .kicker{display:none}
+/* fit4 is the last step (a phone on its side, the first iPhone SE): the kicker and the line under the verdict step aside, */
+/* and if the words still don't fit they scroll in their own space rather than run into anything. */
+.slide.fit4 .kicker{display:none}
+.slide.fit4:not(.guessing) .ssub{display:none}
+.slide.fit4 .sbody{justify-content:flex-start;overflow-y:auto;scrollbar-width:none}
 .nudge{position:absolute;z-index:7;left:12px;right:12px;bottom:calc(var(--s3) + var(--safe-b) + 68px);border-radius:28px;padding:var(--s4);display:flex;flex-direction:column;gap:14px;color:var(--on-color);
   background:rgba(14,14,14,.86);backdrop-filter:var(--blur2);-webkit-backdrop-filter:var(--blur2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),var(--sh2);animation:nudge var(--dur-3) var(--ease-out) both}
 @keyframes nudge{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
@@ -365,6 +396,9 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .nudge strong{display:block;font-size:var(--t-base);font-weight:700;letter-spacing:-.01em;line-height:1.3}
 .nudge span{display:block;font-size:var(--t-md);line-height:1.35;color:rgba(255,255,255,.78)}
 .nudge .nbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nudge.captcha{z-index:9}
+@media (max-height:600px){.nudge{padding:var(--s3);gap:10px}}
+.nudge .cslot{display:flex;justify-content:center;min-height:65px}
 .pill{min-height:48px;border-radius:var(--r-pill);font-size:var(--t-base);font-weight:700;padding:0 var(--s4)}
 .pill.light{background:var(--dark-ink);color:var(--dark-btn)}
 .pill.glass{background:rgba(255,255,255,.12);color:var(--on-color);font-weight:600}
@@ -735,6 +769,10 @@ html.vt .page{animation:none}
       <div class="nrow"><span class="nicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4.5 3-6.5.5 2 1.5 3 2.5 3.5C12.5 8.5 11.5 6 12 3z"/></svg></span>
         <div><strong id="nudgeTitle"></strong><span>Get an @name to keep it on any phone.</span></div></div>
       <div class="nbtns"><button class="pill glass" id="nudgeNo" type="button">Not now</button><button class="pill light" id="nudgeGo" type="button">Get my @name</button></div>
+    </section>
+    <section class="nudge captcha" id="captcha" aria-labelledby="captchaTitle" hidden>
+      <div class="nrow"><div><strong id="captchaTitle">One quick check</strong><span>So Verd knows you're a person. Your answer is saved and goes right after.</span></div></div>
+      <div class="cslot" id="captchaSlot"></div>
     </section>
     <section class="nudge" id="stats" aria-labelledby="statsTitle" hidden>
       <div class="nrow"><div><strong id="statsTitle">Count your visit?</strong><span>Verd's stats are anonymous: no name, no email, no ads. Change it on Me anytime.</span></div></div>

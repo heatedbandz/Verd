@@ -362,14 +362,20 @@ test('posting stays closed until Verd has a moderator, even for someone signed i
   const { p, ctx, errors } = await page({ es_born: JSON.stringify(yearsAgo(40, '03')) });
   await p.waitForTimeout(400);
   assert.equal(await p.$eval('#navPlus', e => e.hidden), true, 'the + button shows with no moderator');
-  // The account section is there (Google sign-in is on). Signing in from Me: no account existed, so this is a fresh Google one.
+  // The account section is there (Google sign-in is on). Signing up from Me: no account existed, so this is a fresh
+  // Google one. The age is known on this phone, so the sheet starts at step 2, Google; step 3 is the @name.
   await p.click('#navMe'); await p.waitForSelector('#account:not([hidden])');
-  assert.match(await p.innerText('#account'), /Sign in to post and comment\. Your name is never shown to anyone\./);
-  await p.click('#acctBtn'); await p.waitForSelector('#acct:not([hidden])');
-  assert.match(await p.innerText('#acct'), /Sign in to post[\s\S]*your birth month and year are kept with the account/);
-  await p.click('#ago'); await google(p, 'mod@verd.test');
+  assert.match(await p.innerText('#account'), /Keep your streak on any phone, and let friends find you by @name\. Your name and email are never shown on Verd\./);
+  await p.click('#acctBtn'); await p.waitForSelector('#signup:not([hidden])');
+  assert.match(await p.innerText('#signup'), /2 of 3[\s\S]*Keep your streak[\s\S]*Your name and email are never shown on Verd\./);
+  await p.click('#suGo'); await google(p, 'mod@verd.test');
   assert.equal(new URL(p.url()).search, '', 'the one-time code is left in the address');
-  assert.match(await p.innerText('#account'), /Signed in with Google\./);
+  await p.waitForSelector('#signup:not([hidden]) #suName');
+  assert.match(await p.innerText('#signup'), /3 of 3[\s\S]*Pick your @name/);
+  await p.fill('#suName', 'verdmod'); await p.waitForSelector('#suDone:not([disabled])');
+  await p.click('#suDone'); await p.waitForSelector('#signup', { state: 'hidden' });
+  assert.match(await p.innerText('#toast'), /You're @verdmod\. Your streak is saved\./);
+  assert.match(await p.innerText('#account'), /@verdmod[\s\S]*Signed in with Google\./);
   const uid = await uidOf(p), u = (await fake.pool.query('select is_anonymous, email from auth.users where id = $1', [uid])).rows[0];
   assert.deepEqual(u, { is_anonymous: false, email: 'mod@verd.test' });
   assert.equal((await fake.pool.query('select born from public.profiles where id = $1', [uid])).rows[0].born, (new Date().getUTCFullYear() - 40) * 12 + 2, 'the age from this phone is kept with the account');
@@ -533,7 +539,7 @@ test('a Google account that already has Verd: this phone signs in to it, and not
   await tap(p, 0); await p.waitForTimeout(900);
   const anon = await uidOf(p), votesBefore = (await dbVotes(today)).length;
   await p.click('#navMe'); await p.waitForSelector('#account:not([hidden])');
-  await p.click('#acctBtn'); await p.waitForSelector('#acct:not([hidden])'); await p.click('#ago');
+  await p.click('#acctBtn'); await p.waitForSelector('#signup:not([hidden])'); await p.click('#suGo');
   await google(p, 'writer@verd.test');   // linking is refused: that Google account is the writer's
   await google(p, 'writer@verd.test');   // so the app signs in to the writer's account instead
   const writer = (await fake.pool.query("select id from auth.users where email = 'writer@verd.test'")).rows[0].id;
@@ -541,7 +547,9 @@ test('a Google account that already has Verd: this phone signs in to it, and not
   assert.notEqual(anon, writer);
   assert.equal((await dbVotes(today)).length, votesBefore, "today's answer was counted again");
   assert.equal((await fake.pool.query('select is_anonymous from auth.users where id = $1', [anon])).rows[0].is_anonymous, true);
-  assert.match(await p.innerText('#account'), /Signed in with Google\./);
+  // The writer has no @name yet, so the sheet asks for one. Not now: it can wait.
+  await p.waitForSelector('#signup:not([hidden]) #suName'); await p.click('#suClose');
+  assert.match(await p.innerText('#account'), /Signed in with Google\. Pick your @name so friends can find you\./);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -553,7 +561,7 @@ test('if Supabase manual linking is off, signing in says so instead of making a 
     await tap(p, 1); await p.waitForTimeout(900);
     const users = (await fake.pool.query('select count(*)::int as n from auth.users')).rows[0].n;
     await p.click('#navMe'); await p.waitForSelector('#account:not([hidden])');
-    await p.click('#acctBtn'); await p.waitForSelector('#acct:not([hidden])'); await p.click('#ago'); await p.waitForTimeout(600);
+    await p.click('#acctBtn'); await p.waitForSelector('#signup:not([hidden])'); await p.click('#suGo'); await p.waitForTimeout(600);
     assert.match(await p.innerText('#toast'), /Signing in isn't fully switched on yet\./);
     assert.ok(!/fake-google/.test(p.url()));
     assert.equal((await fake.pool.query('select count(*)::int as n from auth.users')).rows[0].n, users);

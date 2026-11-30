@@ -25,7 +25,8 @@ const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js"];
 function policy(html, env){
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
     .map(m => "'sha256-" + createHash("sha256").update(m[1]).digest("base64") + "'");
-  const supabase = env.VITE_SUPABASE_URL ? new URL(env.VITE_SUPABASE_URL).host : "";
+  const sb = env.VITE_SUPABASE_URL ? new URL(env.VITE_SUPABASE_URL) : null;   // https (ws for a local stand-in)
+  const supabase = sb ? [sb.origin, (sb.protocol === "https:" ? "wss://" : "ws://") + sb.host] : [];
   const ga = env.VITE_GA_ID ? ["https://www.googletagmanager.com"] : [];
   const gaConnect = env.VITE_GA_ID ? ["https://*.google-analytics.com", "https://*.analytics.google.com", "https://www.googletagmanager.com"] : [];
   const sentry = env.VITE_SENTRY_DSN ? ["https://" + new URL(env.VITE_SENTRY_DSN).host] : [];
@@ -34,7 +35,7 @@ function policy(html, env){
     "default-src 'self'",
     ["script-src 'self'", ...hashes, ...ga, ...turnstile].join(" "),
     "style-src 'self' 'unsafe-inline'",
-    ["connect-src 'self'", ...(supabase ? ["https://" + supabase, "wss://" + supabase] : []), ...gaConnect, ...sentry].join(" "),
+    ["connect-src 'self'", ...supabase, ...gaConnect, ...sentry].join(" "),
     ["img-src 'self' data: blob:", ...(env.VITE_GA_ID ? ["https://*.google-analytics.com"] : [])].join(" "),
     ["frame-src", ...(turnstile.length ? turnstile : ["'none'"])].join(" "),
     "font-src 'self'", "manifest-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"
@@ -42,15 +43,15 @@ function policy(html, env){
 }
 
 // The manifest, icons and launch screens keep their plain names: the manifest's own links are relative to it, and
-// phones keep a home-screen icon by its address. The unbuilt page preloads core.js by name; the build has it inside
-// the app's own file.
+// phones keep a home-screen icon by its address. The unbuilt page preloads app.js's own modules by name (so the
+// service worker keeps them for offline use); the build has them inside the app's own file.
 function verdNames(){
   return {
     name: "verd-names",
     apply: "build",
     transformIndexHtml: {
       order: "pre",
-      handler: html => html.replace(/<link rel="modulepreload" href="core\.js">\n?/, "")
+      handler: html => html.replace(/<link rel="modulepreload" href="[\w-]+\.js">\n?/g, "")
         .replace(/<link rel="(manifest|apple-touch-icon|apple-touch-startup-image)"/g, '<link vite-ignore rel="$1"')
     }
   };
@@ -76,7 +77,9 @@ export default defineConfig(({ mode }) => {
   return {
     base: "./",
     // Error reports name the version they came from: the commit Vercel built.
-    define: { "import.meta.env.VITE_RELEASE": JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 12)) },
+    // On Vercel, days have share pages with preview pictures (api/share.js, api/og.js).
+    define: { "import.meta.env.VITE_RELEASE": JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 12)),
+      "import.meta.env.VITE_SHARE_PAGES": JSON.stringify(process.env.VERCEL === "1" ? "1" : "") },
     publicDir: false,
     build: { outDir: "dist", target: "es2022", modulePreload: { polyfill: false }, sourcemap: true, assetsInlineLimit: 0 },
     plugins: [verdNames(), verdSite(env)]

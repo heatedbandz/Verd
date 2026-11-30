@@ -182,6 +182,31 @@ test('a day nobody queued reruns an older question, the same one for everyone, a
   assert.equal((await at('2027-01-09')).r, null, 'a queued day is not a rerun');
 });
 
+test('the page works out every day the way the database does, before and after an editor queues one', async () => {
+  const { questionFor, dayIndex } = await import('../core.js');
+  const data = builtIn(), rows = Object.fromEntries(data.questions.map((q, i) => [i, q]));
+  const check = async (rows, from, to, why) => {
+    for (let n = from; n <= to; n++){
+      const db = await one(`select text, answers, topic from verd_private.question_for($1::date)`, [day(data.start, n)]), q = questionFor(n, rows);
+      assert.deepEqual({ text: q[0], answers: q[1], topic: q[2] }, db, why + ', day ' + n);
+    }
+  };
+  await check(rows, 0, 160, 'built in');
+  // A phone learns a queued day from the database (es_rows); after that it agrees on that day and every one after it.
+  const ed = await realAccount(); await admin('insert into public.editors (user_id) values ($1)', [ed]);
+  const n = dayIndex(today, data.start) + 70, d = day(data.start, n), q = ['Is this a queued test day?', ['Yes', 'No'], 'life'];
+  await call(ed, 'queue_question', [d, q[0], q[1], q[2]]);
+  await check({ ...rows, [n]: q }, 40, n + 80, 'queued');
+  await call(ed, 'unqueue_question', [d]);
+  await check(rows, 40, n + 80, 'taken off the queue again');
+});
+
+test('the sign-up sheet offers exactly the pictures the database accepts', async () => {
+  const js = readFileSync(here('../app.js'), 'utf8'), list = JSON.parse(/const AVATARS = (\[[\s\S]*?\]\]);/.exec(js)[1]);
+  assert.deepEqual(list.map(([e]) => e), (await one('select verd_private.avatars() as a')).a);
+  assert.equal(new Set(list.map(([, label]) => label)).size, list.length, 'each has its own label for screen readers');
+});
+
 test('the archive shows past days, newest first, with final results only where enough people answered', async () => {
   const d1 = '2026-11-20', d2 = '2026-11-19';   // days no other test answers
   for (let i = 0; i < 12; i++) await admin('insert into public.votes (day, user_id, choice) values ($1, $2, $3)', [d1, await user(), i % 3 === 0 ? 1 : 0]);
