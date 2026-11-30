@@ -17,13 +17,15 @@
 
 ## Building and hosting
 
-The `main` branch is the live site, served by GitHub Pages as is. From v2 (this branch) the site is built with Vite and hosted on Vercel:
+The `main` branch is the live site: Vercel builds it with Vite and serves it at https://verd-nine.vercel.app/. Since 2026-11-30 the old address, https://heatedbandz.github.io/Verd/, forwards there and brings each phone's sign-in, answers, streak and friends along (`forward/`, `moved.html`; `.github/workflows/pages.yml` says how to switch it back):
 
 - `npm ci` then `npm run build` makes `dist/`: hashed files, and a page security policy (CSP) that names each inline script by its hash. `npm run dev` runs it locally.
 - `vercel.json` has the build, the `/q/<day>` share links, and the security headers.
 - The settings are environment variables, set in Vercel (or a local `.env`, never committed):
   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY`: the Supabase project's URL and publishable key. Both are public by design: the database's row-level security is what keeps votes private, and `tests/live-rls.mjs` proves it.
   - Optional, each off when empty: `VITE_SENTRY_DSN` (error reports), `VITE_GA_ID` (anonymous stats), `VITE_TURNSTILE_SITE_KEY` (the bot check; also switch on CAPTCHA protection in Supabase with the matching secret key).
+  - Error reports go to the Sentry project `verd-web` (https://verd.sentry.io), set for Production only. Each report says which build sent it (`production` or `preview`) and which commit (`release`).
+  - The page gets only the names in `ENV_NAMES` (`vite.config.js`): these, and `VITE_SITE_URL` (where share links point; empty means the page's own address). A new setting has to be added there. Vercel's own `VITE_VERCEL_` values, like the branch, the commit message and the GitHub account that pushed it, never reach the page.
   - A build that isn't production refuses to name the live database (`live-project.json`), so a preview can only ever use the test project.
   - The service role (secret) key is never needed and never goes anywhere in this repo. A build refuses one in `VITE_SUPABASE_KEY`.
 - `build.sh` only makes `app.html`, a single-file copy for the claude.ai preview. The website doesn't need it.

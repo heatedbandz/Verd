@@ -11,7 +11,7 @@ import { sum, pct, num, countsOf, shares, leader, dayState, promptLine, verdictM
 // proves it against the real project. With neither, Verd runs on the phone alone, as it did before launch.
 // The extras are switched on by their own settings and load only after today's question is on screen:
 // VITE_SENTRY_DSN (error reports), VITE_GA_ID (Google Analytics), VITE_TURNSTILE_SITE_KEY (the bot check).
-const ENV = import.meta.env || {};   // undefined when the file runs unbuilt, as in the tests
+const ENV = import.meta.env || {};   // only the names vite.config.js lets in (ENV_NAMES); undefined when the file runs unbuilt, as in the tests
 const CONFIG = {
   supabaseUrl: ENV.VITE_SUPABASE_URL || "",
   supabaseKey: ENV.VITE_SUPABASE_KEY || "",
@@ -2830,7 +2830,7 @@ document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (
   if (store.get("tapAgain", false)){ store.set("tapAgain", null); setTimeout(() => toast("Today's question just loaded. Tap your answer again."), 400); }
   if (store.get("deleted", false)){ store.set("deleted", null); setTimeout(() => toast("Your account is deleted. Verd starts fresh on this phone."), 400); }
   renderChip(); track("question_viewed", { question: today + 1 });
-  idle(() => { startErrors(CONFIG.sentryDsn, ENV.VITE_RELEASE || undefined); statsStart(); });
+  idle(() => { startErrors(CONFIG.sentryDsn, ENV.VITE_RELEASE || undefined, ENV.VITE_VERCEL_ENV || undefined); statsStart(); });
   ready = pickBackend(); backend = await ready;
   if (backend.question) checkToday().then(dayOk); else dayOk(true);
   if (linkedDay >= 0) openDay(linkedDay);

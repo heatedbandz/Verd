@@ -21,6 +21,11 @@ export function guard(env, target = process.env.VERCEL_ENV || "local"){   // pro
     throw new Error("VITE_SUPABASE_KEY is a secret key. The page only ever gets the publishable key (sb_publishable_...) from Project Settings > API Keys.");
 }
 
+// The settings the page may get, by their whole names. Vercel also hands every build VITE_VERCEL_ values about
+// itself (the branch's address, the commit message, the GitHub account that pushed it), and app.js reads its
+// settings as one object, so any name let through here ends up in the page for anyone to read.
+export const ENV_NAMES = ["VITE_SUPABASE_URL", "VITE_SUPABASE_KEY", "VITE_SITE_URL", "VITE_SENTRY_DSN", "VITE_GA_ID", "VITE_TURNSTILE_SITE_KEY"];
+
 // Linked by their plain names, so they're copied as they are. moved.html is where Verd's old address sends people
 // on their way in (it has its own rules for what it may load, in the page).
 const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js", "moved.html", "moved.js"];
@@ -77,13 +82,15 @@ function verdSite(env){
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "VITE_");   // .env files, with the host's own variables first
+  const env = loadEnv(mode, process.cwd(), ENV_NAMES);   // .env files, with the host's own variables first
   if (mode !== "development") guard(env);
   return {
     base: "./",
+    envPrefix: ENV_NAMES,   // Vite matches each as a beginning, so whole names are the narrowest it takes
     // Error reports name the version they came from: the commit Vercel built.
     // On Vercel, days have share pages with preview pictures (api/share.js, api/og.js).
     define: { "import.meta.env.VITE_RELEASE": JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 12)),
+      "import.meta.env.VITE_VERCEL_ENV": JSON.stringify(process.env.VERCEL_ENV || "local"),
       "import.meta.env.VITE_SHARE_PAGES": JSON.stringify(process.env.VERCEL === "1" ? "1" : "") },
     publicDir: false,
     build: { outDir: "dist", target: "es2022", modulePreload: { polyfill: false }, sourcemap: true, assetsInlineLimit: 0 },
