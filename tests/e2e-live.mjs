@@ -20,11 +20,11 @@ let fake, site, siteServer, browser, today, yesterday;
 
 const day = (base, delta) => { const d = new Date(base + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0, 10); };
 async function newUser() { return (await fake.pool.query('insert into auth.users (id) values (gen_random_uuid()) returning id')).rows[0].id; }
-async function page(init = {}, hash = '') {
+async function page(init = {}, hash = '', edit = js => js) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx.route('**/app.js', async route => {
     const r = await route.fetch(); let js = await r.text();
-    js = pointAt(js, fake.url, fake.anonKey);
+    js = edit(pointAt(js, fake.url, fake.anonKey));
     await route.fulfill({ response: r, body: js });
   });
   if (Object.keys(init).length) await ctx.addInitScript(items => { if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); } }, init);
@@ -186,6 +186,43 @@ test('with no connection a cached count still shows; with none cached there is a
   assert.doesNotMatch(text, /Couldn't load/); assert.match(text, /\d+%/);
   assert.equal(await p.$eval('#net', e => e.hidden), true);
   assert.deepEqual(errors.filter(e => !/Failed to fetch/.test(e)), []);
+  await ctx.close();
+});
+
+// Verd waits 12 seconds for each call to the database; these pages wait 1.5 so the tests don't take minutes.
+const shortWait = js => { const out = js.replace('wait: 12000,', 'wait: 1500,'); assert.notEqual(out, js, 'app.js has no wait setting'); return out; };
+const hang = route => {};   // the "database" takes the request and never answers
+
+test('a database that never answers: a vote waits in the outbox, and goes once it answers again', async () => {
+  const { p, ctx, errors } = await page({}, '', shortWait);
+  const asked = []; p.on('request', r => asked.push(new URL(r.url()).pathname));
+  await ctx.route('**/auth/v1/**', hang); await ctx.route('**/rest/v1/rpc/cast_vote', hang);
+  const before = (await dbVotes(today)).length;
+  await tap(p, 1); await p.waitForTimeout(2500);
+  assert.ok(asked.includes('/auth/v1/signup'), 'signing up was never tried');
+  assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('es_outbox') || '[]').length), 1, 'the vote left the outbox');
+  assert.equal((await dbVotes(today)).length, before);
+  await ctx.unroute('**/auth/v1/**', hang); await ctx.unroute('**/rest/v1/rpc/cast_vote', hang);
+  await p.evaluate(() => dispatchEvent(new Event('online')));
+  await p.waitForFunction(() => JSON.parse(localStorage.getItem('es_outbox') || '[]').length === 0, null, { timeout: 5000 });
+  assert.equal((await dbVotes(today)).length, before + 1, 'the vote reached the database');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("a database that never answers: today's count stops waiting and says so, and Try again works once it answers", async () => {
+  const { p, ctx, errors } = await page({}, '', shortWait);
+  await tap(p, 0); await p.waitForTimeout(1200);
+  await ctx.route('**/rest/v1/rpc/get_results', hang);
+  await p.evaluate(d => localStorage.removeItem('es_res:' + d), today);
+  await p.reload();
+  await p.waitForFunction(() => /Couldn't load the count right now\./.test(document.querySelector('.slide[data-id=daily]').innerText), null, { timeout: 4000 });
+  assert.match(await p.innerText('#net'), /Can't connect/);
+  await ctx.unroute('**/rest/v1/rpc/get_results', hang);
+  await p.click('.slide[data-id=daily] .cta'); await p.waitForTimeout(1200);
+  assert.doesNotMatch(await p.innerText('.slide[data-id=daily]'), /Couldn't load/);
+  assert.equal(await p.$eval('#net', e => e.hidden), true);
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
 
