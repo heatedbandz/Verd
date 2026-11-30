@@ -1,5 +1,5 @@
-// The new site's half of the move from Verd's old address, https://heatedbandz.github.io/Verd/ (forward/ in this
-// repo). The old address sends people here on their way in, with the link they opened in back=.
+// The new site's half of the move from Verd's old address (OLD below; forward/ in this repo is what it serves).
+// The old address sends people here on their way in, with the link they opened in back=.
 // A phone that used Verd there saved its sign-in, answers, streak and friends there, and a site can only read what
 // was saved on its own address. So when this phone has nothing saved here yet, this page asks the old address for
 // its copy (forward/carry.html) and takes it in. Then it opens Verd with the link the person came from.
