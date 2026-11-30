@@ -1,6 +1,8 @@
 // Error reports through Sentry, only when the build names a DSN (VITE_SENTRY_DSN).
-// Errors only: no performance tracing, no session replays, no breadcrumbs, no sessions, no user and no IP address
-// (sendDefaultPii is off). Addresses lose their query and #part, where sign-in codes and invite names live.
+// Errors only: no performance tracing, no session replays, no breadcrumbs, no sessions, no user and no IP address.
+// Sentry is told not to keep the address a report came from (dataCollection.userInfo off: in this version of Sentry's
+// code, sendDefaultPii no longer does that, and its default would keep the address and the city it's in).
+// Addresses lose their query and #part, where sign-in codes and invite names live.
 // The Sentry code loads after today's question is on screen; errors before that are kept and sent once it has.
 // Each report says which build sent it (production, preview or local), as the build was told by Vercel: the live
 // site has a vercel.app address too, so the address can't tell.
@@ -25,7 +27,8 @@ export async function startErrors(dsn, release, environment){
   // A client with only these integrations: Sentry's usual extras (breadcrumbs, sessions, page details) never load.
   const client = new S.BrowserClient({
     dsn, release, environment: environment || "local",
-    transport: S.makeFetchTransport, stackParser: S.defaultStackParser, sendDefaultPii: false, sendClientReports: false,
+    transport: S.makeFetchTransport, stackParser: S.defaultStackParser, sendClientReports: false,
+    dataCollection: { userInfo: false, cookies: false, httpHeaders: false, urlQueryParams: false },
     integrations: [S.globalHandlersIntegration(), S.linkedErrorsIntegration(), S.dedupeIntegration(),
       S.browserApiErrorsIntegration(), S.functionToStringIntegration(), S.eventFiltersIntegration()],
     beforeSend: scrub
