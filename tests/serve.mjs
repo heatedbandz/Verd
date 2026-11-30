@@ -11,6 +11,13 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
 export const offline = js => js.replace(/supabaseUrl: "[^"]*"/, 'supabaseUrl: ""').replace(/supabaseKey: "[^"]*"/, 'supabaseKey: ""');
+// Points the unbuilt app.js at a database (the stand-in, in the tests), the way a build's settings would.
+export function pointAt(js, url, key){
+  const out = js.replace('supabaseUrl: ENV.VITE_SUPABASE_URL || ""', 'supabaseUrl: ' + JSON.stringify(url))
+    .replace('supabaseKey: ENV.VITE_SUPABASE_KEY || ""', 'supabaseKey: ' + JSON.stringify(key));
+  if (!out.includes('supabaseUrl: ' + JSON.stringify(url))) throw new Error('app.js is not pointed at the stand-in database');
+  return out;
+}
 export function serveSite(port, edit = (p, body) => body, { live = false } = {}){
   const s = http.createServer((req, res) => {
     let p = decodeURIComponent(req.url.split('?')[0]);

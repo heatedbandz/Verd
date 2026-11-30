@@ -1,23 +1,35 @@
-import { sum, pct, num, countsOf, shares, leader, dayState, promptLine, verdictMain, lockedLines, pickTeaser, flavor, GUESSES, guessLine, countdown, inDays, FREEZES, NO_STREAK, streakOn, answerOn, streakNote, blockedText, BLOCK_MSG, publicWaitNote } from "./core.js";
+import { track, startAnalytics, stopAnalytics, asksFirst } from "./analytics.js";
+import { catchEarly, startErrors } from "./errors.js";
+import { sum, pct, num, countsOf, shares, leader, dayState, promptLine, verdictMain, lockedLines, pickTeaser, flavor, GUESSES, guessLine, countdown, inDays, FREEZES, NO_STREAK, streakOn, answerOn, streakNote, blockedText, BLOCK_MSG, publicWaitNote, DAY_MS, dayAt, dayDate, dayIndex, nextOpen, questionFor } from "./core.js";
 
 // ---------- Settings ----------
-// Verd's Supabase project: its Project URL and publishable key (the project's Connect button, or Settings > API Keys).
-// The key is meant to be public. setup.sql locks the database so the key can only call safe functions, and
-// tests/live-rls.mjs proves it against the real project on GitHub after every change (.github/workflows/live-check.yml).
-// Leave both empty and Verd runs on the phone alone, as it did before launch.
+// They come from the build (.env files and the host's environment variables, see .env.example), so each copy of
+// the site names its own database: previews the test project, the public site the live one.
+// VITE_SUPABASE_URL and VITE_SUPABASE_KEY: the project's URL and publishable key (Settings > API Keys). The key is
+// meant to be public. setup.sql locks the database so the key can only call safe functions, and tests/live-rls.mjs
+// proves it against the real project. With neither, Verd runs on the phone alone, as it did before launch.
+// The extras are switched on by their own settings and load only after today's question is on screen:
+// VITE_SENTRY_DSN (error reports), VITE_GA_ID (Google Analytics), VITE_TURNSTILE_SITE_KEY (the bot check).
+const ENV = import.meta.env || {};   // undefined when the file runs unbuilt, as in the tests
 const CONFIG = {
-  supabaseUrl: "https://zfphqlavepncdoihiugu.supabase.co",
-  supabaseKey: "sb_publishable_Ue0OIDULo5ly2vT1FBgcjA_iWX-uuBv",
-  siteUrl: "https://heatedbandz.github.io/Verd/",   // GitHub Pages paths are case-sensitive: the repo is "Verd"
+  supabaseUrl: ENV.VITE_SUPABASE_URL || "",
+  supabaseKey: ENV.VITE_SUPABASE_KEY || "",
+  siteUrl: ENV.VITE_SITE_URL || "",   // where share and invite links point; empty means this page's own address
+  sentryDsn: ENV.VITE_SENTRY_DSN || "",
+  gaId: ENV.VITE_GA_ID || "",
+  turnstileKey: ENV.VITE_TURNSTILE_SITE_KEY || "",
   // Minimum votes before a split is shown. The live database has its own copy (app_config);
   // these are only used by the claude.ai preview, which has no database to ask.
   min: { world: 10, country: 30, state: 30, city: 30, friends: 3 }
 };
 const LIVE = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey);
+if (CONFIG.sentryDsn) catchEarly();
 
 // ---------- Questions and colours ----------
 // They live in index.html (#verd-data) so the page can paint today's question before this file arrives.
 // One question a day from "start", in order, then it loops. Two to four answers each, and a topic id (TOPICS below).
+// On the live site the database has the questions: the same list to begin with, then whatever editors queue.
+// Each day's question from the database is kept on the phone (q:<day>) and wins over this list.
 const DATA = JSON.parse(document.getElementById("verd-data").textContent);
 const QUESTIONS = DATA.questions;
 
@@ -26,10 +38,35 @@ const COUNTRIES = {US:"United States",IN:"India",BR:"Brazil",ID:"Indonesia",NG:"
 // ---------- Helpers ----------
 const $ = id => document.getElementById(id);
 const START = Date.parse(DATA.start + "T00:00:00Z");   // Question #1
-const DAY_MS = 86400000;
-const dayNum = () => Math.floor((Date.now() - START) / DAY_MS);
-const dayKey = n => new Date(START + n*DAY_MS).toISOString().slice(0,10);
-const qFor = n => QUESTIONS[((n % QUESTIONS.length) + QUESTIONS.length) % QUESTIONS.length];
+// Days start at midnight in Los Angeles. On the live site the database's clock wins (serverDay: its day and when
+// the next one opens), so every phone is on the same question whatever its own clock says.
+const dayNum = () => dayAt(Date.now(), DATA.start, store.get("serverDay", null));
+const dayKey = n => dayDate(n, DATA.start);
+const builtIn = n => QUESTIONS[((n % QUESTIONS.length) + QUESTIONS.length) % QUESTIONS.length];
+// The days that have their own question: the page's list (one a day from "start"), then the ones the database added
+// or changed since, as this phone learned them (rows: { "2027-01-12": [text, answers, topic], or 0 for a day that
+// turned out to have none }). Any other day reruns an older one, worked out the way the database does.
+let ROWS = null;
+const rows = () => ROWS ||= (() => { const r = {}; QUESTIONS.forEach((q, i) => { r[i] = q; });
+  for (const [k, q] of Object.entries(store.get("rows", {}))){ if (q) r[dayIndex(k, DATA.start)] = q; else delete r[dayIndex(k, DATA.start)]; }
+  return r; })();
+// A day's question: the database's own copy once this phone has it (q:<day>), else worked out from the rows.
+const qFor = n => { const q = store.get("q:" + dayKey(n), null); return q && q.text ? [q.text, q.answers, q.topic] : questionFor(n, rows()) || builtIn(n); };
+// Keeps a question the database sent. True if it isn't what this phone had for that day.
+function learnQ(q){
+  if (!q || !q.day || !q.text) return false;
+  const n = dayIndex(q.day, DATA.start), v = [q.text, q.answers, q.topic || "takes"], was = JSON.stringify(qFor(n));
+  store.set("q:" + q.day, { text: v[0], answers: v[1], topic: v[2], rerun_of: q.rerun_of || null });
+  const own = !q.rerun_of, r = rows(), extra = store.get("rows", {});
+  if (own && JSON.stringify(r[n]) !== JSON.stringify(v)){ r[n] = v; extra[q.day] = v; store.set("rows", extra); }
+  else if (!own && r[n]){ delete r[n]; extra[q.day] = 0; store.set("rows", extra); }
+  return was !== JSON.stringify(v);
+}
+// Only the last 40 days' questions are kept one by one; the rows stay, they're what every later day is worked out from.
+function pruneQ(){
+  try{ const old = "es_q:" + dayKey(today - 40);
+    for (const k of Object.keys(localStorage)) if (k.startsWith("es_q:") && k < old) localStorage.removeItem(k); }catch{}
+}
 const flag = cc => cc === "XX" ? "🌍" : String.fromCodePoint(...[...cc].map(c => 127397 + c.charCodeAt(0)));
 const store = {
   get(k, d){ try{ const v = localStorage.getItem("es_"+k); return v == null ? d : JSON.parse(v);}catch{ return d; } },
@@ -56,12 +93,14 @@ const backends = {
       if (!r.ok){ const e = new Error("auth " + r.status); e.status = r.status; throw e; }
       keep(await r.json());
     }
-    async function token(){
+    // noNew: only the session there is (live counts never make an account).
+    async function token(noNew){
       if (session && session.exp - 60 > now()) return session.at;
       if (session && session.rt){
         try{ await auth("token?grant_type=refresh_token", { refresh_token: session.rt }); return session.at; }
         catch(e){ if (!e.status || e.status >= 500) throw e; }   // offline or server trouble: keep the session for later
       }
+      if (noNew) return null;
       await auth("signup", { data: {} });   // anonymous sign-in: no email, no password, no signup wall
       importLocal(); syncFriends();
       return session.at;
@@ -78,7 +117,7 @@ const backends = {
     }
     const shape = r => ({ mode: "live", mine: r.mine, visible: r.visible, min: r.min, world: r.world, country: r.country || null, state: r.state || null, city: r.city || null });
     const placeArgs = p => ({ cc: p.country, st: p.state || null, ci: p.city || null });
-    function emit(dayKey, r){ store.set("res:" + dayKey, r); const s = subs.get(dayKey); if (s) s.cbs.forEach(cb => cb(r)); }
+    function emit(dayKey, r){ store.set("res:" + dayKey, r); const s = subs.get(dayKey); if (s) s.cbs.forEach(cb => cb(r)); if (r && r.mine != null) hear(dayKey); }
     async function refresh(dayKey){
       const s = subs.get(dayKey); if (!s) return;
       try{ emit(dayKey, shape(await rpc("get_results", { d: dayKey, n: s.n, ...placeArgs(s.place) }))); }
@@ -113,6 +152,26 @@ const backends = {
       if (store.get("imported", false)) return;
       const items = Object.entries(myVotes).filter(([d]) => d !== todayKey).map(([d, v]) => ({ d, c: v.choice, cc: v.country })).slice(-60);
       try{ if (items.length) await rpc("import_votes", { items }, true); store.set("imported", true); }catch{}
+    }
+    // Live counts: once you've answered a day, its world totals arrive as people answer, over the private Realtime
+    // channel results:<day> that only that day's voters can join (supabase/migrations/..._live_counts.sql). Its code
+    // loads only then. The refresh every 20 seconds stays, for the other levels and in case the channel drops.
+    let rt = null;
+    const heard = new Set();
+    async function hear(dayKey){
+      if (heard.has(dayKey) || !session || dayKey !== todayKey) return;
+      heard.add(dayKey);
+      try{
+        const { RealtimeClient } = await import("./live-lite.js");
+        // Realtime asks for the token on connect and on every heartbeat, and rejoins by itself after a dropped connection.
+        rt ||= new RealtimeClient(base.replace(/^http/, "ws") + "/realtime/v1", { params: { apikey: key }, accessToken: () => session ? token(true).catch(() => session && session.at) : Promise.resolve(null) });
+        rt.channel("results:" + dayKey, { config: { private: true } })
+          .on("broadcast", { event: "totals" }, m => {
+            const p = m && m.payload, was = store.get("res:" + dayKey, null);
+            if (p && p.day === dayKey && p.world && was && was.world && p.world.n >= was.world.n) emit(dayKey, { ...was, world: p.world });
+          })
+          .subscribe();
+      }catch{ heard.delete(dayKey); }   // the code couldn't load (offline): the next update tries again
     }
     addEventListener("online", () => { flush(); subs.forEach((_, d) => refresh(d)); });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible"){ flush(); subs.forEach((_, d) => refresh(d)); } });
@@ -263,6 +322,22 @@ const backends = {
       async friendRequests(){ if (!session) return null; await syncing; try{ return await rpc("friend_requests", {}, true); }catch{ return null; } },
       async board(dayKey, n, place, level){ return rpc("get_board", { d: dayKey, n, cc: level === "country" ? null : place.country, st: level === "city" ? place.state : null }); },
       async suggest(q, answers){ return rpc("suggest_question", { q, answers }, true); },
+      // Your @name, picture and who sees your answers (a Google account only, for the @name).
+      usernameCheck: n => rpc("username_check", { n }, true),
+      setUsername: n => rpc("set_username", { n }, true),
+      setAvatar: a => rpc("set_avatar", { a }, true),
+      setPrivacy: who => rpc("set_privacy", { who_sees: who }, true),
+      myVotes: () => rpc("my_votes", {}, true),
+      deleteAccount: async () => { await rpc("delete_account", { sure: true }, true); session = null; acct = null; },
+      queue: {
+        list: () => rpc("question_queue", {}, true),
+        add: (d, q, answers, topic) => rpc("queue_question", { d, q, answers, topic }, true),
+        remove: d => rpc("unqueue_question", { d }, true)
+      },
+      // Today's question and the database's clock (no day given), or an earlier day's. No account needed.
+      question: d => rpc("get_question", d ? { d } : {}),
+      // The last 30 days' questions, newest first.
+      archive: () => rpc("get_archive", { before: null, lim: 30 }),
       waiting: d => stuck && store.get("outbox", []).some(x => x.d === d)   // saved, but no connection to send it
     };
   },
@@ -426,9 +501,11 @@ const catOf = text => { const t = TOPICS.find(([, , re]) => re.test(text || ""))
 const topicName = id => (TOPICS.find(t => t[0] === id) || TOPICS.find(t => t[0] === "takes"))[1];
 const topicOfDay = n => qFor(n)[2] || catOf(qFor(n)[0]);
 // Daily questions that are out (today's and before), newest first. Once the list loops, a question shows once, at its latest day.
-function aired(){ const out = [], had = new Set(); for (let n = today; n >= 0 && out.length < QUESTIONS.length; n--){ const q = qFor(n)[0]; if (!had.has(q)){ had.add(q); out.push(n); } } return out; }
+function aired(){ const out = [], had = new Set(), cap = Object.keys(rows()).length; for (let n = today; n >= 0 && out.length < cap; n--){ const q = qFor(n)[0]; if (!had.has(q)){ had.add(q); out.push(n); } } return out; }
 // Days until the next question that passes test(day), or 0 if none comes up in the next loop.
-function daysUntil(test){ for (let k = 1; k <= QUESTIONS.length; k++) if (test(today + k)) return k; return 0; }
+function daysUntil(test){ for (let k = 1, cap = Object.keys(rows()).length; k <= cap; k++) if (test(today + k)) return k; return 0; }
+// Tomorrow's topic: the database's word for it once asked today, else worked out like the question.
+const tomorrowTopic = () => { const t = store.get("nextTopic", null); return t && t.day === todayKey ? t.topic : topicOfDay(today + 1); };
 const dateLabel = n => n === today ? "Today" : n === today - 1 ? "Yesterday" : new Date(START + n * DAY_MS).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 function combinePosts(postDocs, voteDocs, reportDocs, commentDocs, photoDocs){
@@ -493,11 +570,39 @@ function rank(list){
 }
 
 // ---------- App state ----------
-const today = dayNum(), todayKey = dayKey(today);
-const [question, options] = qFor(today);
+let today = dayNum(), todayKey = dayKey(today);
+let [question, options] = qFor(today);
 let myVotes = store.get("myVotes", {});
 let res = null, yres = null;   // today's and yesterday's results (see Backends for the shape)
 let backend = null, ready = null, order = [], animate = null, jumpTo = null, sheetPost = null;
+// ---------- Today, by the database's clock ----------
+// On the live site the database says which day it is, today's question, when the next one opens and tomorrow's
+// topic. If it's another day, or another question than this phone painted (an editor queued one), Verd starts again
+// on the right one. An answer tapped on the old copy is never sent: it's taken back and the toast says to tap again.
+let dayOk; const dayChecked = new Promise(r => { dayOk = r; });
+async function checkToday(){
+  let q = null;
+  try{ q = await Promise.race([backend.question(), new Promise(r => setTimeout(r, 4000))]); }catch{}
+  if (!q || !q.today) return true;   // offline or slow: go with what's on screen
+  const n = dayIndex(q.today, DATA.start);
+  store.set("serverDay", { n, until: q.next_at });
+  if (q.next_topic) store.set("nextTopic", { day: q.today, topic: q.next_topic });
+  const changed = learnQ(q); pruneQ();
+  if (n === today && !changed){ renderEnd(); return true; }
+  const mine = myVotes[todayKey];
+  if (n === today && mine && store.get("sent") !== todayKey){
+    delete myVotes[todayKey]; store.set("myVotes", myVotes);
+    store.set("outbox", store.get("outbox", []).filter(x => x.d !== todayKey)); store.set("tapAgain", true);
+  }
+  const mark = q.today + "|" + q.text;   // once: a phone whose clock is far off doesn't reload forever
+  try{ if (sessionStorage.getItem("verdDay") === mark) return true; sessionStorage.setItem("verdDay", mark); }catch{ return true; }
+  location.reload(); return false;
+}
+// The last 30 days' questions, once a day, for yesterday's verdict and search.
+async function checkArchive(){
+  if (!backend.archive || store.get("archived") === todayKey) return;
+  try{ for (const q of await backend.archive()) learnQ(q); store.set("archived", todayKey); }catch{}
+}
 function guessCountry(){
   const saved = store.get("country"); if (saved) return saved;
   const langs = navigator.languages || [navigator.language || ""];
@@ -645,29 +750,35 @@ function noteShare(key, r){
   if (mine.share === share && mine.majority === majority) return;
   mine.share = share; mine.majority = majority; store.set("myVotes", myVotes); checkBadges();
 }
-const nextIn = () => countdown(START + (today + 1) * DAY_MS - Date.now());
+const nextIn = () => countdown(nextOpen(today, DATA.start, store.get("serverDay", null)) - Date.now());
 
 // The line at the bottom of today's slide. null means the count is on its way: a placeholder bar shows instead.
 function dailyFoot(){
-  const n = res && res.world ? res.world.n : 0;
-  if (!myVotes[todayKey]){
+  const mine = myVotes[todayKey];
+  if (!mine){
     const counted = backend ? backend.mode !== "device" : LIVE || !!(window.claude && window.claude.use);
-    return counted && !res && !netDown ? null : promptLine(res, backend && backend.mode);
+    if (counted && !res && !netDown) return null;
+    const line = promptLine(res, backend && backend.mode);
+    return line === "Tap your answer." ? "No account needed. Tap your answer." : line;
   }
-  return (todayState() === "revealed" ? num(n) + (n === 1 ? " answer" : " answers") + " · " : "") + "Next question in " + nextIn();
+  return guessing(mine) ? "Your answer is saved." : "Next question in " + nextIn();
 }
+const guessing = mine => !!(mine && backend && backend.mode !== "device" && mine.guess == null && !mine.seen);
 // Today's slide moves through: open → (tap) guess → (tap) reveal. With no database there's no guess,
 // because there will be nothing to check it against.
 // What today's slide shows, as plain data. Two models with the same key look identical on screen.
 function dailyModel(){
-  const mine = myVotes[todayKey], state = todayState();
-  const guessing = !!(mine && backend && backend.mode !== "device" && mine.guess == null && !mine.seen);
-  const counts = state === "revealed" && !guessing ? countsOf(res.world) : null;
+  const mine = myVotes[todayKey], state = todayState(), g = guessing(mine);
+  const counts = state === "revealed" && !g ? countsOf(res.world) : null;
+  const n = res && res.world ? res.world.n : 0, min = (res && res.min && res.min.world) || CONFIG.min.world;
   return {
-    choice: mine ? mine.choice : -1, guessing, share: !!mine && !guessing, foot: dailyFoot(),
-    lines: guessing ? ["Quick guess before the reveal.", "How many people picked " + options[mine.choice] + "?"] : mine ? verdict(state, mine) : null,
+    choice: mine ? mine.choice : -1, guessing: g, share: !!mine && !g, foot: dailyFoot(),
+    lines: g ? ["Quick guess before the reveal.", "How many people picked " + options[mine.choice] + "?"] : mine ? verdict(state, mine) : null,
     results: counts ? shares(counts) : null,
-    wait: !guessing && (state === "loading" || state === "counting"),   // the count is on its way
+    // Under the verdict: how many answered, counted live. Before the minimum: how far along the count is.
+    live: counts ? num(n) + (n === 1 ? " answer" : " answers") : null,
+    meter: !g && state === "locked" ? { n: Math.min(n, min), min } : null,
+    wait: !g && (state === "loading" || state === "counting"),   // the count is on its way
     retry: state === "error",
     reveal: !!counts && !mine.seen   // the first time you see this verdict
   };
@@ -679,6 +790,7 @@ function dailySlide(m = dailyModel()){
   s.dataset.key = modelKey(m);
   body.append(el("div", "kicker", "Today's question · No. " + (today + 1)), el("h2", "stext" + sizeClass(question), question));
   if (m.lines){ body.append(el("p", "sverdict", m.lines[0])); if (m.lines[1]) body.append(el("p", "ssub", m.lines[1])); }
+  if (m.live){ const l = el("p", "live"), dot = el("i"); dot.setAttribute("aria-hidden", "true"); l.append(dot, el("span", "", (backend && backend.mode === "live" ? "Live · " : "") + m.live)); body.append(l); }
   if (m.retry){ const b = el("button", "cta ghost", "Try again"); b.onclick = retryNow; body.append(b); }
   const foot = el("div", "sfoot"), info = el("span", "sinfo"); setFoot(info, m.foot);
   foot.append(info); const acts = el("div", "sacts");
@@ -686,16 +798,26 @@ function dailySlide(m = dailyModel()){
   foot.append(acts);
   const box = m.guessing ? guessRow() : answers("daily", options, m.results, m.choice, vote, m.reveal);
   if (m.wait) box.classList.add("wait");
-  s.append(body, box, foot);
+  if (m.results) box.classList.add("counted");
+  s.append(body, box);
+  if (m.meter){
+    const mt = el("div", "meter"), segs = el("div", "segs"); segs.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < m.meter.min; i++) segs.append(el("i", i < m.meter.n ? "on" : ""));
+    mt.append(segs, el("b", "", m.meter.n + " of " + m.meter.min + " answers")); s.append(mt);
+  }
+  s.append(foot);
+  if (!m.guessing && m.choice >= 0 && !m.wait) maybeNudge(m.reveal ? 1700 : 900);
   if (m.reveal){
     s.classList.add("reveal"); s.append(el("div", "hint", "Swipe up for more"));
     mine.seen = true; store.set("myVotes", myVotes); revealing = Date.now() + 1400; haptics.reveal();
+    setTimeout(() => renderChip(true), calm() ? 0 : 700);   // the streak chip pops in with the verdict's last line
+    track("results_viewed", { question: today + 1, state: "revealed" });
   }
   if (m.share) setTimeout(() => idle(prepareCard), m.reveal ? 3000 : 2500);   // drawn while you read, never during the reveal
   return s;
 }
 function guessRow(){
-  const box = el("div", "answers stack guess");
+  const box = el("div", "answers guess");
   for (const [k, label] of GUESSES){ const b = el("button", "ans"); b.dataset.guess = k; b.append(el("span", "alabel", label)); b.onclick = () => guess(k); box.append(b); }
   return box;
 }
@@ -840,7 +962,7 @@ function endSlide(){
   else {
     // The real end of the feed: when the next question drops, and a sneak peek of what it's about.
     const next = el("p", "ssub", dropLine()), peek = el("p", "peekline"); next.dataset.tick = "drop";
-    peek.append(el("span", "", "Tomorrow's topic"), el("b", "", topicName(topicOfDay(today + 1))));
+    peek.append(el("span", "", "Tomorrow's topic"), el("b", "", topicName(tomorrowTopic())));
     body.append(next, peek);
     cta = !myVotes[todayKey] ? ["Answer today's question", () => openPost("daily")] : postingOpen() ? ["Post something", openCompose] : null;
   }
@@ -901,21 +1023,27 @@ function vote(i, btn, quiet){
   afterPaint(() => commitVote(i));
 }
 async function commitVote(i){
-  const place = myPlace(); myVotes[todayKey] = { choice: i, country: place.country }; store.set("myVotes", myVotes); bumpStreak();
+  const place = myPlace(); myVotes[todayKey] = { choice: i, country: place.country, q: question }; store.set("myVotes", myVotes); bumpStreak();
   if (res) res = { ...res, mine: i };
   withTransition(() => { renderDaily(); renderEnd(); }); checkBadges();
+  track("vote_cast", { question: today + 1, answers: options.length });
+  if (!guessing(myVotes[todayKey])) setTimeout(() => renderChip(true), calm() ? 0 : 700);
   if (!backend) await ready;
+  // On the live site an answer goes once the database has said what today's question is (see checkToday).
+  if (!(await dayChecked) || !myVotes[todayKey] || myVotes[todayKey].choice !== i){ voting = false; return; }
   let ok = false;
   try{ ok = await backend.vote(todayKey, i, options.length, place); }catch{}
   voting = false;
-  if (ok){ store.set("sent", todayKey); showCode(); }
+  if (ok){ store.set("sent", todayKey); showCode(); refreshStreak(); }
   else { toast("Saved. It will count when you're back online."); renderDaily(); }
   renderNet();
+  setTimeout(statsAsk, 2500);
 }
 function guess(k){
   const mine = myVotes[todayKey]; if (!mine || mine.guess) return;
   mine.guess = k; store.set("myVotes", myVotes);
   withTransition(renderDaily);
+  if (todayState() !== "revealed") setTimeout(() => renderChip(true), calm() ? 0 : 700);
 }
 async function votePost(id, v){
   ask.myVotes = { ...ask.myVotes, [id]: v }; const p = ask.posts.find(x => x.id === id);
@@ -944,10 +1072,9 @@ async function copyOrShow(text, okMsg){
 // ---------- Share: a result card image, through the share sheet ----------
 // The card says how big your side is, never which side won, so friends still have to answer to find out.
 const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-// Share and invite links. On the public site they use the address the page was opened at, so they always work;
-// anywhere else (the claude.ai preview, a local copy) they point at the public site.
-const siteUrl = () => /(^|\.)github\.io$/.test(location.hostname) ? location.origin + location.pathname.replace(/[^/]*$/, "")
-  : CONFIG.siteUrl || location.href.split("#")[0].split("?")[0];
+// Share and invite links use the address the page was opened at, so they always work, unless the build names
+// another one (VITE_SITE_URL).
+const siteUrl = () => CONFIG.siteUrl || location.origin + location.pathname.replace(/[^/]*$/, "");
 function shareLines(){
   const mine = myVotes[todayKey], counts = todayState() === "revealed" ? countsOf(res.world) : null;
   if (counts) return ["I'm with " + shares(counts)[mine.choice] + "% of " + num(sum(counts)) + " people.", "Which side are you on?"];
@@ -1006,6 +1133,7 @@ function saveFile(file){
 }
 async function shareDaily(){
   if (!myVotes[todayKey]) return;
+  track("share_clicked", { what: "daily", day: today + 1 });
   const [l1, l2] = shareLines(), url = inviteUrl();
   const text = "Verd No. " + (today + 1) + ": " + question + "\n" + l1 + " " + l2 + " (No peeking before you answer.)";
   let file = card && card.key === cardKey() ? card.file : null;
@@ -1169,6 +1297,13 @@ async function gate(then){
   return true;
 }
 function openAcct(mode, then){
+  if (mode === "delete"){
+    $("atitle").textContent = "Delete your account?";
+    $("anote").textContent = "Your answers, streak, @name, friends and posts are removed for good, on every phone. This can't be undone.";
+    $("aage").hidden = $("aname").hidden = true;
+    const go = $("ago"); go.hidden = false; go.disabled = false; go.textContent = "Delete for good"; go.onclick = () => deleteAccount(go);
+    $("acct").hidden = false; return;
+  }
   const inv = then === "invite" && store.get("invite", null), who = inv && (inv.name || "A friend");
   $("atitle").textContent = inv && mode !== "age" ? who + " invited you" : { signin: "Sign in to post", age: "One question first", young: "Posting is for 13 and older" }[mode];
   $("anote").textContent = inv && mode === "signin" ? "Sign in with Google and you're friends right away. Your name is never shown to anyone."
@@ -1237,18 +1372,308 @@ function writeError(e){
     : /sign in|age needed|13 and older/.test(m) ? null
     : "Couldn't send it. Check your connection and try again.";
 }
-// Me: signing in, and the review queue for moderators.
+// Me: your @name and picture once you have them, the way to get them, and the review queue for moderators.
 async function renderAccount(){
   const sec = $("account");
-  if (!backend || !backend.signIn || !signInReady || under13()){ sec.hidden = true; $("review").hidden = true; return; }
+  $("delAcct").hidden = !(backend && backend.deleteAccount && backend.hasAccount());
+  if (!backend || !backend.signIn || !signInReady || under13()){ sec.hidden = true; $("review").hidden = true; $("queue").hidden = true; return; }
   sec.hidden = false;
   let a = null; try{ a = await backend.account(); }catch{}
-  const real = !!(a && a.real), b = $("acctBtn");
-  $("acctNote").textContent = real ? "Signed in with Google. Your name is never shown to anyone." : "Sign in to post and comment. Your name is never shown to anyone. Answering and friends work without it.";
-  b.hidden = real; b.disabled = false;
-  b.onclick = async () => { if (await gate("me")) renderAccount(); };
-  renderReview(a);
+  const real = !!(a && a.real), named = real && !!a.username, b = $("acctBtn");
+  if (real) keepMe(a);
+  $("ident").hidden = !named;
+  if (named){
+    $("meName").textContent = "@" + a.username; face($("meFace"), a.avatar);
+    $("meWho").textContent = a.who_sees === "me" ? "Only you see your answers" : "Friends see your answers";
+    $("meEdit").onclick = () => openSignup("name", "me", a);
+  }
+  $("acctNote").textContent = named ? "Signed in with Google. Your name and email are never shown on Verd."
+    : real ? "Signed in with Google. Pick your @name so friends can find you."
+    : "Keep your streak on any phone, and let friends find you by @name. Your name and email are never shown on Verd.";
+  b.hidden = named; b.disabled = false; b.textContent = real ? "Pick my @name" : "Get my @name";
+  b.onclick = () => openSignup(real ? "name" : null, "me", a);
+  renderReview(a); renderQueue(a);
 }
+// What this phone keeps of your account: your @name and picture, for the nav bar and the sign-up sheet.
+function keepMe(a){
+  if (!a || !a.real) return;
+  store.set("me", { username: a.username || null, avatar: a.avatar || null, who: a.who_sees || "friends" });
+  if (typeof a.streak === "number") store.set("dbStreak", { day: todayKey, n: a.streak });
+  renderNavFace(); renderChip();
+}
+// A round picture: your emoji on today's colour, or the outline of a person.
+const PERSON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+function face(e, emoji){ e.style.setProperty("--c0", COLORS[today % COLORS.length][0]); if (emoji) e.textContent = emoji; else e.innerHTML = PERSON; return e; }
+function renderNavFace(){
+  const me = store.get("me", null), f = $("navFace"), on = !!(signedInReal && me && me.avatar);
+  f.hidden = !on; $("navMe").classList.toggle("faced", on); if (on) face(f, me.avatar);
+}
+
+// ---------- Your streak: the chip in the top bar ----------
+// With an account the database counts it (the same on every phone); without one this phone does, by the same rules.
+const streakShown = () => { const d = store.get("dbStreak", null); return d && d.day === todayKey && myVotes[todayKey] ? Math.max(d.n, 1) : streakNow().current; };
+function renderChip(pop){
+  const c = $("chip"), n = streakShown(), on = !!myVotes[todayKey] && n > 0 && !guessing(myVotes[todayKey]);
+  c.hidden = !on; if (!on) return;
+  $("chipN").textContent = n; c.setAttribute("aria-label", n + "-day streak");
+  if (pop && !calm()){ c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
+}
+// After an answer the database's count moves on: ask for it once the answer is in.
+async function refreshStreak(){
+  if (!backend || backend.mode !== "live" || !backend.hasAccount()) return;
+  const before = streakShown();
+  try{ const a = await backend.account(true); if (typeof a.streak === "number") store.set("dbStreak", { day: todayKey, n: a.streak }); if (a.real) keepMe(a); }catch{ return; }
+  renderChip(); const now = streakShown();
+  if (now > before && now > 1) track("streak_extended", { streak: now });
+}
+
+// ---------- Keep your streak: an @name in three steps ----------
+// After today's verdict a card offers to keep your streak on any phone. Signing up asks for your birth month and year
+// first (nobody under 13 gives an email), then Google, then your @name, picture and who sees your answers.
+// None of it is needed to answer. The card shows at most once a day, and "Not now" puts it away for 3 days.
+// The 40 pictures, the same as the database's list (verd_private.avatars).
+const AVATARS = [["😀","Grinning face"],["😎","Sunglasses"],["🤠","Cowboy"],["🥳","Party face"],["😺","Cat face"],["🐶","Dog"],["🦊","Fox"],["🐼","Panda"],["🐸","Frog"],["🐵","Monkey"],
+  ["🦁","Lion"],["🐯","Tiger"],["🐨","Koala"],["🐙","Octopus"],["🦄","Unicorn"],["🐝","Bee"],["🦋","Butterfly"],["🐢","Turtle"],["🐬","Dolphin"],["🌵","Cactus"],
+  ["🌻","Sunflower"],["🌈","Rainbow"],["⭐","Star"],["🔥","Fire"],["⚡","Lightning"],["🌙","Moon"],["🌞","Sun"],["🍕","Pizza"],["🍩","Doughnut"],["🍉","Watermelon"],
+  ["🥑","Avocado"],["🎧","Headphones"],["🎮","Game controller"],["🏀","Basketball"],["⚽","Soccer ball"],["🛹","Skateboard"],["🎸","Guitar"],["🚀","Rocket"],["💎","Gem"],["🎨","Paint palette"]];
+const FLAME = '<svg viewBox="0 0 24 24"><path d="M12 3c0 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4.5 3-6.5.5 2 1.5 3 2.5 3.5C12.5 8.5 11.5 6 12 3z"/></svg>';
+const TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>', CROSS = '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+const dailyEl = () => $("feed").querySelector('.slide[data-id="daily"]');
+const nudgeOk = () => modeNow() === "live" && signInReady && !signedInReal && !under13() && !!myVotes[todayKey] && !guessing(myVotes[todayKey])
+  && store.get("nudged", "") !== todayKey && !(store.get("nudgeOff", -1) > today) && ask.scope === "world" && $("feed").scrollTop < 40
+  && [$("signup"), $("acct"), $("me"), $("search"), $("dayview"), $("compose"), $("sheet"), $("stats")].every(e => e.hidden);
+let nudgeT = 0;
+function maybeNudge(delay){
+  clearTimeout(nudgeT);
+  nudgeT = setTimeout(() => {
+    if (!nudgeOk()) return;
+    const n = streakShown(); store.set("nudged", todayKey);
+    $("nudgeTitle").textContent = n > 1 ? "Day " + n + ". Keep it going." : "Day 1. Your streak starts now.";
+    $("nudge").hidden = false; const d = dailyEl(); if (d) d.classList.add("nudged");
+  }, calm() ? 300 : delay);
+}
+function hideNudge(){ $("nudge").hidden = true; const d = dailyEl(); if (d) d.classList.remove("nudged");
+  if (statsLater){ statsLater = false; setTimeout(statsAsk, 400); } }
+$("nudgeNo").onclick = () => { store.set("nudgeOff", today + 3); hideNudge(); };
+$("nudgeGo").onclick = () => { hideNudge(); openSignup(null, "nudge"); };
+$("feed").addEventListener("scroll", () => { if (!$("nudge").hidden && $("feed").scrollTop > 40) hideNudge(); }, { passive: true });
+
+// su: where the sheet is. step: age, young, google or name. from: where it was opened ("nudge" or "me").
+let su = null, suCheck = 0, suCall = 0;
+function openSignup(step, from, a){
+  const born = /^(\d{4})-(\d{2})$/.exec(store.get("born", "")), me = store.get("me", null) || {};
+  if (!step) step = under13() ? "young" : born ? (ageOk() ? "google" : "young") : "age";
+  su = { step, from: from || "me", name: (a && a.username) || me.username || "", status: "idle", why: "", suggestions: [],
+    avatar: (a && a.avatar) || me.avatar || null, who: (a && a.who_sees) || me.who || "friends", busy: false, had: (a && a.username) || me.username || "" };
+  if (su.name) su.status = "free";
+  if (step !== "young") track("signup_started", { from: su.from });
+  drawSignup(); $("signup").hidden = false;
+  setTimeout(() => { const f = $("suBody").querySelector("select, input, .big"); if (f) f.focus({ preventScroll: true }); }, 60);
+}
+function closeSignup(){ $("signup").hidden = true; su = null; clearTimeout(suCheck); }
+$("suClose").onclick = closeSignup;
+$("signup").onclick = e => { if (e.target === $("signup")) closeSignup(); };
+function drawSignup(){
+  if (!su) return;
+  const at = { age: 1, young: 1, google: 2, name: 3 }[su.step];
+  $("signup").querySelectorAll(".prog i").forEach((e, i) => e.classList.toggle("on", i < at));
+  $("suOf").textContent = at + " of 3";
+  const step = el("div", "step"), hd = el("div", "hd"), h = el("h2", "", ""); h.id = "suTitle"; hd.append(h);
+  const big = (text, fn, off) => { const b = el("button", "big", text); b.type = "button"; b.disabled = !!off; b.onclick = fn; return b; };
+  if (su.step === "age"){
+    h.textContent = "One question first"; hd.append(el("p", "", "Pick the month and year you were born. It's never shown to anyone."));
+    const two = el("div", "two"), m = el("select"), y = el("select"); m.id = "suMonth"; y.id = "suYear"; ageOptions(m, y);
+    const lm = el("label", "f", "Month"), ly = el("label", "f", "Year"); lm.append(m); ly.append(y); two.append(lm, ly);
+    const go = big("Continue", () => { saveBorn(y.value + "-" + m.value); su.step = ageOk() ? "google" : "young"; drawSignup(); }, true); go.id = "suNext";
+    m.onchange = y.onchange = () => { go.disabled = !(m.value && y.value); };
+    step.append(hd, two, go);
+  } else if (su.step === "young"){
+    h.textContent = "Accounts are for 13 and up"; hd.append(el("p", "", "You can still answer every day and see every verdict. Your streak stays on this phone."));
+    step.append(hd, big("Got it", closeSignup));
+  } else if (su.step === "google"){
+    h.textContent = "Keep your streak"; hd.append(el("p", "", "Sign in and these come with you to any phone. Your name and email are never shown on Verd."));
+    const keep = el("div", "keep"), row = (icon, text) => { const r = el("div"), i = el("span", "tick"); i.innerHTML = icon; i.setAttribute("aria-hidden", "true"); r.append(i, el("span", "", text)); keep.append(r); };
+    const answered = Object.keys(myVotes).length, n = streakShown();
+    if (myVotes[todayKey]) row(TICK, answered > 1 ? "Your " + answered + " answers, with today's to No. " + (today + 1) : "Your answer to No. " + (today + 1));
+    else if (answered) row(TICK, "Your " + answered + (answered === 1 ? " answer" : " answers"));
+    row(FLAME, n ? "Your " + n + "-day streak" : "Your streak, from your first answer");
+    const go = big("Continue with Google", async () => { go.textContent = "Opening Google…"; await startSignIn(su.from === "me" ? "name:me" : "name", go); if (su && !go.disabled) go.textContent = "Continue with Google"; }); go.id = "suGo";
+    step.append(hd, keep, go, el("p", "small", "Next, you pick your @name."));
+  } else {
+    h.textContent = su.had ? "Your @name" : "Pick your @name";
+    const who = el("div", "who"), f = face(el("span", "face"), su.avatar), id = el("div"), atl = el("span", "at" + (su.name ? "" : " empty"), su.name ? "@" + su.name : "@yourname");
+    f.setAttribute("aria-hidden", "true"); id.append(atl, el("p", "", "How friends find and add you.")); who.append(f, id);
+    const g1 = el("div", "grp"), lab = el("label", "lab", "Username"), box = el("div", "uname"), input = el("input"), ok = el("span", "ok");
+    lab.htmlFor = input.id = "suName"; Object.assign(input, { type: "text", value: su.name, maxLength: 20, placeholder: "yourname", autocomplete: "off", spellcheck: false, enterKeyHint: "done" });
+    input.setAttribute("autocapitalize", "none"); input.setAttribute("autocorrect", "off"); input.setAttribute("aria-describedby", "suStatus");
+    ok.setAttribute("aria-hidden", "true"); box.append(el("span", "", "@"), input, ok);
+    const status = el("p", "status"); status.id = "suStatus"; status.setAttribute("aria-live", "polite");
+    const chips = el("div", "chips");
+    g1.append(lab, box, status, chips);
+    const g2 = el("div", "grp"), row = el("div", "emojis"); g2.append(el("span", "lab", "Picture"), row);
+    for (const [ch, label] of AVATARS){ const b = el("button", "", ch); b.type = "button"; b.setAttribute("aria-label", label); b.setAttribute("aria-pressed", String(su.avatar === ch));
+      b.onclick = () => { su.avatar = su.avatar === ch ? null : ch; for (const x of row.children) x.setAttribute("aria-pressed", String(x.textContent === su.avatar)); face(f, su.avatar); }; row.append(b); }
+    const g3 = el("div", "grp"), seg = el("div", "seg"), help = el("p", "");
+    const drawWho = () => { for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.k === su.who));
+      help.textContent = su.who === "friends" ? "Friends see what you picked. Everyone else only sees totals." : "Nobody sees what you picked. You still count in the totals."; };
+    for (const [k, label] of [["friends", "Friends"], ["me", "Only me"]]){ const b = el("button", "", label); b.type = "button"; b.dataset.k = k; b.onclick = () => { su.who = k; drawWho(); }; seg.append(b); }
+    drawWho(); g3.append(el("span", "lab", "Who sees your answers"), seg, help);
+    const done = big("Done", finishName, su.status !== "free"); done.id = "suDone";
+    const show = () => {
+      atl.textContent = su.name ? "@" + su.name : "@yourname"; atl.classList.toggle("empty", !su.name);
+      const st = su.status; status.className = "status" + (st === "free" ? " free" : /bad|taken|blocked/.test(st) ? " bad" : "");
+      status.textContent = st === "idle" ? "3 to 20 letters, numbers or _." : st === "checking" ? "Checking…" : st === "free" ? "@" + su.name + (su.name === su.had ? " is yours." : " is free.")
+        : st === "bad" ? "Use 3 to 20 letters, numbers or _, with at least one letter." : st === "blocked" ? "That one isn't allowed. Try another."
+        : st === "taken" ? "@" + su.name + " isn't available." + (su.suggestions.length ? " Try one of these:" : "") : "Couldn't check that. Check your connection.";
+      ok.innerHTML = st === "free" ? TICK : /bad|taken|blocked/.test(st) ? CROSS : ""; ok.classList.toggle("bad", st !== "free");
+      chips.replaceChildren(...(st === "taken" ? su.suggestions : []).map(n => { const c = el("button", "", "@" + n); c.type = "button"; c.onclick = () => { su.name = input.value = n; su.status = "free"; show(); }; return c; }));
+      done.disabled = st !== "free" || su.busy;
+    };
+    input.oninput = () => {
+      const n = input.value.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20); if (input.value !== n) input.value = n;
+      su.name = n; su.suggestions = []; clearTimeout(suCheck); const call = ++suCall;
+      if (!n){ su.status = "idle"; return show(); }
+      if (n.length < 3 || !/[a-z]/.test(n)){ su.status = "bad"; return show(); }
+      if (n === su.had){ su.status = "free"; return show(); }
+      su.status = "checking"; show();
+      suCheck = setTimeout(async () => {
+        let r = null; try{ r = await backend.usernameCheck(n); }catch{}
+        if (!su || call !== suCall) return;
+        su.status = !r ? "error" : r.ok ? "free" : r.why === "bad username" ? "bad" : r.why === "blocked words" ? "blocked" : "taken";
+        su.suggestions = r && r.suggestions ? r.suggestions : []; show();
+      }, 350);
+    };
+    input.onkeydown = e => { if (e.key === "Enter" && !done.disabled){ e.preventDefault(); finishName(); } };
+    show(); step.append(hd, who, g1, g2, g3, done);
+  }
+  $("suBody").replaceChildren(step);
+}
+// Done: the @name first (it can still be taken in the meantime), then the picture and who sees your answers.
+async function finishName(){
+  if (!su || su.busy || su.status !== "free") return;
+  su.busy = true; const done = $("suDone"); if (done) done.disabled = true;
+  const name = su.name, first = !su.had;
+  try{
+    if (name !== su.had) await backend.setUsername(name);
+    await backend.setAvatar(su.avatar);
+    await backend.setPrivacy(su.who);
+  }catch(e){
+    su.busy = false; const m = (e && e.message) || "";
+    if (/taken|not allowed/.test(m)){ su.status = "taken"; su.suggestions = []; drawSignup(); return; }
+    if (/blocked words/.test(m)){ su.status = "blocked"; drawSignup(); return; }
+    if (done) done.disabled = false; toast("Couldn't save that. Check your connection and try again."); return;
+  }
+  const from = su.from; closeSignup(); haptics.badge();
+  try{ keepMe(await backend.account(true)); }catch{}
+  toast(first ? "You're @" + name + ". Your streak is saved." : "Saved.");
+  if (first) track("signup_completed", { from });
+  if (!$("me").hidden) renderMe();
+}
+// Back from Google on the way to an @name. The age from the first step goes with the account; an account that
+// already has an @name (from another phone) is done, and its answers come to this phone.
+async function finishSignup(from){
+  let a;
+  try{ a = await backend.account(true); }catch{ toast("Couldn't check your account. Check your connection."); return; }
+  const born = /^(\d{4})-(\d{2})$/.exec(store.get("born", ""));
+  if (a.real && !a.age_given && born) try{ a = await backend.setBirth(+born[1], +born[2]); }catch{}
+  signedInReal = !!a.real; keepMe(a); renderTop();
+  if (!a.real){ toast("Signing in didn't finish. Try again."); return; }
+  pullVotes();
+  if (a.age_given && !a.age_ok){ openSignup("young", from); return; }
+  if (a.username){ toast("You're @" + a.username + ". Your streak is saved."); if (!$("me").hidden) renderMe(); return; }
+  openSignup("name", from, a);
+}
+// Your answers from the account, for a phone that doesn't have them yet (signing in on a new phone).
+async function pullVotes(){
+  if (!backend.myVotes) return;
+  try{
+    let added = 0;
+    for (const v of await backend.myVotes()) if (v && v.d && !myVotes[v.d] && typeof v.c === "number"){ myVotes[v.d] = { choice: v.c, country: guessCountry() }; added++; }
+    if (added){ store.set("myVotes", myVotes); checkBadges(); renderFeed(); if (!$("me").hidden) renderMe(); }
+  }catch{}
+}
+
+// ---------- Anonymous stats (Google Analytics) ----------
+// Only with a measurement ID in the build, and never for someone who said they're under 13 (see analytics.js).
+// In the EU, the UK and Switzerland a one-line choice comes after the first answer, and nothing is sent before a yes.
+function statsStart(){
+  if (!CONFIG.gaId) return;
+  if (under13() || store.get("stats", "") === "no") return stopAnalytics();
+  if (!asksFirst(guessCountry()) || store.get("stats", "") === "yes") startAnalytics(CONFIG.gaId);
+}
+// One card at a time: while the streak card is up, the question waits for it to go.
+let statsLater = false;
+function statsAsk(){
+  if (!CONFIG.gaId || under13() || store.get("stats", "") || !asksFirst(guessCountry())) return;
+  if (!$("nudge").hidden){ statsLater = true; return; }
+  const bar = $("stats"), d = dailyEl(); bar.hidden = false; if (d) d.classList.add("nudged");
+  const pick = yes => { setStats(yes); bar.hidden = true; const e = dailyEl(); if (e) e.classList.remove("nudged"); maybeNudge(600); };
+  $("statsYes").onclick = () => pick(true); $("statsNo").onclick = () => pick(false);
+}
+function setStats(yes){ store.set("stats", yes ? "yes" : "no"); if (yes) startAnalytics(CONFIG.gaId); else stopAnalytics(); renderStatsSet(); }
+const statsOn = () => store.get("stats", "") === "yes" || (store.get("stats", "") !== "no" && !asksFirst(guessCountry()));
+// On Me: the same choice, any time.
+function renderStatsSet(){
+  const b = $("statsSet"); b.hidden = !CONFIG.gaId || under13();
+  b.textContent = statsOn() ? "Anonymous stats are on. Turn off" : "Anonymous stats are off. Turn on";
+}
+$("statsSet").onclick = () => { const on = !statsOn(); setStats(on); toast(on ? "Thanks. Anonymous stats are on." : "Anonymous stats are off."); };
+
+// ---------- Deleting your account ----------
+// Everything goes, on every phone: answers, streak, @name, friends, posts. The sheet asks first, then this phone
+// forgets everything too and starts fresh.
+$("delAcct").onclick = () => openAcct("delete");
+async function deleteAccount(b){
+  b.disabled = true;
+  try{ await backend.deleteAccount(); }catch{ b.disabled = false; toast("Couldn't delete it. Check your connection and try again."); return; }
+  try{ for (const k of Object.keys(localStorage)) if (k.startsWith("es_")) localStorage.removeItem(k); }catch{}
+  store.set("deleted", true); location.replace(location.pathname);
+}
+
+// ---------- The question queue, for editors ----------
+// Editors (and moderators) put questions on days still to come, or replace what's there. Today and earlier never
+// change: people's answers point at them. The database checks every question with the same word filter as posts.
+async function renderQueue(a){
+  const sec = $("queue"); sec.hidden = !(a && a.editor && backend.queue); if (sec.hidden) return;
+  let q; try{ q = await backend.queue.list(); }catch{ $("queueNote").textContent = "Couldn't load the queue. Check your connection."; return; }
+  drawQueue(q);
+}
+function drawQueue(q){
+  const ready = q.days_ready, gap = q.first_gap;
+  $("queueNote").textContent = (ready ? ready + (ready === 1 ? " day is" : " days are") + " ready from tomorrow. " : "Nothing is queued for tomorrow yet. ")
+    + "The first open day is " + new Date(gap + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })
+    + ". A day nobody fills reruns an older question.";
+  const list = $("queueList"); list.replaceChildren();
+  for (const x of q.queue.slice(0, 60)){
+    const row = el("div", "qrow"), txt = el("div"), del = el("button", "lnk", "Remove");
+    txt.append(el("b", "", new Date(x.day + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })),
+      el("p", "", x.text), el("small", "", x.answers.join(" · ") + " · " + topicName(x.topic)));
+    let armedQ = false;
+    del.onclick = async () => {
+      if (!armedQ){ armedQ = true; del.textContent = "Tap to remove"; setTimeout(() => { armedQ = false; del.textContent = "Remove"; }, 4000); return; }
+      del.disabled = true; try{ drawQueue(await backend.queue.remove(x.day)); toast("Removed. That day reruns an older question unless you add one."); }catch{ del.disabled = false; toast("Couldn't remove it. Try again."); }
+    };
+    row.append(txt, del); list.append(row);
+  }
+  const day = $("qday"); day.min = dayKey(today + 1); if (!day.value || day.value < day.min) day.value = gap;
+}
+(function setupQueue(){
+  const t = $("qtopic"); for (const [id, name] of TOPICS) t.add(new Option(name, id)); t.value = "takes";
+  $("qform").onsubmit = async e => {
+    e.preventDefault(); const err = $("qerr"), say = m => { err.textContent = m; err.hidden = !m; };
+    const d = $("qday").value, text = $("qtext").value.trim().replace(/\s+/g, " "), answers = $("qanswers").value.split(",").map(x => x.trim()).filter(Boolean);
+    if (!d || d <= todayKey) return say("Pick a day from tomorrow on.");
+    if (text.length < 5) return say("Write the question first.");
+    if (answers.length < 2 || answers.length > 4) return say("Give 2 to 4 answers, separated by commas.");
+    if (answers.some(x => x.length > 30)) return say("Keep each answer to 30 letters.");
+    if (new Set(answers.map(x => x.toLowerCase())).size !== answers.length) return say("Make the answers different.");
+    if (blockedText(text + " " + answers.join(" "))) return say(BLOCK_MSG);
+    say(""); $("qadd").disabled = true;
+    try{ drawQueue(await backend.queue.add(d, text, answers, t.value)); $("qtext").value = $("qanswers").value = ""; toast("Queued for " + new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + "."); }
+    catch(x){ const m = (x && x.message) || ""; say(/blocked words/.test(m) ? BLOCK_MSG : /only days still to come/.test(m) ? "Pick a day from tomorrow on." : /a year ahead/.test(m) ? "At most a year ahead." : /bad question/.test(m) ? "Check the question and its answers." : "Couldn't add it. Check your connection."); }
+    $("qadd").disabled = false;
+  };
+})();
 const REASONS = ["Personal info", "Mean or unsafe", "Not a yes or no question", "Spam"];
 async function renderReview(a){
   const sec = $("review"); sec.hidden = !(a && a.moderator); if (sec.hidden) return;
@@ -1342,9 +1767,10 @@ function badgeCard(b){
   d.append(m, txt); return d;
 }
 function renderMe(){
-  const s = streakNow(), p = profile();
+  const p = profile();
+  renderStatsSet();
   $("meta").textContent = "No. " + (today + 1);
-  $("streak").textContent = s.current;
+  $("streak").textContent = streakShown();
   $("streakNote").textContent = streakNote(streakState(), today, p.nAnswered);
   $("otype").textContent = p.type || "–";
   $("otypeNote").textContent = p.type ? "your opinion type" : "opinion type, " + (3 - p.nTyped) + " more to unlock";
@@ -1393,7 +1819,7 @@ async function renderFriends(){
   try{ if (backend) rows = await backend.friendMatch(live ? liveFriends() : fl); keepNames(rows); }catch{ failed = true; }
   if (call === friendsCall) draw(rows ? Object.fromEntries(rows.map(r => [r.code, r])) : null, failed);
 }
-$("recapShare").onclick = () => { const r = recapData(), p = profile(); if (!r) return;
+$("recapShare").onclick = () => { const r = recapData(), p = profile(); if (!r) return; track("share_clicked", { what: "week" });
   copyOrShow("My week on Verd\n" + r.answered + "/7 days answered" + (r.known ? ", with the majority " + r.maj + " of " + r.known + " times" : "") + "\n" + (p.type ? "I'm a " + p.type + ". " : "") + r.s + " day streak\nWhat are you? " + inviteUrl(), "Copied. Post it anywhere."); };
 // ---------- Invites ----------
 // Your invite link is the site plus #f=CODE&n=Name. Nothing after the # is ever sent to a server, and the
@@ -1413,6 +1839,7 @@ function needName(){
 $("invite").onclick = async () => {
   if (needName()) return;
   if (!/^[A-Z2-9]{6}$/.test(myCode())){ toast("Your invite link is ready after your first answer."); return; }
+  track("share_clicked", { what: "invite" });
   const tok = backend && backend.myInvite ? await backend.myInvite() : null;
   const text = tok ? "Join me on Verd. Sign in and we're friends right away." : "Answer today's question on Verd, then we can see how often we agree.", url = inviteUrl(tok);
   try{ if (navigator.share){ await navigator.share({ title: "What's the Verd?", text, url }); return; } }catch(e){ if (e && e.name === "AbortError") return; }
@@ -1428,12 +1855,14 @@ function takeInvite(){
   if (!h.has("f")) return;
   history.replaceState(null, "", location.pathname + location.search);
   if (!/^[A-Z2-9]{6}$/.test(code)) return;
+  track("invite_link_opened", { kind: /^[0-9a-f]{32}$/i.test(h.get("i") || "") ? "joined" : "added" });
   if (ownCode(code)){ toast("That's your own invite link."); return; }
   const name = cleanName(h.get("n")), tok = (h.get("i") || "").toLowerCase();
   if (name) store.set("nicks", { ...store.get("nicks", {}), [code]: name });
   addFriend(code);
   // An invite from the database: joining makes you friends both ways. Offered once Verd knows whether Google is on.
   if (/^[0-9a-f]{32}$/.test(tok) && modeNow() === "live"){ store.set("invite", { tok, code, name }); if (inviteReady) joinInvite(); return; }
+  if (modeNow() === "live") track("friend_request_sent", { how: "link" });
   // Before Verd is live there's nothing to compare yet, so the toast doesn't promise it.
   toast("Added " + (name || "your friend") + "." + sentLine(name));
   if (!$("me").hidden) renderMe();
@@ -1467,6 +1896,7 @@ async function acceptInvite(){
     const r = await backend.acceptInvite(inv.tok); store.set("invite", null);
     if (r && r.own){ toast("That's your own invite link."); return; }
     keepNames([r]); if (!friends().includes(r.code)) addFriend(r.code);
+    track("friend_added", { how: "invite" });
     toast("You and " + (r.name || inv.name || "your friend") + " are friends now."); checkBadges();
   }catch(e){
     if (/invite expired/.test((e && e.message) || "")){ store.set("invite", null); toast("That invite has run out. Ask " + (inv.name || "your friend") + " for a new link."); }
@@ -1483,7 +1913,7 @@ async function renderRequests(){
   keepNames(rows);
   // Someone who joined from your invite link is added back by itself: your link was your yes.
   const joined = (rows || []).filter(r => r.invited && !friends().includes(r.code) && !ownCode(r.code));
-  if (joined.length){ for (const r of joined) addFriend(r.code); toast(joined.length === 1 ? (joined[0].name || "Someone") + " joined from your invite. You're friends now." : joined.length + " friends joined from your invite."); checkBadges(); renderFriends(); }
+  if (joined.length){ for (const r of joined){ addFriend(r.code); track("friend_added", { how: "invite" }); } toast(joined.length === 1 ? (joined[0].name || "Someone") + " joined from your invite. You're friends now." : joined.length + " friends joined from your invite."); checkBadges(); renderFriends(); }
   const inv = store.get("invite", null); $("joinInv").hidden = !inv;
   if (inv) $("joinInv").textContent = "Join " + (inv.name || "your friend") + "'s invite";
   const no = store.get("declined", []), fl = friends();
@@ -1494,7 +1924,7 @@ async function renderRequests(){
     const row = el("div", "freq"), top = el("div", "line"), ok = el("button", "b2", "Accept"), x = el("button", "b2 soft", "Not now"), who = r.name || "Someone";
     top.append(el("b", "rname", who), el("span", "note", "added you " + ago(r.t) + " ago"));
     ok.onclick = () => { if (needName()) return;
-      addFriend(r.code); toast("You and " + who + " are friends now."); checkBadges(); renderMe(); order = []; renderFeed(); };
+      addFriend(r.code); track("friend_added", { how: "request" }); toast("You and " + who + " are friends now."); checkBadges(); renderMe(); order = []; renderFeed(); };
     x.onclick = () => { store.set("declined", [...no.filter(c => c !== r.code), r.code]); renderRequests(); };
     const acts = el("div", "line"); acts.append(ok, x); row.append(top, acts); box.append(row);
   }
@@ -1525,7 +1955,7 @@ $("fform").onsubmit = e => { e.preventDefault();
   const v = $("fcode").value, err = friendError(v); if (err){ showFerr(err); $("fcode").focus(); return; }
   const r = readFriend(v), name = cleanName($("fnick").value) || r.name, had = friends().includes(r.code);
   if (name) store.set("nicks", { ...store.get("nicks", {}), [r.code]: name });
-  if (!had) addFriend(r.code);
+  if (!had){ addFriend(r.code); if (modeNow() === "live") track("friend_request_sent", { how: "code" }); }
   $("fcode").value = $("fnick").value = ""; showFerr(""); document.activeElement && document.activeElement.blur();
   const who = name || "your friend", mine = myCode();
   toast(had ? (name ? "Renamed to " + name + "." : who + " is already on your list.") : "Added " + who + "." + sentLine(name));
@@ -1539,7 +1969,7 @@ function ageOptions(month, year){
 }
 // The age answer on this phone. Under 13: state and city are cleared and no longer used.
 function saveBorn(v){
-  store.set("born", v);
+  store.set("born", v); if (under13()) stopAnalytics();
   if (!ageOk()){ store.set("state", ""); store.set("city", ""); $("mystate").value = $("mycity").value = ""; if (ask.scope === "state" || ask.scope === "city") ask.scope = "world"; }
   drawPlace(); renderTop(); order = []; renderFeed();
 }
@@ -1723,20 +2153,25 @@ $("navPlus").onclick = openCompose;
 // Every 30 s the countdowns move on. When a new day starts while Verd is open it reloads for the new question,
 // unless you're in the middle of writing something (then on the next tick, or when you come back to it).
 function tick(){
-  if (dayNum() !== today){ const a = document.activeElement; if ($("compose").hidden && $("sheet").hidden && $("acct").hidden && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) location.reload(); return; }
+  if (dayNum() !== today){ const a = document.activeElement; if ($("compose").hidden && $("sheet").hidden && $("acct").hidden && $("signup").hidden && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) location.reload(); return; }
   setFoot($("feed").querySelector('.slide[data-id="daily"] .sinfo'), dailyFoot());
   for (const e of document.querySelectorAll("[data-tick=drop]")) e.textContent = dropLine();
 }
 setInterval(tick, 30000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") tick(); });
-document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (!$("acct").hidden) closeAcct(); else if (!$("dayview").hidden) closeDay(); else if (!$("sheet").hidden) closeSheet(); else if (!$("compose").hidden) closeCompose(); });
+document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (!$("signup").hidden) closeSignup(); else if (!$("acct").hidden) closeAcct(); else if (!$("dayview").hidden) closeDay(); else if (!$("sheet").hidden) closeSheet(); else if (!$("compose").hidden) closeCompose(); });
 
 (async function start(){
   setupPlace(); renderTop(); renderFeed(); takeInvite();
   // Answered on the page painted from index.html, before this file arrived? It counts: same frame, no flash.
   const early = window.verdTap; window.verdTap = null;
-  if (early && early.day === todayKey) vote(early.i, $("feed").querySelectorAll('.slide[data-id="daily"] .ans')[early.i], true);
+  if (early && early.day === todayKey && (!early.q || early.q === question)) vote(early.i, $("feed").querySelectorAll('.slide[data-id="daily"] .ans')[early.i], true);
+  if (store.get("tapAgain", false)){ store.set("tapAgain", null); setTimeout(() => toast("Today's question just loaded. Tap your answer again."), 400); }
+  if (store.get("deleted", false)){ store.set("deleted", null); setTimeout(() => toast("Your account is deleted. Verd starts fresh on this phone."), 400); }
+  renderChip(); track("question_viewed", { question: today + 1 });
+  idle(() => { startErrors(CONFIG.sentryDsn, ENV.VITE_RELEASE || undefined); statsStart(); });
   ready = pickBackend(); backend = await ready;
+  if (backend.question) checkToday().then(dayOk); else dayOk(true);
   // Back from signing in with Google? Finish that before anything asks the database who you are.
   const signedIn = backend.finishSignIn ? await backend.finishSignIn() : null;
   if (signedIn === "away") return;
@@ -1756,13 +2191,15 @@ document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (
   if (backend.authSettings) (async () => {
     const s = await backend.authSettings(); signInReady = !!(s && s.external && s.external.google);
     if (signInReady){ watchPosts(); await backend.ask.refresh(); if (backend.ask.missing){ signInReady = false; $("navPlus").hidden = true; } }
-    if (signInReady){ const a = await backend.account().catch(() => null); signedInReal = !!(a && a.real); if (signedInReal){ renderTop(); friendsFirst(); } }
-    renderEnd(); if (!$("me").hidden) renderAccount();
+    if (signInReady){ const a = await backend.account().catch(() => null); signedInReal = !!(a && a.real); if (signedInReal){ keepMe(a); renderTop(); friendsFirst(); } else if (a && typeof a.streak === "number"){ store.set("dbStreak", { day: todayKey, n: a.streak }); renderChip(); } }
+    renderNavFace(); renderEnd(); if (!$("me").hidden) renderAccount();
+    if (signedIn !== "ok") maybeNudge(900);
     if (signedIn !== "ok"){ inviteReady = true; joinInvite(); }
     if (signedIn === "ok"){
-      toast("Signed in."); showCode();
       const then = store.get("afterSignIn", "me"); store.set("afterSignIn", null);
+      showCode(); if (!/^name/.test(then)) toast("Signed in.");
       if (then === "invite"){ inviteReady = true; acceptInvite(); }
+      else if (then === "name" || then === "name:me"){ if (then === "name:me") showPage("me"); finishSignup(then === "name:me" ? "me" : "nudge"); }
       else if (signInReady){
         await ask.api.refresh();
         const ok = await gate(then);
@@ -1780,12 +2217,14 @@ document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (
       $("ssend").disabled = false; };
   }
   backend.watch(todayKey, options.length, myPlace(), onToday);
-  if (today > 0){
+  // Yesterday's verdict, once the database has said what yesterday's question was (live), so the count and the
+  // question always match.
+  if (today > 0) (backend.archive ? checkArchive() : Promise.resolve()).then(() => {
     const yKey = dayKey(today - 1), yo = qFor(today - 1)[1];
     backend.watch(yKey, yo.length, myPlace(), r => { if (!r) return; yres = r; noteShare(yKey, r); renderFeed(); });
-  }
+  });
   // Answered today before the database was switched on? Send it now (the database keeps only one).
-  if (backend.mode === "live" && myVotes[todayKey] && store.get("sent") !== todayKey)
-    backend.vote(todayKey, myVotes[todayKey].choice, options.length, myPlace()).then(ok => { if (ok) store.set("sent", todayKey); });
+  if (backend.mode === "live") dayChecked.then(ok => { if (ok && myVotes[todayKey] && store.get("sent") !== todayKey && !voting)
+    backend.vote(todayKey, myVotes[todayKey].choice, options.length, myPlace()).then(ok => { if (ok) store.set("sent", todayKey); }); });
   renderFeed(); checkBadges();
 })();

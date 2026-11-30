@@ -7,7 +7,7 @@ name: Test project check
 on:
   push:
     branches: ['upgrade/**']
-    paths: [setup.sql, supabase/**, tests/test-project.mjs, tests/package.json, tests/package-lock.json, .github/workflows/test-project.yml]
+    paths: [setup.sql, supabase/**, live-project.json, tests/test-project.mjs, tests/package.json, tests/package-lock.json, .github/workflows/test-project.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,7 +37,7 @@ jobs:
             echo "ok=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          live=$(grep -o 'supabaseUrl: "[^"]*"' app.js | sed 's/.*"\(.*\)"/\1/' | sed 's|^https\?://||; s|/.*||')
+          live=$(node -p "new URL(require('./live-project.json').url).host")
           test=$(echo "$TEST_SUPABASE_URL" | sed 's|^https\?://||; s|/.*||')
           ref=$(echo "$live" | cut -d. -f1)
           if [ -z "$ref" ] || [ "$test" = "$live" ] || echo "$TEST_DB_URL" | grep -qF "$ref"; then

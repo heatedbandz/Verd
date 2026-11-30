@@ -46,6 +46,8 @@
   /* One spring for everything that moves under a finger: stiffness 380, damping 26 (6% overshoot, settles in ~500 ms). */
   --spring:linear(0, .04, .139, .27, .412, .551, .677, .786, .874, .943, .993, 1.027, 1.047, 1.058, 1.06, 1.057, 1.051, 1.043, 1.034, 1.026, 1.019, 1.012, 1.007, 1.003, 1, .998, .997, .997, .996, .997, .997, .997, 1);
   --spring-dur:500ms; --ease-out:cubic-bezier(.16,1,.3,1); --dur-press:90ms; --dur-1:160ms; --dur-2:280ms; --dur-3:500ms; --dur-bar:900ms;
+  --go:#2bd98a; --go-ring:rgba(43,217,138,.28); --go-ink:#3fe39a; --go-tint:#123323; --bad-ink:#ff8a7a;
+  --dark:#161616; --dark-2:#202020; --dark-3:#262626; --dark-ink:#f4f4f2; --dark-muted:#a3a39d; --dark-btn:#0b0b0b;
   --tap:44px; --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
   --gut-l:max(var(--s5),env(safe-area-inset-left,0px)); --gut-r:max(var(--s5),env(safe-area-inset-right,0px));
   --navh:calc(84px + var(--safe-b));
@@ -94,7 +96,7 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .answers{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
 .answers.stack{grid-template-columns:1fr}
 .ans{position:relative;overflow:hidden;border-radius:var(--r4);background:var(--glass);box-shadow:inset 0 1px 0 rgba(255,255,255,.22);backdrop-filter:var(--blur1);-webkit-backdrop-filter:var(--blur1);
-  color:var(--on-color);min-height:92px;padding:var(--s4);display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:2px;text-align:left}
+  color:var(--on-color);min-height:112px;padding:var(--s4);display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:2px;text-align:left}
 .answers.stack .ans{min-height:60px;flex-direction:row;align-items:center;justify-content:space-between}
 @media (hover:hover){.ans:not(:disabled):hover{background:var(--fill-mine)}}
 .ans:disabled{cursor:default}
@@ -119,7 +121,9 @@ button{border:0;background:none;padding:0;cursor:pointer}
 /* The reveal, on one timeline: bars and count-up from 0 ms, the headline at 420 ms, the teaser at 700 ms. */
 .slide.reveal .sverdict{animation:lift var(--dur-3) 420ms var(--ease-out) both}
 .slide.reveal .ssub{animation:lift var(--dur-3) 700ms var(--ease-out) both}
-.answers.guess .ans{min-height:56px}
+.answers.guess{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.answers.guess .ans{min-height:64px;padding:0 var(--s2);border-radius:18px;align-items:center;justify-content:center;text-align:center}
+.answers.guess .alabel{font-size:17px;letter-spacing:-.01em}
 @keyframes pop{from{transform:scale(.96)}to{transform:none}}
 .hint{position:absolute;left:0;right:0;bottom:calc(var(--navh) - var(--s2));text-align:center;font-size:var(--t-xs);font-weight:600;letter-spacing:.04em;opacity:0;animation:hint 3.2s 1.6s ease both;pointer-events:none}
 @keyframes hint{0%{opacity:0;transform:translateY(6px)}20%,70%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-6px)}}
@@ -330,6 +334,111 @@ button{border:0;background:none;padding:0;cursor:pointer}
   background:var(--ink);color:var(--bg);padding:var(--s3) var(--s4);border-radius:var(--r2);font-size:var(--t-md);font-weight:600;max-width:calc(100% - 40px);width:max-content;text-align:center;z-index:20;box-shadow:var(--sh1)}
 .toast.show{transform:translate(-50%,0);opacity:1}
 
+
+/* ---------- Streak chip, live line, early meter, the Day 1 nudge ---------- */
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.chip{display:flex;align-items:center;gap:6px;height:34px;padding:0 13px 0 10px;margin-left:auto;border-radius:var(--r-pill);background:rgba(255,255,255,.16);font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;flex:none}
+.chip svg{width:18px;height:18px;fill:none;stroke:var(--go);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.chip.pop{animation:chip var(--spring-dur) var(--spring) both}
+@keyframes chip{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+.live{display:flex;align-items:center;gap:var(--s2);font-size:15px;font-weight:600}
+.live i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--go);box-shadow:0 0 0 3px var(--go-ring);animation:beat 2.2s ease-in-out infinite}
+@keyframes beat{0%,100%{opacity:1}50%{opacity:.35}}
+.slide.reveal .live{animation:lift var(--dur-3) 700ms var(--ease-out) both}
+.meter{display:flex;align-items:center;gap:10px;margin-top:14px}
+.meter .segs{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}
+.meter .segs i{height:6px;border-radius:3px;background:rgba(255,255,255,.28)}
+.meter .segs i.on{background:var(--on-color)}
+.meter b{font-size:var(--t-sm);font-weight:700;font-variant-numeric:tabular-nums}
+.slide.reveal .meter{animation:lift var(--dur-3) 700ms var(--ease-out) both}
+/* The verdict makes the tiles taller, so the fills have room to rise. */
+.answers.counted:not(.stack) .ans{min-height:176px;transition:min-height var(--dur-3) var(--ease-out)}
+@media (max-height:700px){.answers.counted:not(.stack) .ans{min-height:128px}}
+.slide.nudged .sfoot{visibility:hidden}
+.slide.nudged{padding-bottom:calc(var(--navh) + 150px)}
+.nudge{position:absolute;z-index:7;left:12px;right:12px;bottom:calc(var(--s3) + var(--safe-b) + 68px);border-radius:28px;padding:var(--s4);display:flex;flex-direction:column;gap:14px;color:var(--on-color);
+  background:rgba(14,14,14,.86);backdrop-filter:var(--blur2);-webkit-backdrop-filter:var(--blur2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),var(--sh2);animation:nudge var(--dur-3) var(--ease-out) both}
+@keyframes nudge{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.nudge .nrow{display:flex;align-items:center;gap:var(--s3)}
+.nudge .nicon{flex:none;width:44px;height:44px;border-radius:50%;background:var(--go);color:var(--dark-btn);display:grid;place-items:center}
+.nudge .nicon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.nudge strong{display:block;font-size:var(--t-base);font-weight:700;letter-spacing:-.01em;line-height:1.3}
+.nudge span{display:block;font-size:var(--t-md);line-height:1.35;color:rgba(255,255,255,.78)}
+.nudge .nbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pill{min-height:48px;border-radius:var(--r-pill);font-size:var(--t-base);font-weight:700;padding:0 var(--s4)}
+.pill.light{background:var(--dark-ink);color:var(--dark-btn)}
+.pill.glass{background:rgba(255,255,255,.12);color:var(--on-color);font-weight:600}
+.pill:disabled{opacity:.4;cursor:default}
+
+/* ---------- Sign-up: three steps in a dark sheet over today's question ---------- */
+.sheet.su .sheetin{max-height:94%;overflow-y:auto;background:var(--dark);color:var(--dark-ink);border-radius:28px 28px 0 0;gap:var(--s4);padding:10px var(--gut-r) calc(var(--safe-b) + var(--s6)) var(--gut-l);box-shadow:0 -20px 60px rgba(0,0,0,.45)}
+.su .grab{align-self:center;width:36px;height:5px;border-radius:3px;background:rgba(255,255,255,.22);flex:none}
+.su .suhead{display:flex;align-items:center;gap:var(--s3)}
+.su .prog{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.su .prog i{height:4px;border-radius:2px;background:rgba(255,255,255,.16);transition:background var(--dur-2)}
+.su .prog i.on{background:var(--go)}
+.su .of{font-size:var(--t-sm);font-weight:600;color:var(--dark-muted);font-variant-numeric:tabular-nums}
+.su .x{flex:none;width:44px;height:44px;margin:-8px -12px -8px 0;color:var(--dark-muted);display:grid;place-items:center}
+.su .x svg,.su .ok svg,.su .tick svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.su .step{display:flex;flex-direction:column;gap:18px;animation:step var(--dur-2) var(--ease-out) both}
+@keyframes step{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+.su h2{margin:0;font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
+.su p{margin:0;font-size:15px;color:var(--dark-muted)}
+.su .hd{display:flex;flex-direction:column;gap:6px}
+.su label.f{display:flex;flex-direction:column;gap:6px;font-size:var(--t-sm);font-weight:600;color:var(--dark-muted)}
+.su select,.su .uname{width:100%;height:56px;border:0;border-radius:var(--r3);background:var(--dark-3);color:var(--dark-ink);font-size:17px;font-weight:500}
+.su select{padding:0 var(--s4);appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--dark-muted) 50%),linear-gradient(135deg,var(--dark-muted) 50%,transparent 50%);background-position:calc(100% - 22px) 26px,calc(100% - 16px) 26px;background-size:6px 6px;background-repeat:no-repeat}
+.su .two{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
+.su .big{height:56px;margin-top:4px;border-radius:var(--r-pill);background:var(--dark-ink);color:var(--dark-btn);font-size:17px;font-weight:700}
+.su .big:disabled{opacity:.4;cursor:default}
+.su .small{margin-top:-6px;text-align:center;font-size:var(--t-sm)}
+.su .keep{display:flex;flex-direction:column;border-radius:18px;padding:4px var(--s4);background:var(--dark-2)}
+.su .keep div{display:flex;align-items:center;gap:var(--s3);min-height:56px;font-size:var(--t-base);font-weight:600}
+.su .keep div+div{border-top:1px solid rgba(255,255,255,.08)}
+.su .tick{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--go-tint);color:var(--go-ink)}
+.su .tick svg{width:18px;height:18px;stroke-width:2.2}
+.su .who{display:flex;align-items:center;gap:var(--s3)}
+.su .face{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:30px;line-height:1;color:#fff;background:var(--c0,#5b3df5)}
+.su .face svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9}
+.su .at{font-size:var(--t-lg);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.su .at.empty{color:var(--dark-muted)}
+.su .uname{display:flex;align-items:center;gap:2px;padding:0 14px 0 var(--s4);transition:box-shadow var(--dur-1)}
+.su .uname:focus-within{box-shadow:inset 0 0 0 2px var(--go)}
+.su .uname span{color:var(--dark-muted)}
+.su .uname input{flex:1;min-width:0;height:100%;border:0;outline:none;background:transparent;color:var(--dark-ink);font-size:17px;font-weight:500;-webkit-user-select:text;user-select:text}
+.su .ok{flex:none;color:var(--go-ink)} .su .ok.bad{color:var(--bad-ink)}
+.su .status{min-height:19px;font-size:var(--t-sm);font-weight:600;color:var(--dark-muted)}
+.su .status.free{color:var(--go-ink)} .su .status.bad{color:var(--bad-ink)}
+.su .chips{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.su .chips button{height:44px;padding:0 var(--s4);border-radius:var(--r-pill);background:var(--dark-3);font-size:15px;font-weight:600}
+.su .emojis{display:flex;gap:var(--s2);overflow-x:auto;margin:0 calc(var(--gut-r) * -1) 0 calc(var(--gut-l) * -1);padding:2px var(--gut-r) 4px var(--gut-l);scrollbar-width:none}
+.su .emojis::-webkit-scrollbar{display:none}
+.su .emojis button{flex:none;width:48px;height:48px;border-radius:14px;font-size:26px;line-height:1;background:var(--dark-3);transition:box-shadow var(--dur-1),background var(--dur-1)}
+.su .emojis button[aria-pressed="true"]{background:var(--go-tint);box-shadow:inset 0 0 0 2.5px var(--go)}
+.su .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:var(--r3);background:var(--dark-3)}
+.su .seg button{height:44px;border-radius:var(--r2);font-size:15px;font-weight:700;color:var(--dark-ink);transition:background var(--dur-1),color var(--dur-1)}
+.su .seg button[aria-pressed="true"]{background:var(--dark-ink);color:var(--dark-btn)}
+.su .lab{font-size:var(--t-sm);font-weight:600;color:var(--dark-muted)}
+.su .grp{display:flex;flex-direction:column;gap:var(--s2)}
+.su :focus-visible{outline:2px solid var(--go);outline-offset:2px}
+
+
+/* ---------- You on Me: your @name and picture, and the editors' question queue ---------- */
+.ident{display:flex;align-items:center;gap:var(--s3)}
+.ident>div{flex:1;min-width:0;display:flex;flex-direction:column}
+.ident b{font-size:var(--t-lg);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ident small{font-size:var(--t-sm);color:var(--muted)}
+.face{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:26px;line-height:1;color:#fff;background:var(--c0,#5b3df5)}
+.face svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.nface{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:17px;line-height:1;background:var(--c0,#5b3df5);box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+#navMe.faced svg{display:none}
+.qrow{display:flex;align-items:flex-start;gap:var(--s3);padding:var(--s3) 0;border-top:1px solid var(--line)}
+.qrow:first-child{border-top:0}
+.qrow>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.qrow b{font-size:var(--t-sm);color:var(--muted);font-weight:600}
+.qrow p{margin:0;overflow-wrap:anywhere}
+.qrow small{font-size:var(--t-sm);color:var(--muted)}
+
 /* ---------- Search ---------- */
 .search{padding:0 var(--gut-r) calc(var(--navh) + var(--s7)) var(--gut-l);display:flex;flex-direction:column;gap:var(--s6)}
 .sbar{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;gap:var(--s3);align-items:center;padding:calc(var(--safe-t) + var(--s3)) 0 var(--s2)}
@@ -431,44 +540,74 @@ html.vt .page{animation:none}
 ["Would you rather work from home or in an office?",["Home","Office"],"rather"],
 ["Should we bring back extinct animals like the mammoth?",["Yes","No"],"future"],
 ["Would you rather have a rewind button or a pause button for your life?",["Rewind","Pause"],"rather"],
-["Are you happier today than a year ago?",["Happier","Same","Less happy"],"life"]
+["Are you happier today than a year ago?",["Happier","Same","Less happy"],"life"],
+["Is water wet?",["Yes","No"],"takes"],
+["Pancakes or waffles?",["Pancakes","Waffles"],"food"],
+["Would you rather talk to animals or read minds?",["Talk to animals","Read minds"],"rather"],
+["Is it rude to leave someone on read?",["Rude","It's fine"],"tech"],
+["Would you rather be 5 years older or 5 years younger?",["Older","Younger"],"rather"],
+["Would you want to know your future job right now?",["Tell me","Surprise me"],"future"],
+["Does ketchup go in the fridge or the cupboard?",["Fridge","Cupboard"],"food"],
+["Is it okay to recline your seat on a plane?",["Go for it","Never"],"takes"],
+["Should phones be banned in class?",["Ban them","Keep them"],"school"],
+["Can money buy happiness?",["Yes","No","A little"],"money"],
+["Big city or small town?",["Big city","Small town"],"life"],
+["Would you get a brain chip that lets you learn anything instantly?",["Sign me up","No way"],"future"],
+["Is it worth paying more for a brand name?",["Worth it","Never"],"money"],
+["Would you take a 4-day school week with longer days?",["Take it","Keep 5 days"],"school"]
 ]}
     </script>
     <script>
 /* Paints today's question from #verd-data as the HTML arrives, so it's on screen before app.js loads.
-   It builds the same slide app.js would; app.js then takes over. An answer tapped before that is kept. */
+   It builds the same slide app.js would; app.js then takes over. An answer tapped before that is kept.
+   Today: a new day starts at midnight in Los Angeles, or when the database said it would (dayAt in core.js).
+   Its question: the database's copy if this phone has it, else worked out the way the database does (questionFor). */
 (function(){ try{
-  var D = JSON.parse(document.getElementById("verd-data").textContent), DAY = 864e5, start = Date.parse(D.start + "T00:00:00Z");
-  var n = Math.floor((Date.now() - start) / DAY), pick = function(a){ return a[((n % a.length) + a.length) % a.length]; };
-  var q = pick(D.questions), c = pick(D.colors), key = new Date(start + n * DAY).toISOString().slice(0, 10), mine = null;
-  try{ var v = JSON.parse(localStorage.getItem("es_myVotes") || "{}")[key]; if (v) mine = v.choice; }catch(e){}
+  var D = JSON.parse(document.getElementById("verd-data").textContent), DAY = 864e5, start = Date.parse(D.start + "T00:00:00Z"), now = Date.now();
+  var get = function(k){ try{ return JSON.parse(localStorage.getItem("es_" + k) || "null"); }catch(e){ return null; } };
+  var at = function(k){ return Math.round((Date.parse(k + "T00:00:00Z") - start) / DAY); }, p = {}, s = get("serverDay");
+  new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).forEach(function(x){ p[x.type] = x.value; });
+  var n = at(p.year + "-" + p.month + "-" + p.day);
+  if (s && typeof s.n === "number") n = now < s.until ? s.n : Math.max(n, s.n + 1);
+  var key = new Date(start + n * DAY).toISOString().slice(0, 10), q = get("q:" + key), rows = {}, extra = get("rows") || {}, k, b;
+  if (q && q.text) q = [q.text, q.answers, q.topic];
+  else {
+    D.questions.forEach(function(x, i){ rows[i] = x; });
+    for (k in extra){ if (extra[k]) rows[at(k)] = extra[k]; else delete rows[at(k)]; }
+    b = Object.keys(rows).map(Number).filter(function(d){ return d < n; }).sort(function(x, y){ return x - y; });
+    q = rows[n] || (b.length ? rows[b[(n - b[0]) % b.length]] : D.questions[0]);
+  }
+  var c = D.colors[((n % D.colors.length) + D.colors.length) % D.colors.length], mine = null;
+  try{ var v = (get("myVotes") || {})[key]; if (v) mine = v.choice; }catch(e){}
   var E = function(t, k, x){ var e = document.createElement(t); if (k) e.className = k; if (x != null) e.textContent = x; return e; };
-  var s = E("section", "slide"), b = E("div", "sbody"), a = E("div", "answers" + (q[1].length > 2 ? " stack" : "") + (mine != null ? " wait" : "")), f = E("div", "sfoot");
-  s.setAttribute("data-id", "daily"); s.style.setProperty("--c0", c[0]); s.style.setProperty("--c1", c[1]);
-  b.append(E("div", "kicker", "Today's question · No. " + (n + 1)), E("h2", "stext" + (q[0].length > 105 ? " s" : q[0].length > 55 ? " m" : ""), q[0]));
-  if (mine != null) b.append(E("p", "sverdict", "Your answer is in."), E("p", "ssub", "Counting the votes…"));
+  var s2 = E("section", "slide"), bd = E("div", "sbody"), a = E("div", "answers" + (q[1].length > 2 ? " stack" : "") + (mine != null ? " wait" : "")), f = E("div", "sfoot");
+  s2.setAttribute("data-id", "daily"); s2.style.setProperty("--c0", c[0]); s2.style.setProperty("--c1", c[1]);
+  bd.append(E("div", "kicker", "Today's question · No. " + (n + 1)), E("h2", "stext" + (q[0].length > 105 ? " s" : q[0].length > 55 ? " m" : ""), q[0]));
+  if (mine != null) bd.append(E("p", "sverdict", "Your answer is in."), E("p", "ssub", "Counting the votes…"));
   q[1].forEach(function(label, i){
-    var k = E("button", "ans" + (mine === i ? " mine" : "")); k.append(E("i", "fill"), E("span", "alabel", label));
-    if (mine != null) k.disabled = true;
-    else k.onclick = function(){ window.verdTap = { day: key, i: i }; k.className += " mine pop"; for (var j = 0; j < a.children.length; j++) a.children[j].disabled = true; };
-    a.append(k);
+    var x = E("button", "ans" + (mine === i ? " mine" : "")); x.append(E("i", "fill"), E("span", "alabel", label));
+    if (mine != null) x.disabled = true;
+    else x.onclick = function(){ window.verdTap = { day: key, i: i, q: q[0] }; x.className += " mine pop"; for (var j = 0; j < a.children.length; j++) a.children[j].disabled = true; };
+    a.append(x);
   });
-  f.append(E("span", "sinfo sk", "Loading"), E("div", "sacts")); s.append(b, a, f);
-  document.querySelector("#feed .skel").replaceWith(s);
+  f.append(E("span", "sinfo sk", "Loading"), E("div", "sacts")); s2.append(bd, a, f);
+  document.querySelector("#feed .skel").replaceWith(s2);
 }catch(e){} })();
 </script>
     <div class="top" id="top">
       <div class="brand">verd.</div>
       <button class="net" id="net" hidden><span id="netText"></span></button>
       <div class="scopes" id="scopes" role="tablist" aria-label="Who is answering" hidden></div>
+      <div class="chip" id="chip" role="img" aria-label="" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c0 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4.5 3-6.5.5 2 1.5 3 2.5 3.5C12.5 8.5 11.5 6 12 3z"/></svg><b id="chipN" aria-hidden="true"></b></div>
     </div>
 
     <section class="page me" id="me" hidden>
       <header><div class="brand">verd<i>.</i></div><span class="note" id="meta"></span></header>
       <div class="card acct" id="account" hidden>
         <div class="clabel">Account</div>
+        <div class="ident" id="ident" hidden><span class="face" id="meFace" aria-hidden="true"></span><div><b id="meName"></b><small id="meWho"></small></div><button class="b2 soft" id="meEdit" type="button">Edit</button></div>
         <p class="note" id="acctNote"></p>
-        <div><button class="b2" id="acctBtn">Sign in with Google</button></div>
+        <div><button class="b2" id="acctBtn">Get my @name</button></div>
       </div>
       <div>
         <div class="hero-n"><b id="streak">0</b><span>day streak</span></div>
@@ -521,6 +660,24 @@ html.vt .page{animation:none}
         <p class="note" id="reviewNote"></p>
         <div class="rlist" id="reviewList"></div>
       </div>
+      <div class="sec" id="queue" hidden>
+        <h3>Question queue</h3>
+        <p class="note" id="queueNote"></p>
+        <div class="rlist" id="queueList"></div>
+        <form class="card" id="qform" novalidate>
+          <div class="clabel">Add a question</div>
+          <label class="flabel" for="qday">Day</label>
+          <input class="field" id="qday" type="date" required>
+          <label class="flabel" for="qtext">Question</label>
+          <input class="field" id="qtext" maxlength="140" required placeholder="Would you rather…" autocomplete="off">
+          <label class="flabel" for="qanswers">Answers <span>(2 to 4, separated by commas)</span></label>
+          <input class="field" id="qanswers" maxlength="130" required placeholder="Yes, No" autocomplete="off">
+          <label class="flabel" for="qtopic">Topic</label>
+          <select class="field" id="qtopic"></select>
+          <p class="ferr" id="qerr" role="alert" hidden></p>
+          <button class="b2" id="qadd">Add to the queue</button>
+        </form>
+      </div>
       <div class="sec" id="suggest" hidden>
         <h3>Suggest tomorrow's question</h3>
         <form id="sform" style="display:flex;flex-direction:column;gap:10px">
@@ -530,6 +687,8 @@ html.vt .page{animation:none}
         </form>
       </div>
       <p class="note" id="mode"></p>
+      <div><button class="lnk" id="statsSet" type="button" hidden></button></div>
+      <div><button class="lnk" id="delAcct" type="button" hidden>Delete my account</button></div>
     </section>
 
     <section class="page search" id="search" hidden>
@@ -572,14 +731,31 @@ html.vt .page{animation:none}
         <div><button class="b2" id="ago">Continue with Google</button></div>
       </div>
     </div>
-    <div class="toast" id="toast" hidden></div>
+    <section class="nudge" id="nudge" aria-label="Keep your streak" hidden>
+      <div class="nrow"><span class="nicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4.5 3-6.5.5 2 1.5 3 2.5 3.5C12.5 8.5 11.5 6 12 3z"/></svg></span>
+        <div><strong id="nudgeTitle"></strong><span>Get an @name to keep it on any phone.</span></div></div>
+      <div class="nbtns"><button class="pill glass" id="nudgeNo" type="button">Not now</button><button class="pill light" id="nudgeGo" type="button">Get my @name</button></div>
+    </section>
+    <section class="nudge" id="stats" aria-labelledby="statsTitle" hidden>
+      <div class="nrow"><div><strong id="statsTitle">Count your visit?</strong><span>Verd's stats are anonymous: no name, no email, no ads. Change it on Me anytime.</span></div></div>
+      <div class="nbtns"><button class="pill glass" id="statsNo" type="button">No</button><button class="pill glass" id="statsYes" type="button">Yes</button></div>
+    </section>
+    <div class="sheet su" id="signup" hidden>
+      <div class="sheetin" role="dialog" aria-modal="true" aria-labelledby="suTitle">
+        <span class="grab" aria-hidden="true"></span>
+        <div class="suhead"><div class="prog" aria-hidden="true"><i></i><i></i><i></i></div><span class="of" id="suOf"></span>
+          <button class="x" id="suClose" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div id="suBody"></div>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   </div>
 
   <nav class="nav" aria-label="Main">
     <button id="navHome" class="on" aria-label="Feed"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg></button>
     <button id="navSearch" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
     <button id="navPlus" aria-label="New post" hidden><span class="plus"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span></button>
-    <button id="navMe" aria-label="Me"><i class="ndot" id="meDot" hidden></i><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.500 2 8 6"/></svg></button>
+    <button id="navMe" aria-label="Me"><i class="ndot" id="meDot" hidden></i><span class="nface" id="navFace" aria-hidden="true" hidden></span><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.500 2 8 6"/></svg></button>
   </nav>
 </div>
 </body>

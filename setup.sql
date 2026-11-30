@@ -3025,10 +3025,38 @@ end $$;
 revoke all on function public.delete_account(boolean) from public, anon;
 grant execute on function public.delete_account(boolean) to authenticated;
 
+-- ---------- supabase/migrations/20261130000100_next_topic.sql ----------
+-- Tomorrow's topic, for the line at the end of the feed ("Tomorrow's topic: Food"). Only the topic: tomorrow's
+-- question itself stays hidden until its day. It comes with today's question (no day given, or today's).
+create or replace function public.get_question(d date default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  t    date := verd_private.today();
+  k    date := coalesce(d, t);
+  q    record;
+  nxt  record;
+  base jsonb;
+begin
+  if k > t then
+    raise exception 'that question is not out yet' using errcode = '22023';
+  end if;
+  base := jsonb_build_object('day', k, 'today', t, 'next_at', verd_private.ms(verd_private.next_day_at(now())));
+  if k = t then
+    select * into nxt from verd_private.question_for(t + 1);
+    base := base || jsonb_build_object('next_topic', nxt.topic);
+  end if;
+  select * into q from verd_private.question_for(k);
+  if not found then
+    return base || jsonb_build_object('text', null);
+  end if;
+  return base || jsonb_build_object('text', q.text, 'answers', to_jsonb(q.answers), 'topic', q.topic, 'rerun_of', q.rerun_of);
+end $$;
+
 -- ---------- Done ----------
 -- Tells the API about these functions straight away, then says which version just ran: the SQL Editor shows this
 -- line as the result. "Success. No rows returned" instead means an older copy of this file ran.
 notify pgrst, 'reload schema';
-select 'Verd is set up, with posting and v2 (setup.sql of 2026-11-29, with questions in the database, usernames, blocks, answers from friends, live counts and account deletion). New posts '
+select 'Verd is set up, with posting and v2 (setup.sql of 2026-11-30, with questions in the database, usernames, blocks, answers from friends, live counts, account deletion and tomorrow''s topic). New posts '
        || case when verd_private.review_first() then 'wait for review.' else 'go live at once.' end
        || case when verd_private.photos_on() then ' Photo posts are on.' else ' Photo posts are off.' end as result;

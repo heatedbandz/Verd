@@ -140,8 +140,11 @@ test('the streak counts an answer cast late on its Pacific day, and follows whic
 const builtIn = () => JSON.parse(readFileSync(here('../index.html'), 'utf8').match(/<script[^>]*id="verd-data"[^>]*>([\s\S]*?)<\/script>/)[1]);
 const realAccount = async () => user(true);
 
-test('the database has the 40 questions the site asked, on the days it asked them, then the 14 approved ones', async () => {
+// The page holds the same 54, so it can paint today's question before the database answers, and it agrees with the
+// database on every day until an editor queues something new.
+test('the database has the 40 questions the site asked, on the days it asked them, then the 14 approved ones, and so does the page', async () => {
   const data = builtIn();
+  assert.equal(data.questions.length, 54);
   const { rows } = await admin(`select active_date::text as d, text, answers, topic from public.questions order by active_date`);
   assert.equal(rows.length, 54);
   data.questions.forEach(([text, answers, topic], i) => {
@@ -163,6 +166,10 @@ test('anyone can read today\'s question and earlier ones, but not the days still
   assert.equal(q.next_at, (await one(`select verd_private.ms(verd_private.next_day_at(now())) as t`)).t * 1, 'the countdown comes from the database clock');
   assert.ok(q.next_at > Date.now() && q.next_at <= Date.now() + 32 * 3600e3);
   assert.equal((await call(null, 'get_question', ['2026-11-18'], 'anon')).text, 'Cats or dogs?');
+  // Tomorrow's topic comes with today's question, for the line at the end of the feed; tomorrow's words don't.
+  assert.equal(q.next_topic, (await one(`select topic from verd_private.question_for($1::date + 1)`, [today])).topic);
+  assert.ok(q.next_topic && !JSON.stringify(q).includes((await one(`select text from verd_private.question_for($1::date + 1)`, [today])).text));
+  assert.equal((await call(null, 'get_question', ['2026-11-18'], 'anon')).next_topic, undefined, 'only with today\'s question');
   await refused(call(null, 'get_question', [day(today, 1)], 'anon'), /not out yet/, 'tomorrow');
   assert.equal((await call(null, 'get_question', ['2026-01-01'], 'anon')).text, null, 'nothing before the first question');
 });

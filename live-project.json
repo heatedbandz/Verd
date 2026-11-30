@@ -1,0 +1,4 @@
+{
+  "about": "Verd's live Supabase project. Nothing reads its settings from here: the public site gets them from its host's environment variables. Tests and the build use this to refuse ever running branch code or test votes against it.",
+  "url": "https://zfphqlavepncdoihiugu.supabase.co"
+}

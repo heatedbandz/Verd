@@ -13,6 +13,11 @@ const TABLE_SQL = {
   DELETE: t => `delete from public.${t} returning *`
 };
 
+// A database made just now follows UTC days until the next Pacific midnight (see supabase/migrations/*pacific_day*),
+// which is a day ahead of Los Angeles from 4 PM to midnight. Tests that aren't about that switch start their
+// database on Pacific days already, so the app and the database agree whatever time the tests run.
+export const PACIFIC_ALREADY = "update verd_private.clock set pacific_from = '-infinity'";
+
 export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = 'sb_publishable_test-key' }) {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
   const tokens = new Map(), refresh = new Map(), calls = [];

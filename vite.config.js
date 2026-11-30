@@ -1,0 +1,85 @@
+// Verd's build. The page, app.js and core.js stay plain files that run as they are (the tests serve them that way);
+// the build bundles the code into files named by their content, loads the extras (live counts, error reports) only
+// when they're needed, and copies what the page links to by plain name. Settings come from .env files and the
+// host's environment variables (see .env.example). With no database settings Verd runs on the phone alone.
+import { defineConfig, loadEnv } from "vite";
+import { cpSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+
+// A preview, a branch or a copy on someone's computer never talks to the live database: only Vercel's production
+// build of main may name it. Previews use the separate test project.
+const LIVE_HOST = new URL(JSON.parse(readFileSync(new URL("./live-project.json", import.meta.url), "utf8")).url).host;
+function guard(env){
+  let host = "";
+  try{ host = env.VITE_SUPABASE_URL ? new URL(env.VITE_SUPABASE_URL).host : ""; }catch{ throw new Error("VITE_SUPABASE_URL isn't a web address."); }
+  const target = process.env.VERCEL_ENV || "local";   // production, preview or development on Vercel
+  if (host === LIVE_HOST && target !== "production")
+    throw new Error("This " + target + " build names the live database. Previews and copies use the test project (see .env.example).");
+}
+
+// Linked by their plain names, so they're copied as they are.
+const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js"];
+
+// The page's rules for what it may load. The inline script that paints today's question is allowed by its hash,
+// so no other inline script can run. Pictures are data: and blob: URLs made on the phone.
+function policy(html, env){
+  const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map(m => "'sha256-" + createHash("sha256").update(m[1]).digest("base64") + "'");
+  const supabase = env.VITE_SUPABASE_URL ? new URL(env.VITE_SUPABASE_URL).host : "";
+  const ga = env.VITE_GA_ID ? ["https://www.googletagmanager.com"] : [];
+  const gaConnect = env.VITE_GA_ID ? ["https://*.google-analytics.com", "https://*.analytics.google.com", "https://www.googletagmanager.com"] : [];
+  const sentry = env.VITE_SENTRY_DSN ? ["https://" + new URL(env.VITE_SENTRY_DSN).host] : [];
+  const turnstile = env.VITE_TURNSTILE_SITE_KEY ? ["https://challenges.cloudflare.com"] : [];
+  return [
+    "default-src 'self'",
+    ["script-src 'self'", ...hashes, ...ga, ...turnstile].join(" "),
+    "style-src 'self' 'unsafe-inline'",
+    ["connect-src 'self'", ...(supabase ? ["https://" + supabase, "wss://" + supabase] : []), ...gaConnect, ...sentry].join(" "),
+    ["img-src 'self' data: blob:", ...(env.VITE_GA_ID ? ["https://*.google-analytics.com"] : [])].join(" "),
+    ["frame-src", ...(turnstile.length ? turnstile : ["'none'"])].join(" "),
+    "font-src 'self'", "manifest-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"
+  ].join("; ");
+}
+
+// The manifest, icons and launch screens keep their plain names: the manifest's own links are relative to it, and
+// phones keep a home-screen icon by its address. The unbuilt page preloads core.js by name; the build has it inside
+// the app's own file.
+function verdNames(){
+  return {
+    name: "verd-names",
+    apply: "build",
+    transformIndexHtml: {
+      order: "pre",
+      handler: html => html.replace(/<link rel="modulepreload" href="core\.js">\n?/, "")
+        .replace(/<link rel="(manifest|apple-touch-icon|apple-touch-startup-image)"/g, '<link vite-ignore rel="$1"')
+    }
+  };
+}
+function verdSite(env){
+  return {
+    name: "verd-site",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler: html => html.replace(/<link\s+(?:vite-ignore(?:="")?\s+)?rel=/g, "<link rel=")
+        .replace("<head>\n", '<head>\n<meta http-equiv="Content-Security-Policy" content="' + policy(html, env) + '">\n')
+    },
+    writeBundle(opts){
+      for (const p of COPY) cpSync(p, opts.dir + "/" + p, { recursive: true });
+    }
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "VITE_");   // .env files, with the host's own variables first
+  if (mode !== "development") guard(env);
+  return {
+    base: "./",
+    // Error reports name the version they came from: the commit Vercel built.
+    define: { "import.meta.env.VITE_RELEASE": JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 12)) },
+    publicDir: false,
+    build: { outDir: "dist", target: "es2022", modulePreload: { polyfill: false }, sourcemap: true, assetsInlineLimit: 0 },
+    plugins: [verdNames(), verdSite(env)]
+  };
+});
+

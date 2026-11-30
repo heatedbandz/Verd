@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import pg from 'pg';
-import { startFakeSupabase } from './fake-supabase.mjs';
-import { serveSite } from './serve.mjs';
+import { startFakeSupabase, PACIFIC_ALREADY } from './fake-supabase.mjs';
+import { serveSite, pointAt } from './serve.mjs';
 import { shares } from '../core.js';
 
 const require = createRequire(import.meta.url);
@@ -24,8 +24,7 @@ async function page(init = {}, hash = '') {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx.route('**/app.js', async route => {
     const r = await route.fetch(); let js = await r.text();
-    js = js.replace('supabaseUrl: ""', `supabaseUrl: "${fake.url}"`).replace('supabaseKey: ""', `supabaseKey: "${fake.anonKey}"`);
-    if (!js.includes(`supabaseUrl: "${fake.url}"`)) throw new Error('app.js is not pointed at the stand-in database');
+    js = pointAt(js, fake.url, fake.anonKey);
     await route.fulfill({ response: r, body: js });
   });
   if (Object.keys(init).length) await ctx.addInitScript(items => { if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); } }, init);
@@ -48,6 +47,7 @@ before(async () => {
   const setupPool = new pg.Pool({ connectionString: url.toString() });
   await setupPool.query(readFileSync(new URL('./supabase-stub.sql', import.meta.url), 'utf8'));
   await setupPool.query(readFileSync(new URL('../setup.sql', import.meta.url), 'utf8'));
+  await setupPool.query(PACIFIC_ALREADY);
   today = (await setupPool.query('select verd_private.today()::text as d')).rows[0].d;
   const y = new Date(today + 'T00:00:00Z'); y.setUTCDate(y.getUTCDate() - 1); yesterday = y.toISOString().slice(0, 10);
   await setupPool.end();
@@ -119,7 +119,7 @@ test('a vote with no signal waits in the outbox and syncs when back online', asy
 test('installed and opened with no signal: Verd still works live, and the answer is sent when the signal is back', async () => {
   // This site serves app.js with the keys already in it, because the service worker caches what the server sends.
   const keyed = await serveSite(8096, (path, body) => path !== '/app.js' ? body
-    : Buffer.from(body.toString().replace('supabaseUrl: ""', `supabaseUrl: "${fake.url}"`).replace('supabaseKey: ""', `supabaseKey: "${fake.anonKey}"`)));
+    : Buffer.from(pointAt(body.toString(), fake.url, fake.anonKey)));
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const p = await ctx.newPage(), errors = []; p.on('pageerror', e => errors.push(e.message));

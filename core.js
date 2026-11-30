@@ -107,6 +107,43 @@ export function pickTeaser(res, mine, names){
   return who + " doesn't have enough votes yet. You're early.";
 }
 
+// ---------- Days ----------
+// A question day starts at midnight in Los Angeles. Days are numbered from the first question: day 0 is No. 1.
+// The database is the clock: it says which day it is and when the next one opens. Until it has been asked (or with
+// no connection) the phone works it out the same way. The database is never behind Los Angeles: before it moved to
+// Pacific days it followed UTC, which is ahead.
+export const DAY_MS = 864e5;
+const LA = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
+const laParts = t => Object.fromEntries(LA.formatToParts(t).map(x => [x.type, x.value]));
+// The date in Los Angeles at moment t, as "2026-11-30".
+export function pacificDate(t){ const p = laParts(t); return p.year + "-" + p.month + "-" + p.day; }
+export const dayIndex = (date, start) => Math.round((Date.parse(date + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / DAY_MS);
+export const dayDate = (n, start) => new Date(Date.parse(start + "T00:00:00Z") + n * DAY_MS).toISOString().slice(0, 10);
+// The moment a date begins in Los Angeles: 08:00 UTC in winter, 07:00 UTC in summer.
+export function pacificMidnight(date){
+  for (const h of ["07", "08"]){ const t = Date.parse(date + "T" + h + ":00:00Z"); const p = laParts(t); if (p.year + "-" + p.month + "-" + p.day === date && p.hour === "00") return t; }
+  return Date.parse(date + "T08:00:00Z");
+}
+// The question day at moment t. server: what the database said last ({ n: its day, until: when the next opens, ms}).
+export function dayAt(t, start, server){
+  const local = dayIndex(pacificDate(t), start);
+  if (!server || typeof server.n !== "number") return local;
+  return t < server.until ? server.n : Math.max(local, server.n + 1);
+}
+// When the question after day n opens.
+export function nextOpen(n, start, server){
+  return server && server.n === n && server.until ? server.until : pacificMidnight(dayDate(n + 1, start));
+}
+
+// The question for day n the way the database picks it (verd_private.question_for): the day's own question, or for a
+// day nobody queued, a rerun of an older one, the same one for everyone. rows: { day number: [text, answers, topic] }
+// for the days that have their own question.
+export function questionFor(n, rows){
+  if (rows[n]) return rows[n];
+  const before = Object.keys(rows).map(Number).filter(d => d < n).sort((a, b) => a - b);
+  return before.length ? rows[before[(n - before[0]) % before.length]] : null;
+}
+
 // Time left until the next question, as people say it: "6h 12m", "12m", "1m".
 export function countdown(ms){
   const mins = Math.max(1, Math.ceil(ms / 60000)), h = Math.floor(mins / 60), m = mins % 60;

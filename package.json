@@ -1,0 +1,23 @@
+{
+  "name": "verd",
+  "private": true,
+  "type": "module",
+  "description": "What's the Verd? One question a day for the whole planet.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "@sentry/browser": "11.12.0",
+    "@supabase/realtime-js": "2.119.0",
+    "@vercel/og": "1.0.3"
+  },
+  "devDependencies": {
+    "vite": "8.3.8"
+  }
+}

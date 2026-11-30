@@ -5,19 +5,18 @@
 //
 //   node --env-file=.env --test tests/test-project.mjs     (.env made from .env.example)
 //
-// It refuses to run against the project app.js uses, and skips when no test project is given.
+// It refuses to run against the live project (live-project.json), and skips when no test project is given.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const liveUrl = (app.match(/supabaseUrl: "([^"]*)"/) || [])[1] || '';
+const liveUrl = JSON.parse(readFileSync(new URL('../live-project.json', import.meta.url), 'utf8')).url;
 const url = (process.env.TEST_SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const key = (process.env.TEST_SUPABASE_KEY || '').trim();
 const host = u => { try { return new URL(u).host.toLowerCase(); } catch { return ''; } };
 const skip = !url || !key ? 'no test project given (TEST_SUPABASE_URL and TEST_SUPABASE_KEY)' : false;
 if (url && host(url) === host(liveUrl)) {
-  console.error('Refusing: ' + url + ' is the live project from app.js. This file votes and deletes accounts.');
+  console.error('Refusing: ' + url + ' is the live project (live-project.json). This file votes and deletes accounts.');
   process.exit(2);
 }
 
