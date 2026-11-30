@@ -85,6 +85,30 @@ test('running the file again keeps the moment it first chose', async () => {
   assert.equal((await one('select pacific_from from verd_private.clock')).pacific_from.getTime(), before.getTime());
 });
 
+test('going live: held, days stay on UTC like the old site even through setup.sql; released, they move at the next moment both clocks agree', async () => {
+  const saved = (await one('select pacific_from from verd_private.clock')).pacific_from;
+  // Each file is several statements: what it says is the last one's result.
+  const goLive = async name => { const r = await admin(readFileSync(here('../supabase/go-live/' + name), 'utf8')); return [].concat(r).pop().rows[0].result; };
+  try {
+    await admin('delete from verd_private.clock');   // the live database before v2 has no clock
+    assert.match(await goLive('1-before-setup.sql'), /^Held/);
+    await admin(readFileSync(here('../setup.sql'), 'utf8'));
+    assert.ok((await one(`select pacific_from = 'infinity' as held from verd_private.clock`)).held, 'setup.sql keeps the hold');
+    const at = async t => (await one('select verd_private.day_of($1)::text as d, verd_private.next_day_at($1) as nx', [t]));
+    const evening = await at('2026-12-01T03:00:00Z');   // 7 PM Pacific on Nov 30: the old site is already on Dec 1
+    assert.equal(evening.d, '2026-12-01');
+    assert.equal(evening.nx.toISOString(), '2026-12-02T00:00:00.000Z', 'the next question at midnight UTC, as before');
+    assert.match(await goLive('1-before-setup.sql'), /^Held/, 'running it again changes nothing');
+    const released = await goLive('2-after-switch.sql');
+    const { pacific_from: pf, due } = await one('select pacific_from, verd_private.first_shared_moment(now()) as due from verd_private.clock');
+    assert.ok(Number.isFinite(pf.getTime()) && Math.abs(pf - due) < 60e3, 'released at the first moment both clocks agree');
+    assert.match(released, /^New questions come at midnight Pacific from \w+ \d+, \d+:\d\d [AP]M Pacific\.$/);
+    assert.match(await goLive('1-before-setup.sql'), /^Not held/, 'and holding again afterwards never moves the day back');
+  } finally {
+    await admin('update verd_private.clock set pacific_from = $1', [saved]);
+  }
+});
+
 test('across the switch no day goes back or is skipped, the open question lasts 32 hours, and the countdown is right', async () => {
   const saved = (await one('select pacific_from from verd_private.clock')).pacific_from;
   try {
