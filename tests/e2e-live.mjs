@@ -422,7 +422,9 @@ test('posting stays closed until Verd has a moderator, even for someone signed i
   await p.fill('#suName', 'verdmod'); await p.waitForSelector('#suDone:not([disabled])');
   await p.click('#suDone'); await p.waitForSelector('#signup', { state: 'hidden' });
   assert.match(await p.innerText('#toast'), /You're @verdmod\. Your streak is saved\./);
-  assert.match(await p.innerText('#account'), /@verdmod[\s\S]*Signed in with Google\./);
+  // The account section asks the database for the new @name just after the toast, so it can take a moment.
+  await p.waitForFunction(() => /@verdmod[\s\S]*Signed in with Google\./.test(document.getElementById('account').innerText), null, { timeout: 5000 })
+    .catch(async () => assert.fail('the account section never showed @verdmod: ' + await p.innerText('#account')));
   const uid = await uidOf(p), u = (await fake.pool.query('select is_anonymous, email from auth.users where id = $1', [uid])).rows[0];
   assert.deepEqual(u, { is_anonymous: false, email: 'mod@verd.test' });
   assert.equal((await fake.pool.query('select born from public.profiles where id = $1', [uid])).rows[0].born, (new Date().getUTCFullYear() - 40) * 12 + 2, 'the age from this phone is kept with the account');
