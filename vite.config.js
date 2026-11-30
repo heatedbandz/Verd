@@ -21,8 +21,9 @@ export function guard(env, target = process.env.VERCEL_ENV || "local"){   // pro
     throw new Error("VITE_SUPABASE_KEY is a secret key. The page only ever gets the publishable key (sb_publishable_...) from Project Settings > API Keys.");
 }
 
-// Linked by their plain names, so they're copied as they are.
-const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js"];
+// Linked by their plain names, so they're copied as they are. moved.html is where Verd's old address sends people
+// on their way in (it has its own rules for what it may load, in the page).
+const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js", "moved.html", "moved.js"];
 
 // The page's rules for what it may load. The inline script that paints today's question is allowed by its hash,
 // so no other inline script can run. Pictures are data: and blob: URLs made on the phone.

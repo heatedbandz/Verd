@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { guard } from '../vite.config.js';
 
-const SHIPPED = ['index.html', 'app.js', 'core.js', 'sw.js'];
+const SHIPPED = ['index.html', 'app.js', 'core.js', 'sw.js', 'moved.html', 'moved.js',
+  'forward/index.html', 'forward/404.html', 'forward/carry.html', 'forward/hop.js', 'forward/app.js', 'forward/sw.js'];
 const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 
 test('no notifications of any kind: no push, no notification permission, no badge number on the app icon', () => {

@@ -28,6 +28,15 @@ The `main` branch is the live site, served by GitHub Pages as is. From v2 (this 
   - The service role (secret) key is never needed and never goes anywhere in this repo. A build refuses one in `VITE_SUPABASE_KEY`.
 - `build.sh` only makes `app.html`, a single-file copy for the claude.ai preview. The website doesn't need it.
 
+### The old address
+
+Verd started at https://heatedbandz.github.io/Verd/, and that address stays up for everyone who has it saved, on a home screen or in a shared link. `.github/workflows/pages.yml` decides what it serves, so merging into `main` never changes it by accident:
+
+- Until the switch, the old Verd exactly as it was (commit `e96c73b`, the last version before v2).
+- After it, `forward/`: every page there sends people on to the new address, keeping the link they opened (a day's results, an invite). A phone that used Verd there saved its sign-in, answers, streak and friends on that address, so it brings them along: the new site's `moved.html` asks the old address for them (`forward/carry.html`) when it has nothing saved yet, and takes in only a copy it asked for itself, in that same tab. The old offline copy on phones (`forward/sw.js`) deletes itself. Nothing at the old address uses the sign-in or the database again.
+- The switch: set the repository variables `PAGES_MODE` to `forward` and `VERD_ADDRESS` to the new address, then run the workflow. Switching back is the same. GitHub Pages has to deploy from GitHub Actions (Settings > Pages > Source).
+- One limit: an iPhone keeps a home-screen web app's saved data apart from Safari's. Someone with the old Verd on their home screen keeps their streak by opening that same icon, which now opens the new site. A new icon for the new address starts fresh, unless they've signed in with Google.
+
 ## Tests
 
 `tests/` has the database attack tests, the browser tests and the live checks. See `PLAN.md` for what each proves. `cd tests && npm install`, then `node --test <file>`. The database tests need Postgres 14 or newer (`DATABASE_URL`, default `postgres://postgres:postgres@localhost:5432/postgres`).
@@ -35,6 +44,7 @@ The `main` branch is the live site, served by GitHub Pages as is. From v2 (this 
 - The local tests never reach the real database: they run the real `setup.sql` in a throwaway local Postgres behind a stand-in for Supabase (`tests/fake-supabase.mjs`), and `tests/serve.mjs` blanks the site's own settings.
 - `tests/e2e-v2.mjs` covers what v2 adds: keeping your streak with an @name (nothing is lost when the anonymous account becomes a Google one), the Day 1 card, short phones, share pages and their pictures, live counts, anonymous stats and the bot check.
 - `tests/e2e-friends.mjs` covers the friends screens: the list from the database, finding people by their exact @name (with its hourly limit), friends' answers next to everyone's (a private friend's pick never reaches the phone, and strangers never show), remove, block, unblock, report, take back and Not now, the QR code (read back with a QR reader), the nudge, the analytics events, and the moderator's list of reported people (with why, never who reported them) and its 7-day block.
+- `tests/e2e-move.mjs` covers the move from the old address, with two local sites standing in for the old and new addresses: a phone that used the real old Verd comes over with the same account, its answers, 4-day streak, name and friends, and its old offline copy removes itself; links opened at the old address still work; new visitors go straight through; nothing already on the new site is replaced; and a made-up link carrying someone else's sign-in, or a copy meant for another tab, is ignored.
 - `node tests/walkthrough.mjs <folder>` builds the real site, opens it at iPhone size and walks from opening Verd to having an @name: it counts the taps, takes a screenshot at each step and lists everything the console said. `node tests/walkthrough.mjs <folder> friends` does the same for a brand-new phone that opens a friend's invite link, joins, and sees what that friend picked.
 - `node tests/live-rls.mjs` attacks the real database with the public key, and every attack must be denied. `node tests/live-smoke.mjs` opens the app against it without answering. Neither casts a vote. To test what a signed-in person can't do, `live-rls` signs in once per run, which leaves one empty anonymous user marked `verd_check` in Supabase's Users list. Verd's numbers only count votes, so these never show up.
 - `tests/test-project.mjs` runs the same kind of checks against the test project (see `.env.example`).

@@ -21,6 +21,7 @@ export const PACIFIC_ALREADY = "update verd_private.clock set pacific_from = '-i
 export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = 'sb_publishable_test-key' }) {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 4 });
   const tokens = new Map(), refresh = new Map(), calls = [], signups = [];
+  const from = [];   // which site each request came from (its Origin header), with what it asked for
   const flows = new Map(), codes = new Map();   // Google sign-ins under way, and one-time codes waiting for their verifier
   let offline = false, google = true, manualLinking = true;
   const issue = (uid, anonymous = true) => {
@@ -89,6 +90,7 @@ export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = '
     const args = raw ? JSON.parse(raw) : {};
     const url = new URL(req.url, 'http://x');
     calls.push(req.method + ' ' + url.pathname);
+    from.push((req.headers.origin || '-') + ' ' + req.method + ' ' + url.pathname);
     let out = { status: 404, body: { message: 'not found' } };
     // The browser goes to these itself, so like Supabase they need no key.
     if (req.method === 'GET' && url.pathname === '/auth/v1/authorize') {
@@ -141,7 +143,7 @@ export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = '
   });
   await new Promise(r => server.listen(port, r));
   return {
-    url: `http://localhost:${port}`, anonKey, calls, signups, pool,
+    url: `http://localhost:${port}`, anonKey, calls, from, signups, pool,
     userOf: token => tokens.get(token) || null,
     // A signed-in session for an account a test made, in the shape the app keeps it (es_sb).
     sessionFor(uid, anonymous = true) { const s = issue(uid, anonymous); return JSON.stringify({ at: s.access_token, rt: s.refresh_token, exp: s.expires_at }); },

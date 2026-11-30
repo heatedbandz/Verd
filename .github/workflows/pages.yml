@@ -1,0 +1,68 @@
+name: Old address
+# What https://heatedbandz.github.io/Verd/ serves. Verd itself runs on Vercel now; this address stays up for
+# everyone who has it saved, on their home screen or in a link someone shared.
+#
+# Until the switch it serves the old Verd exactly as it was before v2 (commit e96c73b, the last old version on
+# main), so merging v2 into main changes nothing here. After the switch it serves forward/ instead: every page
+# sends people on to the new address, and a phone that used Verd here brings its sign-in, answers, streak and
+# friends with it (forward/hop.js, and moved.js on the new site). Switching back is the same two steps.
+#
+# The switch is two repository variables (Settings > Secrets and variables > Actions > Variables), then running
+# this workflow (Actions > Old address > Run workflow):
+#   PAGES_MODE    forward   (anything else, or unset, serves the old Verd)
+#   VERD_ADDRESS  the new address, like https://verd.example.app/ (https, ending in /)
+# GitHub Pages must deploy from GitHub Actions (Settings > Pages > Source), not from a branch.
+on:
+  push:
+    branches: [main]
+    paths: [forward/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    name: Put the old address up
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      OLD_VERD: e96c73bda009a7a256af202057d5a31de797bb8d
+      MODE: ${{ vars.PAGES_MODE }}
+      NEW_ADDRESS: ${{ vars.VERD_ADDRESS }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Put the site together
+        run: |
+          set -euo pipefail
+          mkdir site
+          if [ "$MODE" = "forward" ]; then
+            if ! printf '%s' "$NEW_ADDRESS" | grep -Eq '^https://[a-z0-9.-]+\.[a-z]{2,}/$'; then
+              echo "VERD_ADDRESS has to be the new address, like https://verd.example.app/ (https, ending in /)."; exit 1
+            fi
+            cp forward/index.html forward/404.html forward/carry.html forward/hop.js forward/app.js forward/sw.js site/
+            # The old page's other code, its manifest and icons, as they were: a phone holding an old copy of the
+            # page still finds them, and its home-screen icon keeps working.
+            git archive "$OLD_VERD" core.js manifest.webmanifest icons | tar -x -C site
+            sed -i "s#__NEW_ADDRESS__#$NEW_ADDRESS#g" site/index.html site/404.html site/carry.html site/hop.js
+            if grep -rl "__NEW_ADDRESS__" site; then echo "The new address is missing from the files above."; exit 1; fi
+            echo "Serving the forwarder to $NEW_ADDRESS"
+          else
+            git archive "$OLD_VERD" | tar -x -C site
+            echo "Serving the old Verd as it was ($OLD_VERD)"
+          fi
+          touch site/.nojekyll
+          find site -type f | sort | head -50
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
