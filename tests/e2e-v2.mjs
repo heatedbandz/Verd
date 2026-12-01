@@ -43,6 +43,8 @@ async function page({ init = {}, path = '', edit = js => js, routes = [], timezo
   await p.goto(site + '/verd/' + path); await p.waitForSelector('.slide[data-id=daily] .ans'); await p.waitForTimeout(500);
   return { p, ctx, errors };
 }
+// Settings: the gear on Me. Sign-in, the question queue, stats and deleting your account are there.
+const settings = async p => { await p.click('#navMe'); await p.click('#meGear'); await p.waitForSelector('#settings:not([hidden])'); };
 const tap = async (p, i = 0) => {
   const b = await p.$$('.slide[data-id=daily] .ans:not(:disabled)'); await b[i].click();
   const g = await p.waitForSelector('[data-guess]', { timeout: 1500 }).catch(() => null); if (g) await g.click();
@@ -120,7 +122,9 @@ test('answering anonymously, then getting an @name, keeps every answer and the s
   assert.equal(prof.born, (new Date().getUTCFullYear() - 30) * 12 + 3, 'the age from this phone went with the account');
   assert.equal(await p.innerText('#chipN'), '3');
   assert.equal(await p.innerText('#navFace'), '🦊', 'your picture on the Me button');
-  await p.click('#navMe'); await p.waitForSelector('#ident:not([hidden])');
+  await p.click('#navMe'); await p.waitForFunction(() => document.getElementById('profName').textContent === '@streaker');
+  assert.equal(await p.innerText('#profSub'), 'Only you see your answers', 'Me shows who you are and who sees your answers');
+  await p.click('#meGear'); await p.waitForSelector('#ident:not([hidden])');
   assert.match(await p.innerText('#account'), /@streaker[\s\S]*Only you see your answers/);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -195,7 +199,7 @@ test('deleting your account: it asks first, then the account and its answers are
   const a = await account({ days: [day(today, -1)] });
   const { p, ctx, errors } = await page({ init: a.init });
   await tap(p, 0); await p.waitForTimeout(800);
-  await p.click('#navMe'); await p.waitForSelector('#delAcct:not([hidden])');
+  await settings(p); await p.waitForSelector('#delAcct:not([hidden])');
   await p.click('#delAcct'); await p.waitForSelector('#acct:not([hidden])');
   assert.match(await p.innerText('#acct'), /Delete your account\?[\s\S]*removed for good, on every phone\. This can't be undone\./);
   await p.click('#aclose');
@@ -216,13 +220,19 @@ test('deleting your account: it asks first, then the account and its answers are
 
 // ---------- The editors' queue ----------
 
-test('editors fill days to come from Me, and can take one back off', async () => {
+test('editors fill days to come from Settings, and can take one back off', async () => {
   const a = await account({ real: true, email: 'editor@verd.test' });
   await fake.pool.query('insert into public.editors (user_id) values ($1)', [a.id]);
   const { p, ctx, errors } = await page({ init: a.init });
-  await p.click('#navMe'); await p.waitForSelector('#queue:not([hidden])');
+  await settings(p); await p.waitForSelector('#queue:not([hidden])');
   await p.waitForFunction(() => document.getElementById('queueNote').textContent);
   assert.match(await p.innerText('#queueNote'), /days? (is|are) ready from tomorrow|Nothing is queued for tomorrow yet/);
+  // The bank runs months ahead, so the list starts with the next 14 days and the rest is one tap away.
+  const planned = (await fake.pool.query('select count(*)::int as n from public.questions where active_date > $1', [today])).rows[0].n;
+  assert.ok(planned > 14, 'the bank runs well ahead: ' + planned);
+  assert.equal(await p.locator('#queueList .qrow').count(), 14);
+  assert.equal(await p.innerText('#queueMore'), 'Show all ' + planned + ' days');
+  // A day far down the list shows once it's queued.
   const d = day(today, 90);
   await p.fill('#qday', d); await p.fill('#qtext', 'Would you rather   have a robot or a dragon?'); await p.fill('#qanswers', 'Robot, Dragon');
   await p.selectOption('#qtopic', 'future');
@@ -353,7 +363,7 @@ test('anonymous stats: asked first in Europe, nothing loads before a yes, a no s
   await no.p.reload(); await no.p.waitForTimeout(3500);
   assert.equal(await no.p.$eval('#stats', e => e.hidden), true, 'a no is kept');
   assert.equal(loads, 0);
-  await no.p.click('#navMe'); await no.p.waitForFunction(() => document.getElementById('statsSet').textContent);
+  await settings(no.p); await no.p.waitForFunction(() => document.getElementById('statsSet').textContent);
   assert.equal(await no.p.innerText('#statsSet'), 'Anonymous stats are off. Turn on');
   assert.deepEqual(no.errors, []);
   await no.ctx.close();
@@ -372,7 +382,7 @@ test('anonymous stats: asked first in Europe, nothing loads before a yes, a no s
   const q = await yes.p.innerText('.slide[data-id=daily] h2'), sent = JSON.stringify(layer), uid = await uidOf(yes.p);
   for (const secret of [q, uid, 'K7MPX2', '@']) assert.ok(!sent.includes(secret), 'sent ' + secret);
   for (const [, , params] of events) for (const v of Object.values(params || {})) assert.ok(typeof v === 'number' || /^[a-z_]{1,20}$/.test(v), 'only numbers and one-word labels: ' + v);
-  await yes.p.click('#navMe'); await yes.p.waitForFunction(() => document.getElementById('statsSet').textContent);
+  await settings(yes.p); await yes.p.waitForFunction(() => document.getElementById('statsSet').textContent);
   assert.equal(await yes.p.innerText('#statsSet'), 'Anonymous stats are on. Turn off');
   await yes.p.click('#statsSet');
   assert.equal(await yes.p.innerText('#statsSet'), 'Anonymous stats are off. Turn on');
@@ -391,7 +401,7 @@ test('anonymous stats: asked first in Europe, nothing loads before a yes, a no s
   const kid = await page({ init: { ...init, es_born: JSON.stringify(yearsAgo(11)), es_country: JSON.stringify('US') }, edit, routes: [gtag], timezoneId: 'America/Chicago' });
   await tap(kid.p, 0); await kid.p.waitForTimeout(3000);
   assert.equal(loads, 0, 'nothing for someone under 13');
-  await kid.p.click('#navMe'); await kid.p.waitForSelector('#me:not([hidden])'); await kid.p.waitForTimeout(200);
+  await settings(kid.p); await kid.p.waitForTimeout(200);
   assert.equal(await kid.p.$eval('#statsSet', e => e.hidden), true);
   await kid.ctx.close();
 });

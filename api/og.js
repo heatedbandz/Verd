@@ -1,11 +1,11 @@
-// The preview picture for a day's share page: /api/og?d=<day>. 1200 by 630, the day's colours, its number,
+// The preview picture for a day's share page: /api/og?d=<day>. 1200 by 630, the daily question's navy, its number,
 // the question and its answers. Never the results: those wait until you've answered.
 // Drawn with satori (layout to SVG) and resvg (SVG to PNG), both running here with no browser.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import satori from "satori";
 import { Resvg, initWasm } from "@resvg/resvg-wasm";
-import { question, isDay, colorOf, LONG, SHORT } from "./_verd.js";
+import { question, isDay, QUESTION_COLORS, LONG, SHORT } from "./_verd.js";
 
 const require = createRequire(import.meta.url);
 const font = w => readFileSync(new URL("./_fonts/inter-" + w + ".woff", import.meta.url));
@@ -17,7 +17,7 @@ const missing = () => new Response("Not found", { status: 404, headers: { "conte
 
 // The picture for one question, as PNG bytes. Exported for the tests.
 export async function draw(q){
-  const [c0, c1] = colorOf(q.n), long = q.text.length;
+  const [c0, c1] = QUESTION_COLORS, long = q.text.length;
   const size = long > 125 ? 44 : long > 110 ? 50 : long > 80 ? 58 : long > 50 ? 66 : 76;
   const pill = t => h("div", { display: "flex", alignItems: "center", height: 76, padding: "0 34px", borderRadius: 38, background: "rgba(255,255,255,0.16)",
     border: "2px solid rgba(255,255,255,0.22)", fontSize: 32, fontWeight: 600, color: "#ffffff", marginRight: 16, marginBottom: 16 }, t);

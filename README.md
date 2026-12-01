@@ -2,7 +2,7 @@
 
 **What's the Verd?** One question a day for the whole planet. Answer in ten seconds, then see how the world answered.
 
-- `index.html` is the page: markup, all the CSS (built on design tokens at the top of the stylesheet), and the questions and colours in one JSON block (`#verd-data`). A tiny inline script uses that block to paint today's question before the code arrives. Another, in the head, picks the opening ("what's the VERDict", with VERD stamped down like a ruling): the whole thing, about 1.5 seconds, the first time Verd opens each day (Los Angeles time), a short one after that, and none with Reduce Motion on.
+- `index.html` is the page: markup, all the CSS (built on design tokens at the top of the stylesheet), and the questions and colours in one JSON block (`#verd-data`): the questions (the same list as the database's `questions` table), Verd's two house colours (`house`: navy for questions, graphite for people) and the palette people pick for their own posts (`colors`, whose order never changes). A tiny inline script uses that block to paint today's question before the code arrives. Another, in the head, picks the opening ("what's the VERDict", with VERD stamped down like a ruling): the whole thing, about 1.5 seconds, the first time Verd opens each day (Los Angeles time), a short one after that, and none with Reduce Motion on.
 - `app.js` is the app, loaded as an ES module. Beside it:
   - `core.js` holds the rules for what the numbers allow Verd to say (minimum sample sizes, roll-up, every verdict line) and the day clock (Pacific days, which question is on which day). It has no screen code, so `tests/core.test.mjs` runs it in Node.
   - `analytics.js` is anonymous stats (Google Analytics 4, events only, no personal data). In the EU, the UK and Switzerland it asks first, and it never runs for anyone under 13.
@@ -13,7 +13,8 @@
 - `manifest.webmanifest`, `icons/` and `splash/` make Verd installable, with launch screens for every current iPhone. If the logo changes, `node tools/make-icons.mjs` redraws them all.
 - `api/` holds the two server pieces, which run on Vercel: `share.js` makes each day's share page (`/q/<day>`, for link previews in Messages, WhatsApp and the like) and `og.js` draws its 1200 x 630 picture (the question and its answers, never the results).
 - `setup.sql` creates the Supabase database. Its top lists the setup steps, including the ones that switch on posting. `supabase/migrations/` has the same changes step by step.
-- Posting (people's own yes or no questions) is built but stays off on the public site until a parent switches on Google sign-in and becomes the moderator. Every post and comment waits for review, unless the database owner switches on `auto_approve`. See **Posting** and **Next single step** in `PLAN.md`.
+- Posting (people's own yes or no questions) is built but stays off on the public site until a parent switches on Google sign-in and becomes the moderator. Every post and comment waits for review, unless the database owner switches on `auto_approve`. Photo posts go to friends only and are on for everyone who can post; `photos_paused` in `app_config` is the emergency stop. See **Posting**, **Photo posts for friends** and **Next single step** in `PLAN.md`.
+- The Me tab is you, your streak, friends, badges and your own posts. Its gear opens Settings: sign-in, your name, who sees your answers, your place, stats, deleting your account, and the moderator's Review and Question queue.
 
 ## Building and hosting
 

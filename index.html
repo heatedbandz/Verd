@@ -97,6 +97,7 @@
   --dur-intro:1500ms; --dur-intro-s:600ms;   /* the opening, whole and short (the script at the top of the page has them too) */
   --go:#2bd98a; --go-ring:rgba(43,217,138,.28); --go-ink:#3fe39a; --go-tint:#123323; --bad-ink:#ff8a7a;
   --dark:#161616; --dark-2:#202020; --dark-3:#262626; --dark-ink:#f4f4f2; --dark-muted:#a3a39d; --dark-btn:#0b0b0b;
+  --face:#2b3039;   /* behind every emoji and initial: one calm colour, so the emoji is the colour */
   --tap:44px; --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
   --gut-l:max(var(--s5),env(safe-area-inset-left,0px)); --gut-r:max(var(--s5),env(safe-area-inset-right,0px));
   --navh:calc(84px + var(--safe-b));
@@ -131,7 +132,7 @@ button{border:0;background:none;padding:0;cursor:pointer}
 /* ---------- Feed: one full-screen question per slide ---------- */
 .feed{position:absolute;inset:0;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;background:var(--feed-bg)}
 .feed::-webkit-scrollbar{display:none}
-.slide{--c0:#17181a;--c1:#000;--skeleton:var(--fill);contain:layout style paint;height:100%;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;flex-direction:column;color:var(--on-color);
+.slide{--c0:#1d3461;--c1:#0b1630;--skeleton:var(--fill);contain:layout style paint;height:100%;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;flex-direction:column;color:var(--on-color);
   padding:calc(var(--safe-t) + var(--s16)) var(--gut-r) calc(var(--navh) + var(--s3)) var(--gut-l);
   background:radial-gradient(120% 70% at 0% 0%,var(--sheen),transparent 60%),radial-gradient(90% 60% at 100% 100%,rgba(0,0,0,.28),transparent 70%),linear-gradient(165deg,var(--c0),var(--c1));background-color:var(--c1)}
 .slide::before{content:"";position:absolute;inset:0 0 auto 0;height:calc(var(--safe-t) + 110px);background:linear-gradient(180deg,rgba(0,0,0,.22),transparent);pointer-events:none}
@@ -241,7 +242,36 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .page{position:absolute;inset:0;z-index:5;background:var(--bg);color:var(--ink);overflow-y:auto;overscroll-behavior:contain;animation:rise var(--dur-2) var(--ease-out) both}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .me{padding:calc(var(--safe-t) + var(--s6)) var(--gut-r) calc(var(--navh) + var(--s7)) var(--gut-l);display:flex;flex-direction:column;gap:var(--s7)}
-.me header{display:flex;justify-content:space-between;align-items:baseline}
+.me header{display:flex;justify-content:space-between;align-items:center;min-height:var(--tap)}
+/* Me: you, your streak, your friends, badges and posts. Settings: everything you set up or change. */
+.gear,.back{position:relative;flex:none;width:var(--tap);height:var(--tap);display:grid;place-items:center;border-radius:50%;color:var(--ink);margin-right:calc(var(--s2) * -1)}
+.gear svg,.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.me header #meta{margin-left:auto;margin-right:var(--s1)}
+.back{margin:0 0 0 calc(var(--s3) * -1)}
+.sets header{justify-content:flex-start;gap:var(--s1)}
+.sets header h2{margin:0;flex:1;font-size:var(--t-2xl);font-weight:800;letter-spacing:-.03em}
+.prof{display:flex;align-items:center;gap:var(--s4)}
+.prof>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.prof b{font-size:var(--t-2xl);font-weight:800;letter-spacing:-.03em;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prof small{font-size:var(--t-md);color:var(--muted)}
+.face.lg{width:64px;height:64px;font-size:34px}
+.face.lg svg{width:30px;height:30px}
+.card.stats{gap:var(--s4);padding:var(--s5) var(--s4) var(--s4)}
+.card.stats .trio{border-top:1px solid var(--line);padding-top:var(--s4)}
+.addname{display:flex;flex-direction:column;gap:var(--s3);padding-bottom:var(--s1)}
+.addf .mycode{gap:var(--s3)}
+.addf .mycode .flabel{margin:0;flex:none;color:var(--muted);font-weight:600}
+.addf .mycode .code{font-size:var(--t-xl)}
+.addmore{border-top:1px solid var(--line);margin-top:var(--s1)}
+.addmore>*{box-sizing:border-box}   /* what's inside <details> doesn't inherit it from the page */
+.addmore summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:var(--tap);padding-top:var(--s2);font-size:var(--t-md);font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.addmore summary::-webkit-details-marker{display:none}
+.addmore summary::after{content:"";flex:none;width:8px;height:8px;margin-right:var(--s1);border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-2px) rotate(45deg);transition:transform var(--dur-1) var(--ease-out)}
+.addmore[open] summary::after{transform:translateY(2px) rotate(-135deg)}
+.addmore summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r1)}
+.addmore form{display:flex;flex-direction:column;gap:var(--s3);padding-top:var(--s2)}
+.addmore form+form{border-top:1px solid var(--line);margin-top:var(--s4);padding-top:var(--s4)}
+.setfoot{gap:var(--s4)}
 .me .brand i,.sec h3 i{color:var(--accent);font-style:normal}
 .hero-n{display:flex;align-items:baseline;gap:var(--s3)}
 .hero-n b{font-size:var(--t-hero);font-weight:800;letter-spacing:-.07em;line-height:.9}
@@ -379,6 +409,7 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .rphotos.open .rtap{display:none}
 .racts .lnk{margin:0}
 .lnk{font-size:var(--t-sm);color:var(--muted);text-decoration:underline;text-underline-offset:3px;flex:none;min-height:var(--tap);padding:0 var(--s2);margin:-12px calc(var(--s2) * -1)}
+.qmore{margin:0 calc(var(--s2) * -1)}
 #shareBox{width:100%;min-height:110px;background:var(--surface);border:0;border-radius:var(--r2);padding:var(--s3);font-size:var(--t-md)}
 .ssubt{font-size:var(--t-sm);color:var(--muted);font-weight:500;margin-top:2px}
 
@@ -482,7 +513,7 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .su .tick{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--go-tint);color:var(--go-ink)}
 .su .tick svg{width:18px;height:18px;stroke-width:2.2}
 .su .who{display:flex;align-items:center;gap:var(--s3)}
-.su .face{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:30px;line-height:1;color:#fff;background:var(--c0,#5b3df5)}
+.su .face{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:30px;line-height:1;color:#fff;background:var(--face)}
 .su .face svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9}
 .su .at{font-size:var(--t-lg);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .su .at.empty{color:var(--dark-muted)}
@@ -512,9 +543,9 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .ident>div{flex:1;min-width:0;display:flex;flex-direction:column}
 .ident b{font-size:var(--t-lg);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ident small{font-size:var(--t-sm);color:var(--muted)}
-.face{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:26px;line-height:1;color:#fff;background:var(--c0,#5b3df5)}
+.face{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:26px;line-height:1;color:#fff;background:var(--face)}
 .face svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.nface{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:17px;line-height:1;background:var(--c0,#5b3df5);box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+.nface{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:17px;line-height:1;background:var(--face);box-shadow:0 0 0 2px rgba(255,255,255,.85)}
 #navMe.faced svg{display:none}
 .qrow{display:flex;align-items:flex-start;gap:var(--s3);padding:var(--s3) 0;border-top:1px solid var(--line)}
 .qrow:first-child{border-top:0}
@@ -541,13 +572,14 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .rrow svg{color:var(--muted)} .rrow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rrow .rx{color:var(--muted);font-size:var(--t-2xl);line-height:1;min-width:var(--tap);min-height:var(--tap)}
 .topics{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
-.topic{--c0:#5b3df5;--c1:#3d22c7;position:relative;height:100px;border-radius:var(--r4);padding:var(--s4);color:var(--on-color);display:flex;flex-direction:column;justify-content:flex-end;gap:2px;text-align:left;overflow:hidden;
+.topic{--c0:#1d3461;--c1:#0b1630;position:relative;height:118px;border-radius:var(--r4);padding:var(--s4);color:var(--on-color);display:flex;flex-direction:column;justify-content:flex-end;gap:2px;text-align:left;overflow:hidden;
   background:radial-gradient(120% 80% at 0% 0%,var(--sheen),transparent 60%),linear-gradient(160deg,var(--c0),var(--c1));background-color:var(--c1)}
 .topic b{font-size:var(--t-lg);font-weight:800;letter-spacing:-.03em;line-height:1.1}
 .topic small{font-size:var(--t-xs);font-weight:600}
+.topic .tsign{position:absolute;left:var(--s4);top:var(--s3);font-size:var(--t-2xl);line-height:1}
 .topic .rk{position:absolute;right:var(--s3);top:var(--s2);font-size:var(--t-3xl);font-weight:800;letter-spacing:-.06em;opacity:.38}
 .res{display:flex;gap:var(--s4);align-items:center;width:100%;padding:var(--s2) 0;text-align:left;color:var(--ink)}
-.mini{--c0:#5b3df5;--c1:#3d22c7;flex:none;width:52px;height:68px;border-radius:var(--r2);overflow:hidden;position:relative;color:var(--on-color);font-weight:800;font-size:var(--t-base);letter-spacing:-.04em;display:grid;place-items:center;
+.mini{--c0:#1d3461;--c1:#0b1630;flex:none;width:52px;height:68px;border-radius:var(--r2);overflow:hidden;position:relative;color:var(--on-color);font-weight:800;font-size:var(--t-base);letter-spacing:-.04em;display:grid;place-items:center;
   background:radial-gradient(120% 80% at 0% 0%,var(--sheen),transparent 60%),linear-gradient(160deg,var(--c0),var(--c1));background-color:var(--c1)}
 .mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .res .rb{min-width:0;flex:1}
@@ -715,6 +747,7 @@ html.vt .page{animation:none}
     <script type="application/json" id="verd-data">
 {"start":"2026-11-17",
 "colors":[["#5b3df5","#3d22c7"],["#c81e3a","#8f1230"],["#04724c","#055c3a"],["#17181a","#000000"],["#1d4ed8","#1e3a8a"],["#be185d","#9d174d"],["#b93d0a","#8a3006"],["#0c6f80","#0b5566"]],
+"house":{"question":["#1d3461","#0b1630"],"people":["#2a2e36","#111318"]},
 "questions":[
 ["Would you rather be able to fly or be invisible?",["Fly","Be invisible"],"rather"],
 ["Cats or dogs?",["Cats","Dogs"],"takes"],
@@ -730,46 +763,96 @@ html.vt .page{animation:none}
 ["Sweet or salty snacks?",["Sweet","Salty"],"food"],
 ["Would you rather speak every language or play every instrument?",["Every language","Every instrument"],"rather"],
 ["Is it okay to text while someone is talking to you?",["Sometimes","Never"],"tech"],
-["Summer or winter?",["Summer","Winter"],"takes"],
-["Would you trust a self-driving car with your life?",["Yes","Not yet"],"tech"],
-["Do you believe in aliens?",["Yes","No","Not sure"],"future"],
+["Would you want to know what everyone really thinks of you?",["Tell me","I'd rather not"],"life"],
+["Would you ride in a car with no steering wheel?",["Get in","No way"],"tech"],
+["If aliens sent Earth a message, should we answer?",["Answer them","Stay quiet"],"future"],
 ["Would you give up your phone for a month for $10,000?",["Easily","No chance"],"money"],
-["Books or movies?",["Books","Movies"],"takes"],
-["Should everyone learn to code at school?",["Yes","No"],"school"],
-["Would you rather be famous or rich?",["Famous","Rich"],"rather"],
-["Do you shower in the morning or at night?",["Morning","Night"],"life"],
+["Rich and unknown, or famous and broke?",["Rich and unknown","Famous and broke"],"rather"],
+["Is it ever okay to read someone else's texts?",["Sometimes","Never"],"life"],
+["Should kids get paid for good grades?",["Pay them","No way"],"school"],
+["Would you take a pill so you never need sleep again?",["Give me the pill","I love sleep"],"future"],
 ["Would you rather explore space or the deep ocean?",["Space","Deep ocean"],"rather"],
-["Is cereal a soup?",["Yes","No"],"food"],
-["Would you rather never use social media again or never watch TV again?",["No social media","No TV"],"rather"],
-["Do you think AI will make life better overall?",["Better","Worse","Not sure"],"tech"],
-["Would you rather have no homework or no exams?",["No homework","No exams"],"school"],
-["Tea or coffee?",["Tea","Coffee","Neither"],"food"],
-["Would you live 200 years if you could?",["Yes","No"],"future"],
-["Would you rather be the funniest or the smartest person in the room?",["Funniest","Smartest"],"rather"],
+["Would you eat a burger grown in a lab?",["I'd try it","Gross"],"food"],
+["Have you ever faked being sick to skip school?",["Guilty","Never"],"school"],
+["Will AI make your life better or worse?",["Better","Worse","Not sure"],"tech"],
+["Would you rather have 1 best friend or 50 good friends?",["1 best friend","50 good friends"],"rather"],
+["$1,000 today or $1,500 a year from now?",["Today","Wait a year"],"money"],
+["Would you live to 200 if nobody you love could?",["I'd do it","Not without them"],"future"],
+["Would you tell your best friend a hard truth that could end the friendship?",["Tell them","Keep quiet"],"life"],
 ["Should the minimum age for social media be 16?",["Yes","No"],"tech"],
-["Do you make your bed every morning?",["Yes","No"],"life"],
-["Would you rather time travel to the past or the future?",["Past","Future"],"rather"],
-["Is it better to rent or to own a home?",["Rent","Own"],"money"],
+["Would you rather have no homework or no exams?",["No homework","No exams"],"school"],
+["Do you tell people when they have food in their teeth?",["I tell them","I stay quiet"],"life"],
+["Would you give up music forever for $1 million?",["Take the money","Keep my music"],"music"],
 ["Would you eat bugs to save the planet?",["Yes","No"],"food"],
-["Do you sleep with socks on?",["Yes","No"],"life"],
-["Would you rather work from home or in an office?",["Home","Office"],"rather"],
+["Would you let an AI pick your future job?",["Let it pick","I'll decide"],"tech"],
+["Would you rather never be cold again or never be hot again?",["Never cold","Never hot"],"rather"],
 ["Should we bring back extinct animals like the mammoth?",["Yes","No"],"future"],
 ["Would you rather have a rewind button or a pause button for your life?",["Rewind","Pause"],"rather"],
 ["Are you happier today than a year ago?",["Happier","Same","Less happy"],"life"],
-["Is water wet?",["Yes","No"],"takes"],
-["Pancakes or waffles?",["Pancakes","Waffles"],"food"],
+["Is it okay to regift a present?",["Totally fine","Never"],"takes"],
 ["Would you rather talk to animals or read minds?",["Talk to animals","Read minds"],"rather"],
+["Do you check your phone within 5 minutes of waking up?",["Guilty","Not me"],"tech"],
 ["Is it rude to leave someone on read?",["Rude","It's fine"],"tech"],
+["Will next year be better than this one?",["Better","Worse","Same"],"life"],
+["Have you ever kept a New Year's resolution all year?",["I have","Never"],"life"],
 ["Would you rather be 5 years older or 5 years younger?",["Older","Younger"],"rather"],
-["Would you want to know your future job right now?",["Tell me","Surprise me"],"future"],
-["Does ketchup go in the fridge or the cupboard?",["Fridge","Cupboard"],"food"],
 ["Is it okay to recline your seat on a plane?",["Go for it","Never"],"takes"],
 ["Should phones be banned in class?",["Ban them","Keep them"],"school"],
 ["Can money buy happiness?",["Yes","No","A little"],"money"],
-["Big city or small town?",["Big city","Small town"],"life"],
+["Would you move to another country alone for a year?",["Pack my bags","Stay home"],"life"],
 ["Would you get a brain chip that lets you learn anything instantly?",["Sign me up","No way"],"future"],
 ["Is it worth paying more for a brand name?",["Worth it","Never"],"money"],
-["Would you take a 4-day school week with longer days?",["Take it","Keep 5 days"],"school"]
+["Would you take a 4-day school week with longer days?",["Take it","Keep 5 days"],"school"],
+["Best player on a losing team, or worst player on a winning team?",["Best on a losing team","Worst on a winning team"],"sports"],
+["Should tipping be replaced with higher prices?",["Ditch tipping","Keep tipping"],"money"],
+["Would you rather have a photographic memory or forget anything you want?",["Photographic memory","Forget on command"],"rather"],
+["Is it cheating to use AI on homework?",["Cheating","Smart","Depends"],"school"],
+["Would you trade one year of your life for $1 million?",["Deal","No deal"],"money"],
+["Should zoos exist?",["Yes","No","Only for rescues"],"takes"],
+["Would you fight 1 horse-sized duck or 100 duck-sized horses?",["1 horse-sized duck","100 duck-sized horses"],"rather"],
+["Is it ever okay to lie to protect someone's feelings?",["Yes","No","Depends"],"life"],
+["Should the voting age be 16?",["Lower it to 16","Keep it at 18"],"takes"],
+["Would you rather always be 10 minutes late or 20 minutes early?",["Always late","Always early"],"rather"],
+["Should schools teach taxes instead of algebra?",["Teach taxes","Keep algebra"],"school"],
+["Would you trust a robot doctor over a human one?",["Robot doctor","Human doctor"],"tech"],
+["Unlimited free flights or unlimited free food?",["Free flights","Free food"],"rather"],
+["Would you survive a zombie apocalypse?",["Easily","Not a chance"],"takes"],
+["Do you secretly judge people by their music taste?",["Guilty","Never"],"music"],
+["Would you rather lose your sense of taste or smell?",["Taste","Smell"],"rather"],
+["Should cash disappear for good?",["Go cashless","Keep cash"],"money"],
+["Would you go to space if the ticket was free?",["Book it","I'll stay here"],"future"],
+["Are athletes paid too much?",["Way too much","They earn it"],"sports"],
+["Would you rather be the smartest person alive or the happiest?",["Smartest","Happiest"],"rather"],
+["Would you stay friends with someone who's rude to waiters?",["Stay friends","I'm out"],"life"],
+["Would you rather see 10 minutes into the future or 100 years?",["10 minutes","100 years"],"future"],
+["A job you love that pays little, or one you hate that pays a lot?",["The job I love","The big paycheck"],"money"],
+["Should video games be in the Olympics?",["Add them","Keep them out"],"sports"],
+["Super strength or super speed?",["Strength","Speed"],"rather"],
+["Are you smarter than most people?",["Yes","No","About the same"],"life"],
+["Would you rather give up sweets or fast food forever?",["Sweets","Fast food"],"food"],
+["Would you clone yourself if you could?",["Clone me","One of me is enough"],"future"],
+["Win the lottery or live twice as long?",["The lottery","Twice as long"],"money"],
+["Should school uniforms be required?",["Require them","Wear what we want"],"school"],
+["Have you ever pretended to text to avoid someone?",["Guilty","Never"],"life"],
+["Would you go on a reality show for $100,000?",["Sign me up","Never"],"money"],
+["Should you be able to see who looked at your profile?",["Show me","Keep it private"],"tech"],
+["Really good at one thing, or pretty good at everything?",["One thing","Everything"],"rather"],
+["Would you eat the same meal every day for a year for $50,000?",["Deal","No deal"],"food"],
+["Is Valentine's Day overrated?",["Overrated","Love it"],"takes"],
+["Should kids under 13 have phones?",["Yes","Not yet"],"tech"],
+["Would you rather live 100 years in the past or 100 years in the future?",["The past","The future"],"future"],
+["Is it okay to cheat at a board game if nobody notices?",["If nobody notices","Never"],"takes"],
+["Should parents be able to see their kids' location?",["Yes","No"],"tech"],
+["Main character or funny sidekick?",["Main character","The sidekick"],"rather"],
+["Know every test answer, or never take a test again?",["Every answer","No more tests"],"school"],
+["Would you give up your favorite food forever to never get sick again?",["Deal","Keep my food"],"food"],
+["Will humans ever meet aliens?",["Yes","No","Already have"],"future"],
+["$1 million, or your dream job guaranteed?",["$1 million","Dream job"],"money"],
+["Should every country share one language?",["One language","Keep them all"],"takes"],
+["Would you rather be a kid forever or an adult right now?",["Kid forever","Adult now"],"rather"],
+["Do you listen to music while you study?",["Always","Sometimes","Never"],"music"],
+["Which matters more: being liked or being respected?",["Liked","Respected"],"life"],
+["Would you rather change one thing about the world or one thing about yourself?",["The world","Myself"],"rather"]
 ]}
     </script>
     <script>
@@ -792,7 +875,7 @@ html.vt .page{animation:none}
     b = Object.keys(rows).map(Number).filter(function(d){ return d < n; }).sort(function(x, y){ return x - y; });
     q = rows[n] || (b.length ? rows[b[(n - b[0]) % b.length]] : D.questions[0]);
   }
-  var c = D.colors[((n % D.colors.length) + D.colors.length) % D.colors.length], mine = null;
+  var c = D.house.question, mine = null;
   try{ var v = (get("myVotes") || {})[key]; if (v) mine = v.choice; }catch(e){}
   var E = function(t, k, x){ var e = document.createElement(t); if (k) e.className = k; if (x != null) e.textContent = x; return e; };
   var s2 = E("section", "slide"), bd = E("div", "sbody"), a = E("div", "answers" + (q[1].length > 2 ? " stack" : "") + (mine != null ? " wait" : "")), f = E("div", "sfoot");
@@ -817,21 +900,18 @@ html.vt .page{animation:none}
     </div>
 
     <section class="page me" id="me" hidden>
-      <header><div class="brand">verd<i>.</i></div><span class="note" id="meta"></span></header>
-      <div class="card acct" id="account" hidden>
-        <div class="clabel">Account</div>
-        <div class="ident" id="ident" hidden><span class="face" id="meFace" aria-hidden="true"></span><div><b id="meName"></b><small id="meWho"></small></div><button class="b2 soft" id="meEdit" type="button">Edit</button></div>
-        <p class="note" id="acctNote"></p>
-        <div><button class="b2" id="acctBtn">Get my @name</button></div>
-      </div>
-      <div>
+      <header><div class="brand">verd<i>.</i></div><span class="note" id="meta"></span><button class="gear" id="meGear" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></header>
+      <div class="prof" id="prof"><span class="face lg" id="profFace" aria-hidden="true"></span><div><b id="profName">You</b><small id="profSub"></small></div></div>
+      <div class="card stats">
+        <div>
         <div class="hero-n"><b id="streak">0</b><span>day streak</span></div>
         <p class="note" id="streakNote"></p>
       </div>
-      <div class="trio">
+        <div class="trio">
         <div><b id="otype">–</b><small id="otypeNote">your opinion type</small></div>
         <div><b id="agree">–</b><small>with the majority</small></div>
         <div><b id="answered">0</b><small>questions answered</small></div>
+      </div>
       </div>
       <div class="sec" id="friends">
         <h3>Friends</h3>
@@ -840,34 +920,55 @@ html.vt .page{animation:none}
         <button class="b2" id="joinInv" type="button" hidden></button>
         <div class="rowlist" id="flist"></div>
         <div class="card" id="fsug" hidden></div>
-        <form class="card" id="ffind" novalidate hidden>
-          <label class="clabel" for="fuser">Find a friend by @name</label>
-          <div class="line"><div class="ufield"><span aria-hidden="true">@</span><input id="fuser" maxlength="21" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="theirname" aria-describedby="fuserNote"></div><button class="b2" id="ffindGo">Find</button></div>
-          <p class="note" id="fuserNote" role="status" aria-live="polite">Their exact @name. Nobody can browse names on Verd.</p>
-          <div id="ffound"></div>
-        </form>
-        <div class="card">
-          <div class="clabel">Your code</div>
-          <div class="line"><b class="code" id="mycode">······</b><button class="b2 soft" id="copycode" type="button">Copy</button></div>
-          <p class="note" id="codeNote" hidden>Your code shows up after you answer today's question.</p>
-          <label class="flabel" for="myname">Your name <span>(your friends see this)</span></label>
-          <input class="field" id="myname" maxlength="24" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Your first name" required aria-describedby="nameErr">
-          <p class="ferr" id="nameErr" role="alert" hidden>Add your name first, so your friends know who you are.</p>
+        <div class="card addf">
+          <div class="clabel">Add friends</div>
+          <div class="addname" id="addName" hidden>
+            <label class="flabel" for="addMyName">Your first name <span>(your friends see it)</span></label>
+            <input class="field" id="addMyName" maxlength="24" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Your first name" aria-describedby="addNameErr">
+            <p class="ferr" id="addNameErr" role="alert" hidden>Add your name first, so your friends know who you are.</p>
+          </div>
           <div class="pair"><button class="b2" id="invite" type="button">Share my invite link</button><button class="b2 soft" id="qrBtn" type="button" hidden>QR code</button></div>
+          <div class="line mycode"><span class="flabel">Your code</span><b class="code" id="mycode">······</b><button class="b2 soft" id="copycode" type="button">Copy</button></div>
+          <p class="note" id="codeNote" hidden>Your code shows up after you answer today's question.</p>
+          <details class="addmore" id="addMore">
+            <summary id="addMoreSum">Add by @name or code</summary>
+            <form id="ffind" novalidate hidden>
+              <label class="flabel" for="fuser">Their @name</label>
+              <div class="line"><div class="ufield"><span aria-hidden="true">@</span><input id="fuser" maxlength="21" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="theirname" aria-describedby="fuserNote"></div><button class="b2" id="ffindGo">Find</button></div>
+              <p class="note" id="fuserNote" role="status" aria-live="polite">Their exact @name. Nobody can browse names on Verd.</p>
+              <div id="ffound"></div>
+            </form>
+            <form id="fform" novalidate>
+              <label class="flabel" for="fcode">Their code or invite link</label>
+              <input class="field codein" id="fcode" maxlength="300" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="6 letters and numbers, like K7MPX2" aria-describedby="ferr">
+              <label class="flabel" for="fnick">Their name <span>(optional, until they add you back)</span></label>
+              <input class="field" id="fnick" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Like Jay">
+              <p class="ferr" id="ferr" role="alert" hidden></p>
+              <button class="b2" id="fadd">Add friend</button>
+            </form>
+          </details>
         </div>
-        <form class="card" id="fform" novalidate>
-          <div class="clabel">Add a friend</div>
-          <label class="flabel" for="fcode">Their code or invite link</label>
-          <input class="field codein" id="fcode" maxlength="300" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="6 letters and numbers, like K7MPX2" aria-describedby="ferr">
-          <label class="flabel" for="fnick">Their name <span>(optional, until they add you back)</span></label>
-          <input class="field" id="fnick" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Like Jay">
-          <p class="ferr" id="ferr" role="alert" hidden></p>
-          <button class="b2" id="fadd">Add friend</button>
-        </form>
-        <div class="card fset" id="fset" hidden></div>
       </div>
       <div class="sec"><h3>Badges</h3><div class="badges" id="badges"></div><p class="note" id="badgesNote" hidden>Answer today's question to earn your first badge.</p></div>
+      <div class="sec" id="mine" hidden><h3>Your posts</h3><p class="note" id="mineNote"></p><div class="rlist" id="mineList"></div></div>
       <div class="sec" id="recap" hidden><h3>Your week</h3><div class="rowlist" id="recapBody"></div><div><button class="b2 soft" id="recapShare">Share my week</button></div></div>
+    </section>
+
+    <section class="page me sets" id="settings" aria-labelledby="setTitle" hidden>
+      <header><button class="back" id="setBack" type="button" aria-label="Back to Me"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="setTitle">Settings</h2></header>
+      <div class="card acct" id="account" hidden>
+        <div class="clabel">Account</div>
+        <div class="ident" id="ident" hidden><span class="face" id="meFace" aria-hidden="true"></span><div><b id="meName"></b><small id="meWho"></small></div><button class="b2 soft" id="meEdit" type="button">Edit</button></div>
+        <p class="note" id="acctNote"></p>
+        <div><button class="b2" id="acctBtn">Get my @name</button></div>
+      </div>
+      <div class="card">
+        <label class="clabel" for="myname">Your first name</label>
+        <input class="field" id="myname" maxlength="24" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Your first name" required aria-describedby="nameErr nameNote">
+        <p class="ferr" id="nameErr" role="alert" hidden>Add your name first, so your friends know who you are.</p>
+        <p class="note" id="nameNote">Your friends see it. Nobody else does.</p>
+      </div>
+      <div class="card fset" id="fset" hidden></div>
       <div class="sec">
         <h3>Your place</h3>
         <select class="field" id="country" aria-label="Country"></select>
@@ -887,6 +988,7 @@ html.vt .page{animation:none}
         <h3>Question queue</h3>
         <p class="note" id="queueNote"></p>
         <div class="rlist" id="queueList"></div>
+        <div><button class="lnk qmore" id="queueMore" type="button" hidden></button></div>
         <form class="card" id="qform" novalidate>
           <div class="clabel">Add a question</div>
           <label class="flabel" for="qday">Day</label>
@@ -909,9 +1011,11 @@ html.vt .page{animation:none}
           <div><button class="b2" id="ssend">Send</button></div>
         </form>
       </div>
-      <p class="note" id="mode"></p>
-      <div><button class="lnk" id="statsSet" type="button" hidden></button></div>
-      <div><button class="lnk" id="delAcct" type="button" hidden>Delete my account</button></div>
+      <div class="sec setfoot">
+        <p class="note" id="mode"></p>
+        <div><button class="lnk" id="statsSet" type="button" hidden></button></div>
+        <div><button class="lnk" id="delAcct" type="button" hidden>Delete my account</button></div>
+      </div>
     </section>
 
     <section class="page search" id="search" hidden>
@@ -964,7 +1068,7 @@ html.vt .page{animation:none}
       <div class="cslot" id="captchaSlot"></div>
     </section>
     <section class="nudge" id="stats" aria-labelledby="statsTitle" hidden>
-      <div class="nrow"><div><strong id="statsTitle">Count your visit?</strong><span>Verd's stats are anonymous: no name, no email, no ads. Change it on Me anytime.</span></div></div>
+      <div class="nrow"><div><strong id="statsTitle">Count your visit?</strong><span>Verd's stats are anonymous: no name, no email, no ads. Change it in Settings anytime.</span></div></div>
       <div class="nbtns"><button class="pill glass" id="statsNo" type="button">No</button><button class="pill glass" id="statsYes" type="button">Yes</button></div>
     </section>
     <div class="sheet su" id="signup" hidden>

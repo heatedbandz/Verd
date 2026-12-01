@@ -23,9 +23,9 @@
 --   New posts and comments wait for the moderator. To let them go live at once instead, with the moderator
 --   seeing only what people report (only the account owner can switch this):
 --        update public.app_config set value = 1 where key = 'auto_approve';     (0 makes them wait again)
---   Photo posts are off until the account owner switches them on. They only ever go to mutual friends who
---   are signed in and 13 or older, and nothing checks the photos themselves, so a parent should decide:
---        update public.app_config set value = 1 where key = 'photos';           (0 hides every photo post at once)
+--   Photo posts are on. They only ever go to mutual friends who are signed in and 13 or older, one report
+--   hides one until the moderator looks, and nothing checks the photos themselves. To stop them in an emergency:
+--        update public.app_config set value = 1 where key = 'photos_paused';    (0 turns them back on)
 --
 -- Why the publishable (anon) key can sit in a public web page:
 --   * Every table has row level security ON with no policies, and the browser roles (anon,
@@ -43,7 +43,7 @@
 --     not blocked, can write. Everything waits for a moderator (unless the owner sets auto_approve),
 --     words are filtered here, and the limits are counted here. Nobody's account id, email or name
 --     ever leaves the database.
---   * Photos (when switched on): friends only, seen only by mutual friends signed in and 13 or older.
+--   * Photos: friends only, seen only by mutual friends signed in and 13 or older.
 --     Location, camera and every other bit of metadata is taken out here before a photo is kept, and
 --     photos are deleted 30 days after they're posted.
 --   * tests/db.test.mjs and tests/live-rls.mjs try to break all of this and must fail to.

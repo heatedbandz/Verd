@@ -134,8 +134,10 @@ test('an invite link adds the friend by name and clears itself; your own link do
   await p.evaluate(c => { location.hash = 'f=' + c; }, JSON.parse(own)); await p.waitForTimeout(300);
   assert.match(await p.innerText('#toast'), /That's your own invite link\./);
   assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('es_friends'))), ['JAYK42'], 'you are not your own friend');
-  await p.fill('#myname', ' Sam!! '); await p.dispatchEvent('#myname', 'change');
-  assert.equal(await p.inputValue('#myname'), 'Sam', 'only letters make it into a name');
+  assert.equal(await p.$eval('#addName', e => e.hidden), false, 'Add friends asks for your first name while it is missing');
+  await p.fill('#addMyName', ' Sam!! '); await p.dispatchEvent('#addMyName', 'change');
+  assert.equal(await p.inputValue('#addMyName'), 'Sam', 'only letters make it into a name');
+  assert.equal(await p.inputValue('#myname'), 'Sam', 'the same name is in Settings');
   await p.click('#invite'); await p.waitForTimeout(300);
   const text = await p.evaluate(() => navigator.clipboard.readText());
   assert.ok(text.endsWith('#f=' + JSON.parse(own) + '&n=Sam'), text);
@@ -152,14 +154,18 @@ test('adding a friend: a name in the code box is caught, and a code or a whole i
   const { p, ctx, errors } = await open();
   await p.click('#navMe'); await p.waitForTimeout(400);
   const own = JSON.parse(await p.evaluate(() => localStorage.getItem('es_myCode:device')));
-  // Your name comes first: without it nothing is added, and the box says why
+  await p.click('#addMore summary'); await p.waitForSelector('#fcode', { state: 'visible' });
+  // Your name comes first: without it nothing is added, and the box right there on Me says why
   await p.fill('#fcode', 'K7MPX2'); await p.click('#fadd'); await p.waitForTimeout(100);
-  assert.equal(await p.$eval('#nameErr', e => e.hidden), false);
+  assert.equal(await p.$eval('#addNameErr', e => e.hidden), false);
+  assert.equal(await p.$eval('#me', e => e.hidden), false, 'it stays on Me');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'addMyName');
   assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('es_friends') || '[]')), []);
-  await p.fill('#myname', 'Sam'); await p.dispatchEvent('#myname', 'change');
-  assert.equal(await p.$eval('#nameErr', e => e.hidden), true);
+  await p.fill('#addMyName', 'Sam'); await p.dispatchEvent('#addMyName', 'change');
+  assert.equal(await p.$eval('#addNameErr', e => e.hidden), true);
+  assert.equal(await p.innerText('#profName'), 'Sam', 'and it shows at the top of Me');
   const err = async v => { await p.fill('#fcode', v); await p.click('#fadd'); await p.waitForTimeout(100); return p.$eval('#ferr', e => e.hidden ? '' : e.textContent); };
-  assert.match(await err('Marcus Smith'), /That looks like a name\. Your name goes in the Your name box above/);
+  assert.match(await err('Marcus Smith'), /That looks like a name\. Your own name goes in Settings/);
   assert.match(await err('Christopher'), /That looks like a name/);
   assert.match(await err('K7MP'), /A code is 6 letters and numbers\. That one has 4\./);
   assert.match(await err('K7MPO2'), /never use 0, 1, I or O/);
@@ -180,9 +186,12 @@ test('adding a friend: a name in the code box is caught, and a code or a whole i
   assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('es_friends'))), ['K7MPX2', 'ZZPQ42']);
   const list = await p.innerText('#flist');
   assert.match(list, /Marc/); assert.match(list, /Jay Lee/); assert.doesNotMatch(list, /K7MPX2|ZZPQ42/);
-  // a long first name fits in Your name
+  // a long first name fits in Your first name, in Settings
+  await p.click('#meGear'); await p.waitForSelector('#settings:not([hidden])');
   await p.fill('#myname', 'Maximiliano Alejandro'); await p.dispatchEvent('#myname', 'change');
   assert.equal(await p.inputValue('#myname'), 'Maximiliano Alejandro');
+  await p.click('#setBack'); await p.waitForSelector('#me:not([hidden])');
+  assert.equal(await p.innerText('#profName'), 'Maximiliano Alejandro');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -194,7 +203,7 @@ test('state and city wait for one neutral age question, and under 13 they are ne
     const p = await ctx.newPage(), errors = [];
     p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await p.goto(base); await p.waitForSelector('.slide[data-id=end]');
-    await p.click('#navMe'); await p.waitForTimeout(400);
+    await p.click('#navMe'); await p.click('#meGear'); await p.waitForTimeout(400);
     assert.equal(await p.$eval('#placeFields', e => e.hidden), true, 'no state or city before the question');
     assert.deepEqual([await p.inputValue('#bmonth'), await p.inputValue('#byear')], ['', ''], 'nothing is chosen for you');
     assert.doesNotMatch(await p.innerText('#ageAsk .note'), /13|old|age/i, 'the question does not hint at the cut-off');
@@ -207,7 +216,7 @@ test('state and city wait for one neutral age question, and under 13 they are ne
     await p.click('#navPlus'); await p.waitForTimeout(300);
     assert.deepEqual(await p.$$eval('#aud button', b => b.map(x => x.textContent)), ok ? ['World', 'Country', 'State', 'City', 'Friends'] : ['World', 'Country', 'Friends']);
     await p.click('#cclose'); await p.waitForTimeout(200);
-    await p.reload(); await p.waitForSelector('.slide[data-id=end]'); await p.click('#navMe'); await p.waitForTimeout(300);
+    await p.reload(); await p.waitForSelector('.slide[data-id=end]'); await p.click('#navMe'); await p.click('#meGear'); await p.waitForTimeout(300);
     assert.equal(await p.$eval('#ageAsk', e => e.hidden), true, 'the answer is kept on the phone and not asked again');
     assert.deepEqual(errors, []);
     await ctx.close();
@@ -241,7 +250,7 @@ test('share and invite links use the address the public site was opened at', asy
   p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await p.goto(site); await p.waitForSelector('.slide[data-id=end]');
   await p.click('#navMe'); await p.waitForTimeout(300);
-  await p.fill('#myname', 'Ana'); await p.dispatchEvent('#myname', 'change'); await p.click('#invite'); await p.waitForTimeout(300);
+  await p.fill('#addMyName', 'Ana'); await p.dispatchEvent('#addMyName', 'change'); await p.click('#invite'); await p.waitForTimeout(300);
   const link = await p.evaluate(() => navigator.clipboard.readText());
   assert.match(link, /\shttps:\/\/heatedbandz\.github\.io\/Verd\/#f=[A-Z2-9]{6}&n=Ana$/, link);
   assert.deepEqual(errors, []);

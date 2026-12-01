@@ -118,6 +118,11 @@ const openMe = async p => {
   await p.click('#navMe'); await p.waitForSelector('#flist .prow', { timeout: 5000 }); await p.waitForTimeout(500);
   await p.evaluate(() => document.getElementById('me').scrollTo(0, document.getElementById('friends').offsetTop - 20));
 };
+// Settings: the gear on Me. Who sees your answers, suggestions, Blocked and Review are there.
+const openSettings = async p => {
+  if (await p.$eval('#me', e => e.hidden)) await p.click('#navMe');
+  await p.click('#meGear'); await p.waitForSelector('#settings:not([hidden])'); await p.waitForTimeout(400);
+};
 const toast = p => p.innerText('#toast');
 // Answer today's question (the first answer), then take the guess if one is offered.
 async function answer(p) {
@@ -161,6 +166,8 @@ test('Me lists friends from the database: matches, a request with a dot, a reque
 test('find by @name: the exact name only, never a part of one, never anyone with a block either way, and a limit per hour', async () => {
   const w = await seed('b'), { p, ctx, errors } = await page(w);
   await openMe(p);
+  assert.equal(await p.$eval('#addMore', d => d.open), false, 'Me starts with it folded away');
+  await p.click('#addMore summary'); await p.waitForSelector('#fuser', { state: 'visible' });
   const find = async v => {
     await p.fill('#fuser', v); await p.click('#ffindGo'); await p.waitForTimeout(800);
     return { note: await p.innerText('#fuserNote'), found: await p.innerText('#ffound') };
@@ -223,7 +230,7 @@ test("friends' answers: only once you've answered, only mutual friends, a privat
   // River sees Jordan's pick; after "Only me", nobody does, though Jordan still counts in the totals
   const mine = async () => (await call(w.river.id, 'friends_votes')).friends.find(f => f.code === w.me.code);
   assert.equal((await mine()).c, 0);
-  await openMe(p);
+  await openSettings(p);
   await p.click('#fset button:text-is("Only me")'); await p.waitForTimeout(900);
   assert.equal(await toast(p), 'Saved. Only you see your answers now.');
   assert.equal(await p.$eval('#fset button:text-is("Only me")', b => b.getAttribute('aria-pressed')), 'true');
@@ -277,6 +284,7 @@ test('Not now, take back, remove, block, unblock and report: each one lands in t
   assert.equal(await adds(w.me, w.bo) + await adds(w.bo, w.me), 0);
   assert.doesNotMatch(await p.innerText('#flist'), /Bo\b/);
   assert.ok(!(await call(w.bo.id, 'my_friends')).friends.some(f => f.code === w.me.code), "Bo's list doesn't have Jordan either");
+  await openSettings(p);
   await p.click('#fset .frow.link:has-text("Blocked")'); await p.waitForSelector('#ppl:not([hidden]) .plist button');
   assert.match(await p.innerText('#ppl'), /People you blocked\n[\s\S]*Bo\nBlocked \d+m ago\nUnblock/);
   await p.click('#ppl .plist button:text-is("Unblock")'); await p.waitForTimeout(1000);
@@ -284,8 +292,10 @@ test('Not now, take back, remove, block, unblock and report: each one lands in t
   assert.match(await p.innerText('#ppl'), /Nobody right now\./);
   assert.equal(await count('select count(*)::int as n from public.blocks where blocker = $1', [w.me.id]), 0);
   await p.click('#pplClose'); await p.waitForTimeout(300);
+  await p.click('#setBack'); await p.waitForTimeout(600);
   assert.doesNotMatch(await p.innerText('#flist'), /Bo\b/, 'unblocking does not make you friends again');
   // Out of suggestions
+  await openSettings(p);
   await p.click('#fset .tog'); await p.waitForTimeout(900);
   assert.equal(await toast(p), "Saved. You won't show up in suggestions.");
   assert.deepEqual(await q('select suggestable from public.profiles where id = $1', [w.me.id]), [{ suggestable: false }]);
@@ -345,11 +355,11 @@ test('a moderator sees who was reported from a friend\'s sheet and why, never wh
   await call(w.river.id, 'report_user', [w.cy.code, 'Spam or scams']);
   // Players never see it
   const me = await page(w);
-  await me.p.click('#navMe'); await me.p.waitForTimeout(900);
+  await openSettings(me.p); await me.p.waitForTimeout(500);
   assert.equal(await me.p.$eval('#review', e => e.hidden), true);
   await me.ctx.close();
   const { p, ctx, errors } = await page(w, { init: { es_sb: fake.sessionFor(mod.id, false), es_myName: '"Mod"', es_nameSent: '"Mod"' } });
-  await p.click('#navMe'); await p.waitForSelector('#review:not([hidden]) .ritem', { timeout: 5000 });
+  await openSettings(p); await p.waitForSelector('#review:not([hidden]) .ritem', { timeout: 5000 });
   // Other tests here report people too, so Cy's row is the one looked at.
   assert.match(await p.innerText('#reviewNote'), /^Nothing waiting\. New posts and comments show up here before anyone else sees them\. \d+ (person was|people were) reported in the last 30 days\.$/);
   assert.match(await p.innerText('#reviewList'), /^Reported people\n/);

@@ -762,9 +762,10 @@ function withMeta(b64) {
 const photoPost = (uid, pics, scope = 'friends', a = null, b = null, body = 'Which one?') =>
   call(uid, 'select public.create_post($1, 3::smallint, $2, $3, null, null, $4, $5, $6) as r', [body, scope, 'US', a, b, pics]);
 const photosOf = (uid, pid) => call(uid, 'select public.get_photos($1) as r', [pid]);
-const photoSwitch = on => admin(`update public.app_config set value = $1 where key = 'photos'`, [on ? 1 : 0]);
+// The emergency stop (photos_paused). Photo posts are on unless it's pulled.
+const photoSwitch = on => admin(`update public.app_config set value = $1 where key = 'photos_paused'`, [on ? 0 : 1]);
 
-test('photo posts: off until the owner switches them on, then friends only, signed in and 13+, with the metadata cut out', async () => {
+test('photo posts: on for everyone who can post, friends only, signed in and 13+, with the metadata cut out', async () => {
   const code = async u => (await call(u, 'select public.my_profile() as r')).code;
   const w = await realUser(), friend = await realUser(), friend2 = await realUser(), fan = await realUser(), stranger = await realUser();
   const anonFriend = await user(), young = await realUser([new Date().getUTCFullYear() - 11, 1]);
@@ -773,11 +774,10 @@ test('photo posts: off until the owner switches them on, then friends only, sign
   for (const u of [friend, friend2, anonFriend, young, fan]) await as('authenticated', u, 'select public.set_friends($1)', [[wc]]);
   const sees = async (u, pid) => ids(await feed(u)).includes(pid);
   try {
-    // Off by default: the feed says so, and a photo post is refused.
-    assert.equal((await feed(w)).photos_on, false);
-    await assert.rejects(photoPost(w, [JPEG]), /photos are off/);
-    await photoSwitch(true);
+    // On without anyone switching them on: no parent switch (Heaton, 2026-11-30). The old switch is gone.
     assert.equal((await feed(w)).photos_on, true);
+    assert.equal((await admin(`select count(*)::int as k from public.app_config where key = 'photos'`)).rows[0].k, 0);
+    assert.equal((await admin(`select value from public.app_config where key = 'photos_paused'`)).rows[0].value, 0);
     await assert.rejects(photoPost(w, [JPEG, JPEG, JPEG]), /at most 2 photos/);
     await assert.rejects(photoPost(w, [JPEG], 'world'), /photo posts go to friends/);
     await assert.rejects(photoPost(w, [JPEG], 'friends', 'Mine', 'Yours'), /no answers of their own/);
@@ -830,7 +830,7 @@ test('photo posts: off until the owner switches them on, then friends only, sign
     await review(mod, 'post', r.id, 'keep');
     assert.ok(await sees(friend2, r.id));
 
-    // Switched off: every photo post is gone from everyone's feed at once, except its writer's.
+    // The emergency stop: every photo post is gone from everyone's feed at once, except its writer's.
     await photoSwitch(false);
     assert.ok(!(await sees(friend2, r.id)));
     await assert.rejects(photosOf(friend2, r.id), /no such post/);
@@ -860,6 +860,6 @@ test('photo posts: off until the owner switches them on, then friends only, sign
     await call(friend, 'select public.delete_mine($1, $2) as r', ['post', later.id]);
     assert.equal((await admin('select count(*)::int as n from public.post_photos where post_id = $1', [later.id])).rows[0].n, 0);
   } finally {
-    await photoSwitch(false);
+    await photoSwitch(true);
   }
 });

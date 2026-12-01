@@ -256,7 +256,7 @@ const backends = {
       // missing: get_posts isn't in the database yet (Google switched on before the posting part of setup.sql).
       // One quiet answer of "no such function" is enough: no asking again on a timer, and sign-in stays hidden.
       // reviewFirst: new posts wait for a moderator. False once the database owner sets auto_approve.
-      // photosOn: the owner switched photo posts on (friends only). pics: each photo post's photos, once fetched.
+      // photosOn: photo posts are on (friends only) unless a moderator paused them. pics: each photo post's photos, once fetched.
       let cb = null, open = false, reviewFirst = true, photosOn = false, loading = null, missing = false;
       const pics = {}, fetching = {};
       const num = id => Number(String(id).slice(1));
@@ -532,6 +532,8 @@ const TOPICS = [
   ["future", "Space & future", /\bspace\b|\bmars\b|planet|alien|future|time travel|extinct/i, 0],
   ["life", "Everyday life", /\bsleep|shower|\bbed\b|morning|\bnight\b|weekend|routine|chores/i, 2]
 ];
+// Each topic's sign on its tile in Search. The tiles share one colour, so the sign is what tells them apart.
+const TOPIC_SIGN = { school: "🏫", food: "🍕", style: "👟", dating: "💬", sports: "🏀", music: "🎧", money: "💸", tech: "📱", rather: "🤔", takes: "🔥", future: "🚀", life: "☀️" };
 const catOf = text => { const t = TOPICS.find(([, , re]) => re.test(text || "")); return t ? t[0] : "takes"; };
 const topicName = id => (TOPICS.find(t => t[0] === id) || TOPICS.find(t => t[0] === "takes"))[1];
 const topicOfDay = n => qFor(n)[2] || catOf(qFor(n)[0]);
@@ -715,7 +717,13 @@ const scopes = () => { const l = under13() ? SCOPES.filter(([k]) => k !== "state
   return signedInReal ? [l[l.length - 1], ...l.slice(0, -1)] : l; };
 // Slide colours: violet, crimson, green, ink, blue, pink, rust, teal. Each is dark enough that white text passes
 // WCAG AA (4.5:1) on both ends of its gradient, under the sheen. tests/contrast.mjs checks every pair (#verd-data).
+// People's own posts: the colour each writer picks (a post keeps its number, so this list only ever grows).
 const COLORS = DATA.colors;
+// A new post starts on ink (number 3), not a random colour: colour is for people who choose one (Heaton, 2026-11-30).
+const POST_START_COLOR = 3;
+// Verd's own slides use a few calm colours (Heaton, 2026-11-30): navy for the daily question, yesterday's and every
+// past one, graphite for people and places. Green stays the accent.
+const HOUSE = DATA.house;
 const hue = (e, c) => { e.style.setProperty("--c0", c[0]); e.style.setProperty("--c1", c[1]); return e; };
 const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 const ask = { api: null, posts: [], myVotes: {}, myReports: {}, flipped: {}, scope: "world" };
@@ -852,7 +860,7 @@ function dailyModel(){
 const modelKey = m => JSON.stringify({ ...m, reveal: 0, foot: 0 });   // the footer line is updated on its own
 const setFoot = (e, text) => { if (!e) return; e.classList.toggle("sk", text == null); e.textContent = text == null ? "Loading" : text; };
 function dailySlide(m = dailyModel()){
-  const s = shell("daily", COLORS[today % COLORS.length]), body = el("div", "sbody"), mine = myVotes[todayKey];
+  const s = shell("daily", HOUSE.question), body = el("div", "sbody"), mine = myVotes[todayKey];
   s.dataset.key = modelKey(m);
   const card = cardUp(); if (card) lift(s, card);
   if (m.guessing) s.classList.add("guessing");   // its second line is the guess's own question, kept at every size
@@ -947,7 +955,7 @@ const placeKey = s => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
 const titleCase = s => String(s).replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 function boardSlide(){
   const mine = myVotes[todayKey].choice, pl = myPlace(), min = k => (res && res.min && res.min[k]) || CONFIG.min[k];
-  const s = shell("board", COLORS[(today + 3) % COLORS.length]), body = el("div", "sbody"), list = el("div", "board");
+  const s = shell("board", HOUSE.people), body = el("div", "sbody"), list = el("div", "board");
   body.append(el("div", "kicker", "Today's board"), el("h2", "stext m", "Who said " + options[mine] + "?"));
   // The biggest places, plus yours if it made the board lower down.
   const rows = (all, isMe, label) => {
@@ -975,7 +983,7 @@ function boardSlide(){
   s.append(body, foot); return s;
 }
 function yesterdaySlide(){
-  const [yq, yo] = qFor(today - 1), s = shell("yday", COLORS[(today + 7) % COLORS.length]), body = el("div", "sbody"), mine = myVotes[dayKey(today - 1)];
+  const [yq, yo] = qFor(today - 1), s = shell("yday", HOUSE.question), body = el("div", "sbody"), mine = myVotes[dayKey(today - 1)];
   const yc = countsOf(yres.world), yt = sum(yc);
   body.append(el("div", "kicker", "Yesterday's final verdict"), el("h2", "stext" + sizeClass(yq), yq), el("p", "sverdict", finalLine(yc, yo, mine)));
   const foot = el("div", "sfoot"); foot.append(el("span", "", num(yt) + (yt === 1 ? " answer" : " answers"))); foot.append(el("div", "sacts"));
@@ -1026,7 +1034,7 @@ const dropLine = () => "Tomorrow's question drops in " + nextIn() + ".";
 function endSlide(){
   const s = el("section", "slide end"); s.dataset.id = "end"; const body = el("div", "sbody"), pl = myPlace();
   let h = "You're caught up.", sub = null, cta = null;
-  if ((ask.scope === "city" && (!pl.city || !pl.state)) || (ask.scope === "state" && !pl.state)){ h = "Where are you?"; sub = "Add your city and state to see what people near you really think."; cta = ["Set my place", () => showPage("me")]; }
+  if ((ask.scope === "city" && (!pl.city || !pl.state)) || (ask.scope === "state" && !pl.state)){ h = "Where are you?"; sub = "Add your city and state to see what people near you really think."; cta = ["Set my place", () => showPage("settings")]; }
   else if (ask.scope === "friends" && !friends().length){ h = "No friends here yet."; sub = "Swap codes with a friend and judge each other's posts."; cta = ["Add a friend", () => showPage("me")]; }
   else if (!order.length && ask.scope !== "world"){ h = "Nothing here yet."; sub = postingOpen() ? "Be the first one to ask." : "Posts from people show up here."; cta = postingOpen() ? ["Post something", openCompose] : null; }
   body.append(el("h2", "stext m", h));
@@ -1181,7 +1189,7 @@ function wrapText(g, text, width){
 }
 function drawCard(){
   const W = 1080, H = 1350, P = 88, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-  const g = cv.getContext("2d"), [c0, c1] = COLORS[today % COLORS.length];
+  const g = cv.getContext("2d"), [c0, c1] = HOUSE.question;
   let gr = g.createLinearGradient(W * .37, 0, W * .63, H); gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.fillRect(0, 0, W, H);
   gr = g.createRadialGradient(0, 0, 0, 0, 0, W * 1.2); gr.addColorStop(0, "rgba(255,255,255,.1)"); gr.addColorStop(.6, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, W, H);
   g.fillStyle = "#fff"; g.textBaseline = "alphabetic";
@@ -1310,7 +1318,7 @@ async function openCompose(prefill){
   // fetched by the gate. Missing on a database that's older than the waits: then nothing is said.
   cWait = null;
   if (ask.api.live) try{ const w = (await backend.account()).public_wait; if (w) cWait = { ...w, until: Date.now() + w.next * 1000 }; }catch{}
-  cColor = Math.floor(Math.random() * COLORS.length); cScope = ask.scope; cPhotos = []; drawCompose(); $("compose").hidden = false; paintStatusBar();
+  cColor = POST_START_COLOR; cScope = ask.scope; cPhotos = []; drawCompose(); $("compose").hidden = false; paintStatusBar();
   if (typeof prefill === "string") $("ptext").value = prefill; $("ptext").focus();
 }
 function drawCompose(){
@@ -1323,7 +1331,7 @@ function drawCompose(){
   cPhotos.forEach((src, i) => { const t = el("div", "thumb"), im = el("img"); im.src = src; im.alt = "Photo " + (i + 1); const x = el("button"); x.append(el("span", "", "×")); x.setAttribute("aria-label", "Remove photo"); x.onclick = () => { cPhotos.splice(i, 1); drawCompose(); }; t.append(im, x); th.append(t); });
   if (cPhotos.length < 2){ const a = el("button", "addp"); a.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'; a.setAttribute("aria-label", "Add a photo"); a.onclick = () => $("pfile").click(); th.append(a); }
   $("compose").classList.toggle("haspic", cPhotos.length > 0); $("colorRow").hidden = cPhotos.length > 0;
-  // Photos on the live site only once the owner switches them on: nothing can check a photo the way words are
+  // Photos are on for everyone who can post (a moderator can pause them). Nothing can check a photo the way words are
   // checked, so they go to friends only, and only friends who are signed in and 13 or older see them.
   $("photoRow").hidden = !!ask.api.live && !ask.api.photosOn;
   $("ptext").placeholder = cPhotos.length === 2 ? "Which one?" : cPhotos.length === 1 ? "Yes or no?" : "What do you want a verdict on?";
@@ -1352,7 +1360,7 @@ $("psend").onclick = async () => {
   if (opts && (!oa || !ob)){ toast("Fill in both answers, or leave both empty for Yes and No."); return; }
   if (opts && oa.toLowerCase() === ob.toLowerCase()){ toast("Make the two answers different."); return; }
   if (opts && (blockedText(oa) || blockedText(ob))){ toast(BLOCK_MSG); return; }
-  if ((cScope === "city" && (!pl.city || !pl.state)) || (cScope === "state" && !pl.state)){ toast("Add your city and state on the Me page first."); return; }
+  if ((cScope === "city" && (!pl.city || !pl.state)) || (cScope === "state" && !pl.state)){ toast("Add your city and state in Settings first."); return; }
   const item = { id: ask.api.me + "-" + Date.now().toString(36), author: ask.api.me, text, color: cColor, photos: imgs.length, opts, cat: catOf(text), scope: imgs.length ? "friends" : cScope, city: pl.city, state: pl.state, country: pl.country, t: Date.now() };
   $("psend").disabled = true;
   if (ask.api.live){
@@ -1411,7 +1419,7 @@ function openAcct(mode, then){
   const go = $("ago"); go.hidden = mode === "young"; go.disabled = false;
   go.textContent = mode === "signin" ? "Continue with Google" : mode === "join" ? "Join" : "Continue";
   const named = fn => () => { if (askName){ if (blockedText($("aname").value)){ toast(BLOCK_MSG); return; } const n = cleanName($("aname").value); if (!n){ toast("Type your name first. It's what your friend sees."); $("aname").focus(); return; }
-      store.set("myName", n); $("myname").value = n; if (backend.setName) backend.setName(); } fn(); };
+      store.set("myName", n); $("myname").value = $("addMyName").value = n; if (backend.setName) backend.setName(); } fn(); };
   go.onclick = mode === "signin" ? named(() => startSignIn(then, go)) : mode === "join" ? named(() => { go.disabled = true; acceptInvite(); }) : async () => {
     const y = $("ayear").value, m = $("amonth").value;
     if (!y || !m){ toast("Pick a month and a year."); return; }
@@ -1439,7 +1447,7 @@ function resume(then){
   const d = store.get("draft", ""); store.set("draft", null);
   if (then === "post") openCompose(d || undefined);
   else if (then && then.startsWith("comment:")){ openSheet(then.slice(8)); if (d) $("cinput").value = d; }
-  else if (then === "me") showPage("me");
+  else if (then === "me") showPage("settings");
 }
 // The database's refusals, in plain words. null: the gate deals with it (signing in, age).
 function writeError(e){
@@ -1458,7 +1466,7 @@ function writeError(e){
     : /create_post|PGRST202|function/i.test(m) ? "Your own answers need one more setup step. Leave them empty for Yes and No for now."
     : /wait a moment/.test(m) ? "Wait a moment before the next one."
     : /are \d+ to 200 characters/.test(m) ? m[0].toUpperCase() + m.slice(1) + "."
-    : /set your place/.test(m) ? "Add your city and state on the Me page first."
+    : /set your place/.test(m) ? "Add your city and state in Settings first."
     : /closed/.test(m) ? "Posting is paused right now."
     : /judge it first/.test(m) ? "Vote first, then say why."
     : /no such post/.test(m) ? "That post isn't up anymore."
@@ -1495,9 +1503,9 @@ function keepMe(a){
   keepStreak(a.streak);
   renderNavFace(); renderChip();
 }
-// A round picture: your emoji on today's colour, or the outline of a person.
+// A round picture: your emoji on one calm colour, or the outline of a person.
 const PERSON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
-function face(e, emoji){ e.style.setProperty("--c0", COLORS[today % COLORS.length][0]); if (emoji) e.textContent = emoji; else e.innerHTML = PERSON; return e; }
+function face(e, emoji){ if (emoji) e.textContent = emoji; else e.innerHTML = PERSON; return e; }
 function renderNavFace(){
   // Offline the account can't be asked, so this phone's own copy of your picture stands in (it only exists for an @name).
   const me = store.get("me", null), f = $("navFace"), on = !!((signedInReal || (!signInReady && !navigator.onLine)) && me && me.avatar);
@@ -1678,7 +1686,7 @@ async function finishName(){
   toast(first ? "You're @" + name + ". Your streak is saved." : "Saved.");
   if (first) track("signup_completed", { from });
   try{ keepMe(await backend.account(true)); }catch{}
-  if (!$("me").hidden) renderMe();
+  if (!$("me").hidden) renderMe(); else if (!$("settings").hidden) renderSettings();
 }
 // Back from Google on the way to an @name. The age from the first step goes with the account; an account that
 // already has an @name (from another phone) is done, and its answers come to this phone.
@@ -1749,13 +1757,20 @@ async function renderQueue(a){
   let q; try{ q = await backend.queue.list(); }catch{ $("queueNote").textContent = "Couldn't load the queue. Check your connection."; return; }
   drawQueue(q);
 }
-function drawQueue(q){
+// The list shows the next 14 days, or all of them (the bank runs months ahead). A day just queued always shows.
+const QUEUE_SHORT = 14;
+let queueAll = false;
+function drawQueue(q, added){
   const ready = q.days_ready, gap = q.first_gap;
+  if (added && q.queue.findIndex(x => x.day === added) >= QUEUE_SHORT) queueAll = true;
   $("queueNote").textContent = (ready ? ready + (ready === 1 ? " day is" : " days are") + " ready from tomorrow. " : "Nothing is queued for tomorrow yet. ")
     + "The first open day is " + new Date(gap + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })
     + ". A day nobody fills reruns an older question.";
-  const list = $("queueList"); list.replaceChildren();
-  for (const x of q.queue.slice(0, 60)){
+  const list = $("queueList"), more = $("queueMore"); list.replaceChildren();
+  more.hidden = q.queue.length <= QUEUE_SHORT;
+  more.textContent = queueAll ? "Show the next " + QUEUE_SHORT + " days" : "Show all " + q.queue.length + " days";
+  more.onclick = () => { queueAll = !queueAll; drawQueue(q); };
+  for (const x of queueAll ? q.queue : q.queue.slice(0, QUEUE_SHORT)){
     const row = el("div", "qrow"), txt = el("div"), del = el("button", "lnk", "Remove");
     txt.append(el("b", "", new Date(x.day + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })),
       el("p", "", x.text), el("small", "", x.answers.join(" · ") + " · " + topicName(x.topic)));
@@ -1780,7 +1795,7 @@ function drawQueue(q){
     if (new Set(answers.map(x => x.toLowerCase())).size !== answers.length) return say("Make the answers different.");
     if (blockedText(text + " " + answers.join(" "))) return say(BLOCK_MSG);
     say(""); $("qadd").disabled = true;
-    try{ drawQueue(await backend.queue.add(d, text, answers, t.value)); $("qtext").value = $("qanswers").value = ""; toast("Queued for " + new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + "."); }
+    try{ drawQueue(await backend.queue.add(d, text, answers, t.value), d); $("qtext").value = $("qanswers").value = ""; toast("Queued for " + new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + "."); }
     catch(x){ const m = (x && x.message) || ""; say(/blocked words/.test(m) ? BLOCK_MSG : /only days still to come/.test(m) ? "Pick a day from tomorrow on." : /a year ahead/.test(m) ? "At most a year ahead." : /bad question/.test(m) ? "Check the question and its answers." : "Couldn't add it. Check your connection."); }
     $("qadd").disabled = false;
   };
@@ -1911,8 +1926,7 @@ function badgeCard(b){
 }
 function renderMe(){
   const p = profile();
-  renderStatsSet();
-  $("meta").textContent = "No. " + (today + 1);
+  renderProf();
   $("streak").textContent = streakShown();
   $("streakNote").textContent = streakNote(streakState(), today, p.nAnswered);
   $("otype").textContent = p.type || "–";
@@ -1926,7 +1940,29 @@ function renderMe(){
   if (r){ const row = (a, b) => { const d = el("div"); d.append(el("b", "", a), el("span", "", b)); rb.append(d); };
     row("Days answered", r.answered + " of 7"); if (r.known) row("With the majority", r.maj + " of " + r.known); row("Streak", r.s + (r.s === 1 ? " day" : " days"));
     if (r.rarest !== undefined){ const v = myVotes[dayKey(r.rarest)], [q, o] = qFor(r.rarest); row("Rarest take", o[v.choice] + ", " + v.share + "%"); } }
-  renderFriends(); renderAccount();
+  $("meta").textContent = "No. " + (today + 1);
+  renderMine(); renderFriends(); renderAccount();
+}
+// Settings: your account, name, who sees your answers, your place, stats, and the moderator's tools.
+function renderSettings(){
+  renderStatsSet();
+  drawPlace(); drawFriendSettings(); renderAccount();
+}
+// The top of Me: your picture and name. They're changed in Settings.
+function renderProf(){
+  const me = store.get("me", null), named = signedInReal && !!(me && me.username), name = cleanName(store.get("myName", ""));
+  face($("profFace"), named ? me.avatar : null);
+  $("profName").textContent = named ? "@" + me.username : name || "You";
+  $("profSub").textContent = named ? (name ? name + " · " : "") + (me.who === "me" ? "Only you see your answers" : "Friends see your answers") : "Saved on this phone";
+}
+// Your own posts, newest first (the ones the feed has: the last two weeks on the live site), with how each is doing
+// or why it isn't up. Tapping one opens it in the feed. Shown once you can post or have posted.
+const mineMeta = p => p.status === "pending" ? "Waiting for review" : p.status === "rejected" || p.status === "removed" ? "Taken down" + (p.reason ? ". " + p.reason : "") : postMeta(p);
+function renderMine(){
+  const list = ask.api ? ask.posts.filter(p => p.author === ask.api.me).sort((a, b) => b.t - a.t) : [];
+  $("mine").hidden = !list.length && !postingOpen(); if ($("mine").hidden) return;
+  $("mineNote").textContent = list.length ? "Tap one to see it in the feed." : "Nothing yet. Tap + to ask your friends or the world.";
+  $("mineList").replaceChildren(...list.slice(0, 10).map(p => resultRow({ ...p, meta: mineMeta(p), badge: badgeOf(p) }, [], () => openPost(p.id))));
 }
 // Your friend code. On the live site it exists once you've answered (that's when your account is made).
 function showCode(){
@@ -1934,7 +1970,7 @@ function showCode(){
   put(myCode());
   if (backend) backend.profile().then(p => { if (p && p.code){ store.set("myCode:" + backend.mode, p.code); put(p.code); } }).catch(() => {});
 }
-$("copycode").onclick = () => { const c = myCode(); if (c) copyOrShow(c, "Code copied. Your friend types it in Add a friend."); };
+$("copycode").onclick = () => { const c = myCode(); if (c) copyOrShow(c, "Code copied. Your friend adds it on their Me tab, under Add friends."); };
 // ---------- Friends on Me ----------
 // On the live site the database has the list (see loadFriends). Anywhere else it's this phone's own list, with how
 // often you agree once results are counted (the claude.ai preview). A match needs you both to have added each other,
@@ -1947,6 +1983,8 @@ function renderFriends(){
   renderJoinInv();
   const live = modeNow() === "live";
   $("ffind").hidden = !live; $("qrBtn").hidden = !live; $("fnote").textContent = FNOTE[live ? "live" : "local"];
+  $("addMoreSum").textContent = live ? "Add by @name or code" : "Add by code or invite link";
+  if (document.activeElement !== $("addMyName")) $("addName").hidden = !nameMissing();
   if (!live) return renderFriendsLocal();
   drawFriends(); loadFriends();
 }
@@ -2045,10 +2083,10 @@ function names(list){
   if (n === 1) return first;
   return n === 2 && short(s[1]) ? first + " and " + short(s[1]) : first + " and " + (n - 1) + (n === 2 ? " friend" : " friends");
 }
-// Someone's round picture: their emoji, or the first letter of their name, on a colour of their own.
+// Someone's round picture: their emoji, or the first letter of their name, on the same calm colour as everyone's.
 function pface(p, cls){
   const f = el("span", "face " + (cls || "sm")), n = (p.name || nick(p.code) || "").trim();
-  f.setAttribute("aria-hidden", "true"); f.style.setProperty("--c0", COLORS[hash(p.code || "") % COLORS.length][0]);
+  f.setAttribute("aria-hidden", "true");
   if (p.avatar) f.textContent = p.avatar; else if (n){ f.textContent = [...n][0].toUpperCase(); f.classList.add("ini"); } else f.innerHTML = PERSON;
   return f;
 }
@@ -2267,7 +2305,7 @@ async function savePrivacy(change){
   paintSettings();
   toast(change.who ? (change.who === "me" ? "Saved. Only you see your answers now." : "Saved. Friends see your answers now.")
     : priv.sug ? "Saved. You can show up in suggestions." : "Saved. You won't show up in suggestions.");
-  backend.account(true).then(a => { keepMe(a); if (!$("me").hidden) renderAccount(); }).catch(() => {});
+  backend.account(true).then(a => { keepMe(a); if (!$("settings").hidden) renderAccount(); if (!$("me").hidden) renderProf(); }).catch(() => {});
   renderFeed();
 }
 
@@ -2344,7 +2382,7 @@ function drawPpl(){
     }), "danger"), big("Cancel", go(ppl.back || "friend"), "ghost"));
   } else if (view === "block"){
     h.textContent = "Block " + name + "?";
-    hd.append(el("p", "", "Neither of you can find, add or see the other on Verd: no requests, answers or posts. " + notTold(p) + " You can unblock them on Me."));
+    hd.append(el("p", "", "Neither of you can find, add or see the other on Verd: no requests, answers or posts. " + notTold(p) + " You can unblock them in Settings."));
     step.append(hd, big("Block", e => busy(e.currentTarget, async () => {
       try{ await backend.block(p.code); }catch{ toast("Couldn't block them. Check your connection and try again."); return; }
       dropFriend(p.code); toast("Blocked. " + notTold(p)); closePpl();
@@ -2448,7 +2486,7 @@ const friendsReady = () => modeNow() === "live" && !!fv && fv.open && !!fv.frien
 // Its own slide under today's question: what friends picked next to everyone (once the verdict is in), who keeps
 // their answers to themselves, and who hasn't answered yet, with one tap to send them today's question.
 function friendsSlide(){
-  const mine = myVotes[todayKey].choice, s = shell("friends", COLORS[(today + 5) % COLORS.length]), body = el("div", "sbody");
+  const mine = myVotes[todayKey].choice, s = shell("friends", HOUSE.people), body = el("div", "sbody");
   const ans = fv.friends.filter(f => f.answered), shown = ans.filter(f => f.c != null && f.c < options.length), quiet = ans.filter(f => f.c == null || f.c >= options.length);
   const notYet = fv.friends.filter(f => !f.answered), k = shown.filter(f => f.c === mine).length, v = shown.length;
   const kept = l => names(l) + (l.length === 1 && short(l[0]) ? " answered and keeps it private." : " answered and keep it private.");
@@ -2516,9 +2554,13 @@ function takeDayParam(){
   return n >= 0 && n < today ? n : -1;
 }
 // Your name (or your @name) is needed before you invite, add or accept anyone, so friends always see a name, never a code.
+// On Me it's asked right in Add friends (until you've given it); anywhere else, in Settings.
+function nameMissing(){ return !cleanName(store.get("myName", "")) && !(signedInReal && (store.get("me", null) || {}).username); }
 function needName(){
-  if (cleanName(store.get("myName", "")) || (signedInReal && (store.get("me", null) || {}).username)) return false;
-  const e = $("nameErr"); e.hidden = false; $("myname").focus(); $("myname").scrollIntoView({ block: "center" });
+  if (!nameMissing()) return false;
+  const onMe = !$("me").hidden, f = $(onMe ? "addMyName" : "myname");
+  if (onMe) $("addName").hidden = false; else if ($("settings").hidden) showPageNow("settings");
+  $(onMe ? "addNameErr" : "nameErr").hidden = false; f.focus(); f.scrollIntoView({ block: "center" });
   return true;
 }
 $("invite").onclick = async () => {
@@ -2529,10 +2571,19 @@ $("invite").onclick = async () => {
   shareInvite(inviteUrl(tok), tok);
 };
 $("joinInv").onclick = () => joinInvite();
-$("myname").value = store.get("myName", "");
-$("myname").onchange = () => { if (blockedText($("myname").value)){ toast(BLOCK_MSG); $("myname").value = store.get("myName", ""); return; }
-  const v = cleanName($("myname").value); $("myname").value = v; store.set("myName", v); if (v) $("nameErr").hidden = true; if (backend && backend.setName) backend.setName(); };
-$("myname").oninput = () => { if (cleanName($("myname").value)) $("nameErr").hidden = true; };
+// Your first name has two boxes: Settings, and Add friends on Me while it's missing. Both save the same name.
+const NAME_BOXES = [["myname", "nameErr"], ["addMyName", "addNameErr"]];
+for (const [id, err] of NAME_BOXES){
+  const f = $(id); f.value = store.get("myName", "");
+  f.onchange = () => {
+    if (blockedText(f.value)){ toast(BLOCK_MSG); f.value = store.get("myName", ""); return; }
+    const v = cleanName(f.value); store.set("myName", v);
+    for (const [i, e] of NAME_BOXES){ $(i).value = v; if (v) $(e).hidden = true; }
+    if (backend && backend.setName) backend.setName();
+    if (!$("me").hidden) renderProf();
+  };
+  f.oninput = () => { if (cleanName(f.value)) $(err).hidden = true; };
+}
 function takeInvite(){
   const h = new URLSearchParams(location.hash.slice(1)), code = (h.get("f") || "").trim().toUpperCase();
   if (!h.has("f")) return;
@@ -2599,7 +2650,7 @@ function friendError(v){
   const { code } = readFriend(v);
   if (!code) return "Type your friend's code, or paste their invite link.";
   if (/\s/.test(v.trim()) && /^[\p{L} '’-]+$/u.test(v.trim()) || /^[\p{L}'’-]+$/u.test(v.trim()) && v.trim().length > 6)
-    return "That looks like a name. Your name goes in the Your name box above. Here, type the 6-character code your friend sees on their Me tab.";
+    return "That looks like a name. Your own name goes in Settings. Here, type the 6-character code your friend sees on their Me tab.";
   if (/[^A-Z0-9]/.test(code)) return "A code is only letters and numbers, like K7MPX2.";
   if (code.length !== 6) return "A code is 6 letters and numbers. That one has " + code.length + ".";
   if (/[01IO]/.test(code)) return "Codes never use 0, 1, I or O. Check the code with your friend.";
@@ -2701,7 +2752,8 @@ function renderSearch(){
       .filter(t => t.nq || t.n || t.soon)
       .sort((a, b) => b.heat - a.heat || (b.nq + b.n) - (a.nq + a.n) || (a.soon || 99) - (b.soon || 99) || a.i - b.i).slice(0, 6);
     const trending = stats.some(t => t.heat > 0), sec = section(trending ? "Trending topics" : "Topics"), grid = el("div", "topics");
-    stats.forEach((t, i) => { const b = hue(el("button", "topic"), COLORS[t.ci]);
+    stats.forEach((t, i) => { const b = hue(el("button", "topic"), HOUSE.question), sign = el("span", "tsign", TOPIC_SIGN[t.id] || "");
+      sign.setAttribute("aria-hidden", "true"); b.append(sign);
       if (trending){ const rk = el("span", "rk", String(i + 1)); rk.setAttribute("aria-hidden", "true"); b.append(rk); }
       const what = [t.nq ? t.nq + (t.nq === 1 ? " question" : " questions") : "", t.n ? t.n + (t.n === 1 ? " debate" : " debates") : ""].filter(Boolean).join(" · ");
       b.append(el("b", "", t.name), el("small", "", what || "Next one " + inDays(t.soon)));
@@ -2735,13 +2787,13 @@ function renderSearch(){
   box.append(e);
 }
 const asQuestion = s => s.trim().replace(/\?*$/, "") + "?";
-function suggestFrom(text){ $("sq").value = text; showPage("me"); setTimeout(() => $("suggest").scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" }), 350); }
+function suggestFrom(text){ $("sq").value = text; showPage("settings"); setTimeout(() => $("suggest").scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" }), 350); }
 // A daily question in search: today's opens the feed, an older one opens its final verdict.
 function dayRow(n, words, raw){
   const [dq, o] = qFor(n), mine = myVotes[dayKey(n)], counted = !backend || backend.mode !== "device";
   const meta = [n === today ? "Today's question" : dateLabel(n), n === today && res && res.world && res.world.n ? num(res.world.n) + " answers" : "",
     mine ? "You said " + o[mine.choice] : n === today ? "Tap to answer" : counted ? "See the verdict" : ""].filter(Boolean).join(" · ");
-  return resultRow({ id: "day" + n, text: dq, colorPair: COLORS[n % COLORS.length], badge: "No." + (n + 1), meta }, words, () => { if (raw.trim()) remember(raw); if (n === today) openPost("daily"); else openDay(n); });
+  return resultRow({ id: "day" + n, text: dq, colorPair: HOUSE.question, badge: "No." + (n + 1), meta }, words, () => { if (raw.trim()) remember(raw); if (n === today) openPost("daily"); else openDay(n); });
 }
 
 // ---------- A past question: its final verdict, full screen ----------
@@ -2757,7 +2809,7 @@ const drawDay = (n, r) => { const s = daySlide(n, r); $("dayslot").replaceChildr
 // r: that day's results. undefined while they load, null if they couldn't be loaded.
 function daySlide(n, r){
   const [dq, o] = qFor(n), mine = myVotes[dayKey(n)], c = r ? countsOf(r.world) : null, total = r && r.world ? r.world.n : 0;
-  const s = shell("past", COLORS[n % COLORS.length]), body = el("div", "sbody");
+  const s = shell("past", HOUSE.question), body = el("div", "sbody");
   body.append(el("div", "kicker", "No. " + (n + 1) + " · " + dateLabel(n)), el("h2", "stext" + sizeClass(dq), dq));
   let lines;
   if (r === undefined) lines = ["Loading the verdict…"];
@@ -2800,15 +2852,20 @@ function paintStatusBar(){
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintStatusBar);
 function showPageNow(name){
-  $("me").hidden = name !== "me"; $("search").hidden = name !== "search"; document.querySelector(".app").classList.toggle("paged", name !== "feed");
-  $("navHome").classList.toggle("on", name === "feed"); $("navSearch").classList.toggle("on", name === "search"); $("navMe").classList.toggle("on", name === "me");
+  $("me").hidden = name !== "me"; $("settings").hidden = name !== "settings"; $("search").hidden = name !== "search";
+  document.querySelector(".app").classList.toggle("paged", name !== "feed");
+  $("navHome").classList.toggle("on", name === "feed"); $("navSearch").classList.toggle("on", name === "search"); $("navMe").classList.toggle("on", name === "me" || name === "settings");
   if (name === "search"){ renderSearch(); $("search").scrollTop = 0; setTimeout(() => $("q").focus(), 60); }
   if (name === "me"){ frAt = 0; renderMe(); $("me").scrollTop = 0; }   // opening Me reads the friends list again
+  if (name === "settings"){ renderSettings(); $("settings").scrollTop = 0; }
   paintStatusBar();
 }
+const onPage = () => !$("me").hidden || !$("settings").hidden || !$("search").hidden;
 $("navSearch").onclick = () => showPage("search");
-$("navHome").onclick = () => { if ($("me").hidden && $("search").hidden) $("feed").scrollTo({ top: 0, behavior: "smooth" }); showPage("feed"); };
+$("navHome").onclick = () => { if (!onPage()) $("feed").scrollTo({ top: 0, behavior: "smooth" }); showPage("feed"); };
 $("navMe").onclick = () => showPage("me");
+$("meGear").onclick = () => showPage("settings");
+$("setBack").onclick = () => showPage("me");
 $("navPlus").onclick = openCompose;
 // Every 30 s the countdowns move on. When a new day starts while Verd is open it reloads for the new question,
 // unless you're in the middle of writing something (then on the next tick, or when you come back to it).
@@ -2819,7 +2876,7 @@ function tick(){
 }
 setInterval(tick, 30000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") tick(); });
-document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (!$("ppl").hidden) closePpl(); else if (!$("signup").hidden) closeSignup(); else if (!$("acct").hidden) closeAcct(); else if (!$("dayview").hidden) closeDay(); else if (!$("sheet").hidden) closeSheet(); else if (!$("compose").hidden) closeCompose(); });
+document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (!$("ppl").hidden) closePpl(); else if (!$("signup").hidden) closeSignup(); else if (!$("acct").hidden) closeAcct(); else if (!$("dayview").hidden) closeDay(); else if (!$("sheet").hidden) closeSheet(); else if (!$("compose").hidden) closeCompose(); else if (!$("settings").hidden) showPage("me"); });
 
 (async function start(){
   const linkedDay = takeDayParam();
@@ -2856,18 +2913,18 @@ document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (
     const s = await backend.authSettings(); signInReady = !!(s && s.external && s.external.google);
     if (signInReady){ watchPosts(); await backend.ask.refresh(); if (backend.ask.missing){ signInReady = false; $("navPlus").hidden = true; } }
     if (signInReady){ const a = await backend.account().catch(() => null); signedInReal = !!(a && a.real); if (signedInReal){ keepMe(a); renderTop(); friendsFirst(); } else if (a && typeof a.streak === "number"){ keepStreak(a.streak); renderChip(); } }
-    renderNavFace(); renderEnd(); if (!$("me").hidden) renderAccount();
+    renderNavFace(); renderEnd(); if (!$("me").hidden) renderMe(); else if (!$("settings").hidden) renderSettings();
     if (signedIn !== "ok") maybeNudge(900);
     if (signedIn !== "ok"){ inviteReady = true; joinInvite(); }
     if (signedIn === "ok"){
       const then = store.get("afterSignIn", "me"); store.set("afterSignIn", null);
       showCode(); if (!/^name/.test(then)) toast("Signed in.");
       if (then === "invite"){ inviteReady = true; acceptInvite(); }
-      else if (then === "name" || then === "name:me"){ if (then === "name:me") showPage("me"); finishSignup(then === "name:me" ? "me" : "nudge"); }
+      else if (then === "name" || then === "name:me"){ if (then === "name:me") showPage("settings"); finishSignup(then === "name:me" ? "me" : "nudge"); }
       else if (signInReady){
         await ask.api.refresh();
         const ok = await gate(then);
-        if (then === "me") showPage("me"); else if (ok) resume(then);
+        if (then === "me") showPage("settings"); else if (ok) resume(then);
       }
     } else if (signedIn === "failed") toast("Signing in didn't finish. Try again.");
   })();
