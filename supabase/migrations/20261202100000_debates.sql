@@ -1164,7 +1164,7 @@ begin
         select q.id, q.text, q.user_id, q.created_at, count(v.user_id) filter (where v.user_id <> q.user_id) as votes,
           coalesce(sum(verd_private.vote_weight(v.user_id)) filter (where v.user_id <> q.user_id), 0)::real as w
           from public.queue_items q left join public.queue_votes v on v.item_id = q.id
-         where q.status = 'queued' and not verd_private.unseen($1, q.user_id)
+         where q.status = 'queued' and not verd_private.unseen($1, q.user_id) and not verd_private.flagged('queue', q.id, q.kept_at)
          group by q.id),
       r as (
         select s.*, verd_private.debate_score(s.w, 1, 1, s.votes::int, s.votes::int, 0, 0, 0,

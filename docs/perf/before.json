@@ -1,0 +1,79 @@
+{
+  "label": "before",
+  "measured_at": "2026-12-01T22:11:30.971Z",
+  "profile": "412x823 DPR 2.625, Slow 4G (150 ms RTT, 1.6 Mbps), CPU 4x",
+  "bytes": {
+    "html_gz": 24773,
+    "js_files": [
+      "assets/index-x2VKHNQD.js"
+    ],
+    "js_raw": 147889,
+    "js_gz": 53539
+  },
+  "cold": {
+    "ttfb": 160,
+    "fcp": 1024,
+    "lcp": 1024,
+    "lcp_element": "H2.stext.m",
+    "cls": 0.0027,
+    "long_tasks_first_5s": [
+      [
+        340,
+        309
+      ],
+      [
+        693,
+        54
+      ],
+      [
+        1204,
+        227
+      ]
+    ],
+    "dom_content_loaded": 1404,
+    "load": 1426,
+    "marks": {},
+    "vote": {
+      "tap_to_next_frame_ms": 25,
+      "frames": 117,
+      "frames_over_34ms": 1,
+      "frames_over_50ms": 1,
+      "worst_frame_ms": 67
+    },
+    "wall_ms": 9937
+  },
+  "warm": {
+    "ttfb": 5,
+    "fcp": 264,
+    "lcp": 264,
+    "lcp_element": "H2.stext.m",
+    "cls": 0,
+    "long_tasks_first_5s": [
+      [
+        61,
+        104
+      ],
+      [
+        177,
+        65
+      ],
+      [
+        267,
+        105
+      ],
+      [
+        2821,
+        123
+      ],
+      [
+        2998,
+        102
+      ]
+    ],
+    "dom_content_loaded": 370,
+    "load": 371,
+    "marks": {},
+    "vote": null,
+    "wall_ms": 5901
+  }
+}
