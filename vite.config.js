@@ -27,8 +27,19 @@ export function guard(env, target = process.env.VERCEL_ENV || "local"){   // pro
 export const ENV_NAMES = ["VITE_SUPABASE_URL", "VITE_SUPABASE_KEY", "VITE_SITE_URL", "VITE_SENTRY_DSN", "VITE_GA_ID", "VITE_TURNSTILE_SITE_KEY"];
 
 // Linked by their plain names, so they're copied as they are. moved.html is where Verd's old address sends people
-// on their way in (it has its own rules for what it may load, in the page).
-const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js", "moved.html", "moved.js"];
+// on their way in (it has its own rules for what it may load, in the page). og/ holds the picture chat apps show
+// for Verd's address and invite links (tools/make-og.mjs).
+const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js", "moved.html", "moved.js", "og"];
+
+// index.html's link-preview tags need whole addresses, so they name the live site. A build that knows its own public
+// address puts that in their place: the one share links use (VITE_SITE_URL), or for the production build Vercel's
+// name for the live site (VERCEL_PROJECT_PRODUCTION_URL, the shortest of its own addresses, so a new domain is
+// picked up by itself). Previews keep the live site's: their own address names the GitHub account and branch.
+export const LIVE_SITE = "https://verd-nine.vercel.app/";
+export function siteOf(env, e = process.env){
+  const own = env.VITE_SITE_URL || (e.VERCEL_ENV === "production" && e.VERCEL_PROJECT_PRODUCTION_URL ? "https://" + e.VERCEL_PROJECT_PRODUCTION_URL : "");
+  return own ? own.replace(/\/*$/, "/") : LIVE_SITE;
+}
 
 // The page's rules for what it may load. The inline script that paints today's question is allowed by its hash,
 // so no other inline script can run. Pictures are data: and blob: URLs made on the phone.
@@ -74,6 +85,7 @@ function verdSite(env){
       order: "post",
       handler: html => html.replace(/<link\s+(?:vite-ignore(?:="")?\s+)?rel=/g, "<link rel=")
         .replace("<head>\n", '<head>\n<meta http-equiv="Content-Security-Policy" content="' + policy(html, env) + '">\n')
+        .replaceAll('content="' + LIVE_SITE, 'content="' + siteOf(env))
     },
     writeBundle(opts){
       for (const p of COPY) cpSync(p, opts.dir + "/" + p, { recursive: true });

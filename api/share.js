@@ -5,6 +5,7 @@
 // An invite in the link (#f=...) goes along. Days that aren't out yet don't exist.
 import { createHash } from "node:crypto";
 import { question, isDay, esc, LONG, SHORT } from "./_verd.js";
+import { tags, SITE_IMAGE, SITE_ALT } from "./_tags.js";
 
 const missing = () => new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": SHORT } });
 
@@ -18,7 +19,8 @@ export async function GET(request){
   const title = q ? q.text : "What's the Verd?";
   const desc = q ? "Verd No. " + (q.n + 1) + ": " + q.answers.join(", ") + ". Answer first, then see how the world voted."
     : "One question a day for everyone on Earth. Answer in 10 seconds, then see the world's verdict.";
-  const img = q ? site + "api/og?d=" + day : site + "icons/icon-512.png";
+  // Without the question (the database out of reach), Verd's own picture, for the few minutes this page is kept.
+  const img = q ? site + "api/og?d=" + day : site + SITE_IMAGE, alt = q ? "Verd No. " + (q.n + 1) + ": " + q.text : SITE_ALT;
   // The address bar's #part (an invite) never reaches a server, so the page passes it on itself.
   const go = "location.replace(" + JSON.stringify(app) + "+location.hash)";
   const html = `<!doctype html>
@@ -27,12 +29,7 @@ export async function GET(request){
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 <link rel="canonical" href="${esc(site + "q/" + day)}">
-<meta property="og:type" content="website"><meta property="og:site_name" content="What's the Verd?">
-<meta property="og:url" content="${esc(site + "q/" + day)}">
-<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">
-<meta property="og:image" content="${esc(img)}">${q ? `<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${esc("Verd No. " + (q.n + 1) + ": " + q.text)}">` : ""}
-<meta name="twitter:card" content="${q ? "summary_large_image" : "summary"}">
+${tags({ url: site + "q/" + day, title, desc, img, alt })}
 <meta name="theme-color" content="#0b0b0b">
 <script>${go}</script>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0b;color:#fff;font:600 18px/1.4 system-ui,sans-serif}a{color:#fff}</style>

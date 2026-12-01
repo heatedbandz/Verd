@@ -90,9 +90,15 @@ after(async () => { await browser?.close(); siteServer?.close(); await fake?.clo
 // A phone: signed in as `who` (or nobody). sheet: the phone's own share sheet, which keeps what Verd hands it in
 // window.__shared; without one (a computer) there's none. Every word drawn on a picture is kept in window.__drawn and
 // every photo in window.__photos; every toast in window.__toasts.
-async function page(who, { path = '', init = {}, sheet = true } = {}) {
+// pages: as the Vercel build runs it, where /q/<day> and /p/<id> exist and draw their own preview pictures.
+// ga: with Google Analytics on (a stand-in), so what's tracked can be read from window.dataLayer.
+async function page(who, { path = '', init = {}, sheet = true, pages = false, ga = false } = {}) {
   const ctx = await browser.newContext({ ...devices['iPhone 14'], locale: 'en-US', timezoneId: 'America/Los_Angeles', serviceWorkers: 'block' });
-  await ctx.route('**/app.js', async route => { const r = await route.fetch(); await route.fulfill({ response: r, body: pointAt(await r.text(), fake.url, fake.anonKey) }); });
+  await ctx.route('**/app.js', async route => { const r = await route.fetch(); let js = pointAt(await r.text(), fake.url, fake.anonKey);
+    for (const [on, from, to] of [[pages, 'sharePages: ENV.VITE_SHARE_PAGES === "1"', 'sharePages: true'], [ga, 'gaId: ENV.VITE_GA_ID || ""', 'gaId: "G-TEST1234"']])
+      if (on){ if (!js.includes(from)) throw new Error('app.js has no ' + from); js = js.replace(from, to); }
+    await route.fulfill({ response: r, body: js }); });
+  if (ga) await ctx.route('https://www.googletagmanager.com/**', r => r.fulfill({ contentType: 'text/javascript', body: 'window.__gtagLoaded = true;' }));
   const signedIn = who ? { es_sb: fake.sessionFor(who.id, false), es_myName: JSON.stringify(who.name), es_nameSent: JSON.stringify(who.name) } : {};
   await ctx.addInitScript(([items, sheet]) => {
     if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); }
@@ -128,7 +134,7 @@ async function share(p, id, points = []) {
     let pic = null;
     if (f) { const bmp = await createImageBitmap(f), c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
       pic = { name: f.name, type: f.type, w: bmp.width, h: bmp.height, at: points.map(([x, y]) => Array.from(g.getImageData(x, y, 1, 1).data.slice(0, 3))) }; }
-    return { keys: Object.keys(d).sort(), text: d.text, files: d.files ? d.files.length : 0, pic, drawn: window.__drawn.slice(), photos: window.__photos.slice() };
+    return { keys: Object.keys(d).sort(), text: d.text, url: d.url, title: d.title, files: d.files ? d.files.length : 0, pic, drawn: window.__drawn.slice(), photos: window.__photos.slice() };
   }, points);
 }
 const near = (got, want, by, what) => assert.ok(got.every((v, i) => Math.abs(v - want[i]) <= by), `${what}: ${got} is not ${want}`);
@@ -222,6 +228,105 @@ test('no share sheet (a computer): the picture is saved and the words are copied
   assert.deepEqual(errors, []); await ctx.close();
 });
 
+// ---------- One link, one picture (Heaton, 2026-12-01) ----------
+// On Vercel every Verd link has its own large preview picture (api/og.js), so Share hands the share sheet the words and
+// the link and nothing else: a picture as well made chat apps show two. Save card is there for the picture alone.
+const saveBtn = id => slide(id) + ' .iact[aria-label="Save card"]';
+const tracked = p => p.evaluate(() => (window.dataLayer || []).map(a => Array.from(a)).filter(a => a[0] === 'event' && a[1] === 'share_clicked').map(a => a[2].what));
+// Answer today's question (and the guess after it), so the day's Share and Save card show.
+async function answerToday(p) {
+  await p.click('#scopes .scope:text-is("World")').catch(() => {});
+  await p.click('.slide[data-id=daily] .ans >> nth=0');
+  const g = await p.waitForSelector('[data-guess]', { timeout: 1500 }).catch(() => null); if (g) await g.click();
+  await p.waitForSelector('.slide[data-id=daily] .iact[aria-label="Save card"]', { timeout: 5000 });
+}
+// Tap something that hands the share sheet a picture alone: what it got, and the picture's name and size.
+async function sheetGets(p, sel) {
+  const before = await p.evaluate(() => window.__shared.length);
+  await p.click(sel);
+  await p.waitForFunction(n => window.__shared.length > n, before, { timeout: 4000 });
+  return p.evaluate(async () => { const d = window.__shared.at(-1), f = d.files && d.files[0], bmp = f && await createImageBitmap(f);
+    return { keys: Object.keys(d).sort(), files: d.files ? d.files.length : 0, name: f && f.name, type: f && f.type, w: bmp && bmp.width, h: bmp && bmp.height }; });
+}
+
+test('on Vercel, where links have their own picture: Share hands over the words and the link and no picture; Save card the picture alone', async () => {
+  const { p, ctx, errors } = await page(w.me, { pages: true, ga: true });
+  await p.waitForFunction(() => window.__gtagLoaded, null, { timeout: 4000 });
+  for (let i = 0; i < 40 && !fake.calls.includes('POST /rest/v1/rpc/my_invite'); i++) await p.waitForTimeout(100);
+  await p.waitForTimeout(400);
+  const tok = (await q('select token from public.invites where user_id = $1', [w.me.id]))[0].token;
+  const invite = `#i=${tok}&f=${w.me.code}&n=Jordan`;
+
+  // Your photo post: the words, and its link with your invite. Nothing drawn, nothing attached, no photos waited for.
+  await photosIn(p, w.duo, 2);
+  const duo = await share(p, w.duo);
+  assert.deepEqual(duo.keys, ['text', 'title', 'url'], 'the words and the link, no picture');
+  assert.equal(duo.title, "What's the Verd?");
+  assert.equal(duo.text, "Which one?\nThis one or that one? Vote on Verd and add me while you're there", 'the link is not in the words');
+  assert.equal(duo.url, `${APP}p/${w.duo}${invite}`);
+  assert.deepEqual([duo.files, duo.drawn, duo.photos], [0, [], []], 'no picture made');
+  // Someone else's post: just its link, as before.
+  const f = await share(p, w.friend);
+  assert.deepEqual([f.keys, f.text, f.url], [['text', 'title', 'url'], 'Which fit for Friday?\nThis one or that one? Vote on Verd', `${APP}p/${w.friend}`]);
+
+  // Save card: the post's picture alone, for a story, with your photos on it.
+  await p.evaluate(() => { window.__drawn = []; window.__photos = []; });
+  const saved = await sheetGets(p, saveBtn(w.duo));
+  assert.deepEqual(saved, { keys: ['files'], files: 1, name: 'verd-post.png', type: 'image/png', w: 1080, h: 1350 });
+  assert.deepEqual(await p.evaluate(() => window.__drawn.slice(0, 3)), ["What's the Verd?", 'Friends', 'Which one?']);
+  assert.equal((await p.evaluate(() => window.__photos)).length, 2);
+  // Only on posts that are up, like Share.
+  await tab(p, 'World'); await p.waitForSelector(shareBtn(w.text));
+  assert.ok(await p.$(saveBtn(w.text)));
+  assert.equal(await p.$(saveBtn(w.pending)), null);
+
+  // Today's question: its /q/ link with your friend code, the words without it.
+  await answerToday(p);
+  const day = (await q('select verd_private.today()::text as d'))[0].d;
+  const before = await p.evaluate(() => window.__shared.length);
+  await p.click('.slide[data-id=daily] .iact[aria-label="Share"]');
+  await p.waitForFunction(n => window.__shared.length > n, before, { timeout: 4000 });
+  const daily = await p.evaluate(() => window.__shared.at(-1));
+  assert.deepEqual(Object.keys(daily).sort(), ['text', 'title', 'url']);
+  assert.match(daily.text, /^Verd No\. \d+: .+\n.+ \(No peeking before you answer\.\)$/);
+  assert.ok(!daily.text.includes('http'), daily.text);
+  assert.equal(daily.url, `${APP}q/${day}#f=${w.me.code}&n=Jordan`);
+  const card = await sheetGets(p, '.slide[data-id=daily] .iact[aria-label="Save card"]');
+  assert.deepEqual([card.keys, card.type, card.w, card.h], [['files'], 'image/png', 1080, 1350]);
+  assert.match(card.name, /^verd-\d+\.png$/);
+
+  // Tracked as before, and Save card as save_card.
+  assert.deepEqual(await tracked(p), ['own_post', 'post', 'save_card', 'daily', 'save_card']);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('on Vercel with no share sheet (a computer): Share copies the words with the link alone on the last line; Save card saves the picture', async () => {
+  const { p, ctx, errors } = await page(w.me, { pages: true, sheet: false });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: SITE });
+  await photosIn(p, w.friend, 2);
+  await p.click(shareBtn(w.friend));
+  await p.waitForFunction(() => /Copied\. Paste it in your group chat\./.test(document.getElementById('toast').textContent), null, { timeout: 3000 });
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), `Which fit for Friday?\nThis one or that one? Vote on Verd\n${APP}p/${w.friend}`);
+  const [file] = await Promise.all([p.waitForEvent('download'), p.click(saveBtn(w.friend))]);
+  assert.equal(file.suggestedFilename(), 'verd-post.png');
+  const png = readFileSync(await file.path());
+  assert.deepEqual([png.toString('ascii', 1, 4), png.readUInt32BE(16), png.readUInt32BE(20)], ['PNG', 1080, 1350]);
+  await p.waitForFunction(() => /Picture saved\./.test(document.getElementById('toast').textContent), null, { timeout: 3000 });
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('without share pages (a copy with no /p/ or /q/ pages): Share still hands over the picture, and Save card is beside it', async () => {
+  const { p, ctx, errors } = await page(w.me);
+  await tab(p, 'World'); await p.waitForSelector(shareBtn(w.text));
+  const text = await share(p, w.text);
+  assert.deepEqual([text.keys, text.files], [['files', 'text'], 1], 'the picture is the only preview there, so it goes along');
+  const saved = await sheetGets(p, saveBtn(w.text));
+  assert.deepEqual([saved.keys, saved.name, saved.w, saved.h], [['files'], 'verd-post.png', 1080, 1350]);
+  // The buttons: Share with its word, Save card as an icon beside it, then Report or the bin, in that order.
+  assert.deepEqual(await p.$$eval(slide(w.text) + ' .sacts .iact', b => b.map(x => x.getAttribute('aria-label'))), ['Comments', 'Share', 'Save card', 'Delete your post']);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
 test('a post\'s page for chat apps (/p/<id>): a plain "Vote on Verd", never the post, then on to the post in Verd', async () => {
   const postPage = await import('../api/post.js');
   const at = id => postPage.GET(new Request('https://verd.example/api/post?id=' + encodeURIComponent(id)));
@@ -229,8 +334,8 @@ test('a post\'s page for chat apps (/p/<id>): a plain "Vote on Verd", never the 
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'text/html; charset=utf-8');
   for (const tag of ['<title>Vote on Verd</title>', '<meta property="og:title" content="Vote on Verd">', '<meta name="robots" content="noindex">',
-    `<meta property="og:url" content="https://verd.example/p/${w.duo}">`, '<meta property="og:image" content="https://verd.example/icons/icon-512.png">',
-    '<meta name="twitter:card" content="summary">', `<a href="https://verd.example/?p=${w.duo}">Open Verd</a>`])
+    `<meta property="og:url" content="https://verd.example/p/${w.duo}">`, `<meta property="og:image" content="https://verd.example/api/og?p=${w.duo}">`,
+    '<meta name="twitter:card" content="summary_large_image">', `<a href="https://verd.example/?p=${w.duo}">Open Verd</a>`])
     assert.ok(html.includes(tag), tag);
   // Ids are easy to guess and this one is for Jordan's friends: the page never asks the database, so it says
   // nothing about the post (not even whether it's there) and is the same page for every id.
@@ -241,7 +346,7 @@ test('a post\'s page for chat apps (/p/<id>): a plain "Vote on Verd", never the 
   const script = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
   assert.equal(script, `location.replace("https://verd.example/?p=${w.duo}"+location.hash)`);
   assert.ok(r.headers.get('content-security-policy').includes(`script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'`), 'only that script may run');
-  assert.match(r.headers.get('cache-control'), /s-maxage=604800/);
+  assert.match(r.headers.get('cache-control'), /s-maxage=3600$/);
   for (const bad of ['', '0', '012', 'abc', '1e5', '-4', '4.5', '1234567890123456789', '12;drop']) assert.equal((await at(bad)).status, 404, 'id ' + bad);
   // Opened in a browser, its one script runs under its own rules and goes on to Verd, the invite with it.
   const ctx = await browser.newContext(), b = await ctx.newPage(), errors = [];
