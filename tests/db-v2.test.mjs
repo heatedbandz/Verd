@@ -851,8 +851,11 @@ test("a post's link preview: a World post that's up gives its question, answers 
 });
 
 const CALLABLE = {
-  anon: ['get_archive(before date, lim integer)', 'get_board(d date, n smallint, cc text, st text)', 'get_post_preview(pid bigint)',
-         'get_posts(cc text, st text, ci text)', 'get_question(d date)', 'get_results(d date, n smallint, cc text, st text, ci text)'],
+  anon: ['debates_board(board text)', 'debates_feed(f text, lim integer)', 'debates_search(q text)',
+         'get_archive(before date, lim integer)', 'get_board(d date, n smallint, cc text, st text)', 'get_debate(did bigint)',
+         'get_debate_public(did bigint)', 'get_post_preview(pid bigint)',
+         'get_posts(cc text, st text, ci text)', 'get_question(d date)', 'get_results(d date, n smallint, cc text, st text, ci text)',
+         'hall_of_fame()'],
   authenticated: [
     'accept_invite(tok text)', 'add_friend(c text)', 'ban_author(what text, iid bigint, for_days integer, why text)',
     'ban_person(c text, for_days integer, why text)', 'block_user(c text)',
@@ -868,7 +871,16 @@ const CALLABLE = {
     'report_item(what text, iid bigint, cc text, st text, ci text)', 'report_user(c text, why text)', 'reported_people()',
     'review_item(what text, iid bigint, decision text, why text)', 'review_queue()', 'set_avatar(a text)', 'set_birth(y integer, m integer)',
     'set_friends(codes text[])', 'set_my_name(n text)', 'set_privacy(who_sees text, in_suggestions boolean)', 'set_username(n text)',
-    'suggest_question(q text, answers text[])', 'unblock_user(c text)', 'unqueue_question(d date)', 'username_check(n text)'],
+    'suggest_question(q text, answers text[])', 'unblock_user(c text)', 'unqueue_question(d date)', 'username_check(n text)',
+    // Debates (20261202100000_debates.sql)
+    'change_mind(aid bigint)', 'debate_mod_decide(kind text, iid bigint, decision text)', 'debate_mod_queue()', 'debates_board(board text)',
+    'debates_feed(f text, lim integer)', 'debates_search(q text)', 'edit_argument(aid bigint, body text)', 'get_debate(did bigint)',
+    'get_debate_public(did bigint)', 'hall_of_fame()', 'merge_solution(from_id bigint, into_id bigint)', 'mute_handle(h text, on_ boolean)',
+    'mute_user(c text, on_ boolean)', 'my_debater()', 'pick_side(did bigint, side smallint)', 'post_argument(did bigint, body text)',
+    'post_solution(did bigint, body text)', 'release_held_votes(did bigint)', 'report_debate_item(kind text, iid bigint, reason text)',
+    'set_fix_notes(sid bigint, notes text)', 'set_searchable(on_ boolean)', 'share_debate(did bigint)',
+    'start_debate(kind text, title text, side_a text, side_b text, topic text)', 'undo_mind(did bigint)',
+    'upvote_argument(aid bigint, on_ boolean)', 'vote_solution(sid bigint, on_ boolean)'],
 };
 
 test('every table is locked: row level security on, and no browser role can read or write one directly', async () => {
@@ -906,8 +918,9 @@ test('only the listed functions can be called from the browser, each runs with a
                                    p.prosecdef as definer, p.proconfig as cfg
                               from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                              where n.nspname = 'public' order by 1`)).rows;
-  assert.deepEqual(fns.filter(f => f.anon).map(f => f.f), CALLABLE.anon, 'signed out');
-  assert.deepEqual(fns.filter(f => f.auth).map(f => f.f), CALLABLE.authenticated, 'signed in (anonymous counts)');
+  const sorted = a => [...a].sort();   // the database's order follows its collation; the lists are what matter
+  assert.deepEqual(sorted(fns.filter(f => f.anon).map(f => f.f)), sorted(CALLABLE.anon), 'signed out');
+  assert.deepEqual(sorted(fns.filter(f => f.auth).map(f => f.f)), sorted(CALLABLE.authenticated), 'signed in (anonymous counts)');
   for (const f of fns) assert.ok(f.definer && (f.cfg || []).includes('search_path=public'), f.f + ' runs without a fixed search path');
   const hidden = (await admin(`select n.nspname || '.' || p.proname as f, has_function_privilege('anon', p.oid, 'execute') as anon,
                                       has_function_privilege('authenticated', p.oid, 'execute') as auth
