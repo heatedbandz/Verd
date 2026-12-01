@@ -1,9 +1,11 @@
 // Sharing a post, driven in Chromium on an iPhone-sized page against fake-supabase.mjs, which runs the real setup.sql
-// on a local Postgres. The Share button on every post that's up (none on one waiting for review); the picture it hands
-// the share sheet (the post's colour, place, question and answers, on its own photos, never the votes or who wrote
-// it); your own posts going with your invite link and "Add me on Verd" on the picture, anyone else's with just the
-// post's link (Heaton, 2026-12-01); a computer with no share sheet; the /p/<id> page that chat apps read; and a
-// post's link opening that post, for a friend, for someone who can't see it, and for someone joining from your link.
+// on a local Postgres. The Share button on every post that's up (none on one waiting for review); the menu it opens
+// (Snapchat gets just the link, because on an iPhone it gets stuck on a picture with words; Messages and more get the
+// picture; Copy link); the picture it hands the share sheet (the post's colour, place, question and answers, on its
+// own photos, never the votes or who wrote it); your own posts going with your invite link and "Add me on Verd" on the
+// picture, anyone else's with just the post's link (Heaton, 2026-12-01); a computer with no share sheet; the /p/<id>
+// page that chat apps read; and a post's link opening that post, for a friend, for someone who can't see it, and for
+// someone joining from your link.
 //
 //   node --test tests/e2e-share.mjs     (needs Postgres and Playwright)
 import { test, before, after } from 'node:test';
@@ -116,13 +118,27 @@ const tab = (p, name) => p.click(`#scopes .scope:text-is("${name}")`);
 // The slide the feed is showing.
 const showing = p => p.evaluate(() => { const f = document.getElementById('feed'), s = f.children[Math.round(f.scrollTop / f.clientHeight)]; return s && s.dataset.id; });
 const photosIn = (p, id, n) => p.waitForFunction(([id, n]) => document.querySelectorAll(`.slide[data-id="p${id}"] img[src^="data:image/jpeg"]`).length === n, [id, n], { timeout: 6000 });
-// Tap Share on a post: what the share sheet got, the words and photos drawn on the picture, and the picture itself
-// (its size and the colour at the points asked for).
+// Tap Share on a post: the menu it opens, as its title and its choices.
+const MENU = '#ppl:not([hidden])';
+async function menu(p, id) {
+  await p.click(shareBtn(id)); await p.waitForSelector(MENU);
+  await p.waitForFunction(() => document.getElementById('pplBody').contains(document.activeElement), null, { timeout: 2000 });   // focus moves in
+  return p.evaluate(() => ({ kick: document.getElementById('pplKick').textContent, title: document.getElementById('pplTitle').textContent,
+    note: document.querySelector('#pplBody .hd p').textContent, choices: [...document.querySelectorAll('#pplBody .big')].map(b => b.textContent),
+    snap: document.querySelector('#pplBody a.snap').getAttribute('href'), rel: document.querySelector('#pplBody a.snap').rel,
+    target: document.querySelector('#pplBody a.snap').target, focused: document.activeElement.textContent }));
+}
+const snapFor = url => 'https://snapchat.com/scan?attachmentUrl=' + encodeURIComponent(url);
+// Tap Share on a post, then Messages and more: what the share sheet got, the words and photos drawn on the picture,
+// and the picture itself (its size and the colour at the points asked for).
 async function share(p, id, points = []) {
   await p.evaluate(() => { window.__drawn = []; window.__photos = []; });
   const before = await p.evaluate(() => window.__shared.length);
-  await p.click(shareBtn(id));
+  await menu(p, id);
+  assert.equal(await p.evaluate(() => window.__drawn.length), 0, 'the picture is drawn when it goes, not before');
+  await p.click('#ppl .big:text-is("Messages and more")');
   await p.waitForFunction(n => window.__shared.length > n, before, { timeout: 4000 });
+  assert.ok(await p.$eval('#ppl', e => e.hidden), 'the menu closes');
   return p.evaluate(async points => {
     const d = window.__shared.at(-1), f = d.files && d.files[0];
     let pic = null;
@@ -212,13 +228,59 @@ test('no share sheet (a computer): the picture is saved and the words are copied
   const { p, ctx, errors } = await page(w.me, { sheet: false });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: SITE });
   await photosIn(p, w.friend, 2);
-  const [file] = await Promise.all([p.waitForEvent('download'), p.click(shareBtn(w.friend))]);
+  const m = await menu(p, w.friend);
+  assert.deepEqual(m.choices, ['Snapchat', 'Save the picture', 'Copy link']);
+  const [file] = await Promise.all([p.waitForEvent('download'), p.click('#ppl .big:text-is("Save the picture")')]);
   assert.equal(file.suggestedFilename(), 'verd-post.png');
   const png = readFileSync(await file.path());
   assert.equal(png.toString('ascii', 1, 4), 'PNG');
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350]);
   await p.waitForFunction(() => /Picture saved\. The text is copied too\./.test(document.getElementById('toast').textContent), null, { timeout: 3000 });
   assert.equal(await p.evaluate(() => navigator.clipboard.readText()), `Which fit for Friday?\nThis one or that one? Vote on Verd\n${APP}?p=${w.friend}`);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+
+test('the Share menu: Snapchat gets just the link to the post, Copy link copies it, and nothing is drawn or sent until asked', async () => {
+  fake.calls.length = 0;
+  const { p, ctx, errors } = await page(w.me);
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: SITE });
+  await photosIn(p, w.duo, 2); await photosIn(p, w.friend, 2);
+  for (let i = 0; i < 40 && !fake.calls.includes('POST /rest/v1/rpc/my_invite'); i++) await p.waitForTimeout(100);
+  await p.waitForTimeout(400);
+  const tok = (await q('select token from public.invites where user_id = $1', [w.me.id]))[0].token;
+  const mine = `${APP}?p=${w.duo}#i=${tok}&f=${w.me.code}&n=Jordan`;
+
+  // Your own post: Snapchat first, with your invite in its link, in this tab (a phone hands it to the Snapchat app).
+  await p.evaluate(() => { window.__drawn = []; });
+  const m = await menu(p, w.duo);
+  assert.deepEqual([m.kick, m.title, m.note], ['Share', 'Send this post', 'Snapchat gets a link to vote. Other apps get the picture too.']);
+  assert.deepEqual(m.choices, ['Snapchat', 'Messages and more', 'Copy link']);
+  assert.equal(m.snap, snapFor(mine));
+  assert.deepEqual([m.rel, m.target, m.focused], ['noreferrer', '', 'Snapchat']);
+  assert.deepEqual(await p.evaluate(() => [window.__shared.length, window.__drawn.length]), [0, 0], 'nothing drawn or sent yet');
+  // Escape closes it, and Share has the focus again.
+  await p.keyboard.press('Escape');
+  assert.ok(await p.$eval('#ppl', e => e.hidden));
+  assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Share');
+
+  // Copy link: just the link, invite and all.
+  await menu(p, w.duo); await p.click('#ppl .big:text-is("Copy link")');
+  await p.waitForFunction(() => /Link copied\. Paste it in the chat\./.test(document.getElementById('toast').textContent), null, { timeout: 3000 });
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), mine);
+  assert.ok(await p.$eval('#ppl', e => e.hidden), 'the menu closes');
+
+  // River's post: just its link, no invite.
+  const f = await menu(p, w.friend);
+  assert.equal(f.snap, snapFor(`${APP}?p=${w.friend}`));
+  await p.click('#pplClose');
+  assert.deepEqual(await p.evaluate(() => window.__shared.length), 0, 'nothing went to the share sheet');
+
+  // Tapping Snapchat goes to Snap's own share address, with the link.
+  let went = null;
+  await ctx.route('https://snapchat.com/**', route => { went = route.request().url(); return route.fulfill({ contentType: 'text/html', body: '<p>Snapchat</p>' }); });
+  await menu(p, w.duo);
+  await Promise.all([p.waitForURL(/snapchat\.com/, { timeout: 4000 }), p.click('#ppl a.snap')]);
+  assert.equal(went, snapFor(mine));
   assert.deepEqual(errors, []); await ctx.close();
 });
 
@@ -230,7 +292,8 @@ test('a post\'s page for chat apps (/p/<id>): a plain "Vote on Verd", never the 
   assert.equal(r.headers.get('content-type'), 'text/html; charset=utf-8');
   for (const tag of ['<title>Vote on Verd</title>', '<meta property="og:title" content="Vote on Verd">', '<meta name="robots" content="noindex">',
     `<meta property="og:url" content="https://verd.example/p/${w.duo}">`, '<meta property="og:image" content="https://verd.example/icons/icon-512.png">',
-    '<meta name="twitter:card" content="summary">', `<a href="https://verd.example/?p=${w.duo}">Open Verd</a>`])
+    '<meta name="twitter:card" content="summary">', '<link rel="icon" href="https://verd.example/icons/icon-192.png">',
+    `<a href="https://verd.example/?p=${w.duo}">Open Verd</a>`])
     assert.ok(html.includes(tag), tag);
   // Ids are easy to guess and this one is for Jordan's friends: the page never asks the database, so it says
   // nothing about the post (not even whether it's there) and is the same page for every id.

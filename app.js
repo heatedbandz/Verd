@@ -1235,19 +1235,34 @@ function prepareCard(){
 function saveFile(file){
   try{ const a = el("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }catch{}
 }
-async function shareDaily(){
+function shareDaily(){
   if (!myVotes[todayKey]) return;
   track("share_clicked", { what: "daily", day: today + 1 });
   const [l1, l2] = shareLines(), url = inviteUrl(null, dayLink(today));
   const text = "Verd No. " + (today + 1) + ": " + question + "\n" + l1 + " " + l2 + " (No peeking before you answer.)";
-  let file = card && card.key === cardKey() ? card.file : null;
-  if (!file){ try{ file = fileFromCanvas(drawCard()); }catch{} }
+  openSend("Send today's question", "answer", url, () => {
+    let file = card && card.key === cardKey() ? card.file : null;
+    if (!file){ try{ file = fileFromCanvas(drawCard()); }catch{} }
+    return { file, text, saved: "Card saved. The text is copied too." };
+  });
+}
+// ---------- Where a share goes: Snapchat, or the phone's share sheet ----------
+// Share opens a short menu first. On an iPhone, Snapchat gets stuck when a share holds a picture and words together
+// ("It doesn't seem to work with Snapchat", Heaton, 2026-12-01), and it takes a link fine. So Snapchat gets just the
+// link, through the address Snap's own Share button opens: Snapchat opens with the link ready to send in a chat or
+// put on a Snap. Messages and every other app get the picture, the words and the link in one go, as before.
+const snapLink = url => "https://snapchat.com/scan?attachmentUrl=" + encodeURIComponent(url);
+// pack: draws the picture (in the tap that sends it, so the share sheet can still open) and gives { file, text, saved }.
+function openSend(title, verb, url, pack){ openPpl({ view: "send", title, verb, url, pack }); }
+// The phone's own share sheet, opened in the tap that asked for it, with no waiting first (iPhones allow none).
+// Without one (most computers), the picture is saved and the words are copied.
+async function sendOut({ file, text, saved }, url){
   try{
     if (file && navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file], text: text + "\n" + url }); return; }
     if (navigator.share){ await navigator.share({ title: "What's the Verd?", text, url }); return; }
   }catch(e){ if (e && e.name === "AbortError") return; }
-  if (file) saveFile(file);   // no share sheet here (most computers): save the card and copy the text
-  copyOrShow(text + "\n" + url, file ? "Card saved. The text is copied too." : "Copied. Paste it in your group chat.");
+  if (file) saveFile(file);
+  copyOrShow(text + "\n" + url, file ? saved : "Copied. Paste it in your group chat.");
 }
 
 // ---------- Share a post: its own picture, through the share sheet ----------
@@ -1314,22 +1329,19 @@ function drawPostCard(p, mine, imgs){
   if (code){ g.font = "500 34px " + FONT; g.fillText("Add me on Verd: " + code, P, H - 88); }
   return cv;
 }
-async function sharePost(p, slide){
+function sharePost(p, slide){
   const mine = p.author === ask.api.me, n = p.photos || 0;
-  // The photos come from the post on screen, so nothing is waited for and the share sheet opens in this same tap.
+  // The photos come from the post on screen, so nothing is waited for and the share sheet opens in the tap that asks.
   const imgs = n ? [...slide.querySelectorAll("img.pbg, .duo-imgs img")].filter(im => im.complete && im.naturalWidth) : [];
   if (imgs.length < n){ toast("The photos are still loading. Try again in a second."); return; }
   track("share_clicked", { what: mine ? "own_post" : "post" });
   const invite = mine && /^[A-Z2-9]{6}$/.test(myCode());
   const url = invite ? inviteUrl(inviteTok(), postLink(p)) : postLink(p);
   const text = p.text.trim() + "\n" + (n === 2 ? "This one or that one? " : "") + (invite ? "Vote on Verd and add me while you're there" : "Vote on Verd");
-  let file = null; try{ file = fileFromCanvas(drawPostCard(p, mine, imgs), "verd-post.png"); }catch{}
-  try{
-    if (file && navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file], text: text + "\n" + url }); return; }
-    if (navigator.share){ await navigator.share({ title: "What's the Verd?", text, url }); return; }
-  }catch(e){ if (e && e.name === "AbortError") return; }
-  if (file) saveFile(file);   // no share sheet here (most computers): save the picture and copy the text
-  copyOrShow(text + "\n" + url, file ? "Picture saved. The text is copied too." : "Copied. Paste it in your group chat.");
+  openSend("Send this post", "vote", url, () => {
+    let file = null; try{ file = fileFromCanvas(drawPostCard(p, mine, imgs), "verd-post.png"); }catch{}
+    return { file, text, saved: "Picture saved. The text is copied too." };
+  });
 }
 
 // ---------- Comments ----------
@@ -2436,7 +2448,7 @@ function drawPpl(){
   const big = (text, fn, cls) => { const b = el("button", "big" + (cls ? " " + cls : ""), text); b.type = "button"; b.onclick = fn; return b; };
   const go = v => () => { ppl = { ...ppl, view: v, back: PERSON_VIEWS.includes(ppl.view) ? ppl.view : ppl.back }; drawPpl(); pplFocus(); };
   const busy = async (b, fn) => { b.disabled = true; try{ await fn(); }finally{ if (b.isConnected) b.disabled = false; } };
-  $("pplKick").textContent = { friend: "Friend", request: "Friend request", sent: "Request sent", stranger: "On Verd", remove: "Remove friend", block: "Block", report: "Report", reported: "Report", blocked: "Friend settings", qr: "Your QR code" }[view] || "";
+  $("pplKick").textContent = { friend: "Friend", request: "Friend request", sent: "Request sent", stranger: "On Verd", remove: "Remove friend", block: "Block", report: "Report", reported: "Report", blocked: "Friend settings", qr: "Your QR code", send: "Share" }[view] || "";
   const at = p && p.username ? "@" + p.username : "", name = p ? label(p) : "";
   if (PERSON_VIEWS.includes(view)){
     const who = el("div", "who"), id = el("div"); h.textContent = name;
@@ -2525,6 +2537,19 @@ function drawPpl(){
     hd.append(el("p", "", ppl.tok ? "Your friend points their camera here and opens the link. You're friends right away." : "Your friend points their camera here and opens the link to send you a friend request."));
     const box = el("div", "qr"); box.innerHTML = qrSvg(ppl.qr, ppl.url);
     step.append(hd, box, big("Share invite link", () => shareInvite(ppl.url, ppl.tok)), big("Copy link", () => copyOrShow(ppl.url, "Invite link copied."), "ghost"));
+  } else if (view === "send"){
+    // Where a share goes (openSend): Snapchat gets the link, everything else the picture as well.
+    const { url, pack, verb } = ppl;
+    h.textContent = ppl.title;
+    hd.append(el("p", "", "Snapchat gets a link to " + verb + ". Other apps get the picture too."));
+    // A link, like Snap's own button: on a phone it opens in this tab, which hands it to the Snapchat app; a computer
+    // gets a new tab with a code to scan with the phone.
+    const snap = el("a", "big snap", "Snapchat"); snap.href = snapLink(url); snap.rel = "noreferrer";
+    if (!matchMedia("(pointer: coarse)").matches) snap.target = "_blank";
+    snap.onclick = () => setTimeout(closePpl, 0);
+    step.append(hd, snap,
+      big(navigator.share ? "Messages and more" : "Save the picture", () => { closePpl(); sendOut(pack(), url); }),
+      big("Copy link", () => { closePpl(); copyOrShow(url, "Link copied. Paste it in the chat."); }, "ghost"));
   }
   $("pplBody").replaceChildren(step);
 }

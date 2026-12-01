@@ -34,6 +34,7 @@ export async function GET(request){
 <meta property="og:image:alt" content="${esc("Verd No. " + (q.n + 1) + ": " + q.text)}">` : ""}
 <meta name="twitter:card" content="${q ? "summary_large_image" : "summary"}">
 <meta name="theme-color" content="#0b0b0b">
+<link rel="icon" href="${esc(site + "icons/icon-192.png")}">
 <script>${go}</script>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0b;color:#fff;font:600 18px/1.4 system-ui,sans-serif}a{color:#fff}</style>
 </head><body><p><a href="${esc(app)}">Open Verd</a></p></body></html>
@@ -42,7 +43,7 @@ export async function GET(request){
   return new Response(html, { headers: {
     "content-type": "text/html; charset=utf-8",
     "cache-control": reached ? LONG : SHORT,
-    "content-security-policy": `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "content-security-policy": `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin"
   } });
 }

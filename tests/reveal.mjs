@@ -96,8 +96,13 @@ for (const scheme of ['light', 'dark']){
     assert.match(text, new RegExp(`You called it\\. ${shares(counts)[0]}% are with you\\.`));
     assert.match(text, /13 answers/);
 
-    // share: no share sheet in this browser, so the card is saved and the text copied
-    const [download] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), p.click('.slide[data-id=daily] .iact[aria-label=Share]')]);
+    // share: a short menu (Snapchat gets the link), and with no share sheet in this browser the card is saved
+    await p.click('.slide[data-id=daily] .iact[aria-label=Share]'); await p.waitForSelector('#ppl:not([hidden])');
+    assert.equal(await p.innerText('#pplTitle'), "Send today's question");
+    const snap = new URL(await p.getAttribute('#ppl a.snap', 'href'));
+    assert.equal(snap.origin + snap.pathname, 'https://snapchat.com/scan');
+    assert.ok(snap.searchParams.get('attachmentUrl').startsWith(new URL('.', p.url()).href), snap.href);
+    const [download] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), p.click('#ppl .big:text-is("Save the picture")')]);
     const file = await download.path(), png = readFileSync(file);
     assert.equal(png.toString('ascii', 1, 4), 'PNG');
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350]);
@@ -116,7 +121,8 @@ test('the share card text never names the winning side', async () => {
   await p.evaluate(() => { window.__drawn = []; const f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function(t, ...a){ window.__drawn.push(String(t)); return f.call(this, t, ...a); }; });
   await p.click('.slide[data-id=daily] .ans');
   await (await p.waitForSelector('[data-guess]')).click(); await p.waitForTimeout(1500);
-  const [download] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), p.click('.slide[data-id=daily] .iact[aria-label=Share]')]);
+  await p.click('.slide[data-id=daily] .iact[aria-label=Share]'); await p.waitForSelector('#ppl:not([hidden])');
+  const [download] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), p.click('#ppl .big:text-is("Save the picture")')]);
   await download.path();
   const drawn = await p.evaluate(() => window.__drawn);
   assert.ok(drawn.includes("What's the Verd?"), 'branding is on the card');

@@ -1,5 +1,6 @@
 // A post's share page, /p/<id> (vercel.json sends it here). Apps that show a link preview (Messages, WhatsApp,
-// Discord) read its title and picture: a plain "Vote on Verd" with Verd's icon, never the post's words or photos.
+// Discord, and Snapchat for the sticker it puts on a Snap) read its title and pictures: a plain "Vote on Verd" with
+// Verd's icon, never the post's words or photos.
 // Post ids are easy to guess and a friends-only post is for its writer's friends, so this page never asks the
 // database anything. A person opening it goes straight on to Verd with the post in the address, and the app opens
 // it if they're allowed to see it. An invite in the link (#i=...&f=..., only on your own posts) goes along.
@@ -29,6 +30,7 @@ export async function GET(request){
 <meta property="og:image" content="${esc(site + "icons/icon-512.png")}">
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#0b0b0b">
+<link rel="icon" href="${esc(site + "icons/icon-192.png")}">
 <script>${go}</script>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0b;color:#fff;font:600 18px/1.4 system-ui,sans-serif}a{color:#fff}</style>
 </head><body><p><a href="${esc(app)}">Open Verd</a></p></body></html>
@@ -37,7 +39,7 @@ export async function GET(request){
   return new Response(html, { headers: {
     "content-type": "text/html; charset=utf-8",
     "cache-control": LONG,
-    "content-security-policy": `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "content-security-policy": `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin"
   } });
 }

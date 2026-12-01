@@ -574,3 +574,14 @@ Heaton's ask: send any post, photo or not, to a group chat. Your own post goes w
 - **Without a share sheet** (most computers): the picture is saved and the words are copied.
 - **Today's question** shares exactly as before.
 - **Tests:** `tests/e2e-share.mjs`, 6 tests (see README).
+
+## Sharing to Snapchat (2026-12-01)
+
+Heaton: "It doesn't seem to work with Snapchat." On an iPhone, Snapchat gets stuck when a share holds a picture and words together (the same thing is reported for apps sharing an image with text to Snapchat on iOS 18), and it takes a link fine. Verd can't hand each app something different from one share sheet, so **Share** now opens a short menu first, for the post and for today's question:
+
+- **Snapchat** gets just the link, through the address Snap's own Share button for websites opens (`https://snapchat.com/scan?attachmentUrl=<link>`, from Snap's Creative Kit for the web, no sign-up needed and none of Snap's code on Verd). Snapchat opens with the link ready to send in a chat or put on a Snap, with a sticker it makes from the page's title and picture: "Vote on Verd" for a post, today's question for the day's link. Your own post's link carries your invite, as before.
+- **Messages and more** is the phone's share sheet, exactly as before: the picture, the words and the link. On a computer without one it says **Save the picture**, which saves it and copies the words.
+- **Copy link** copies just the link.
+- The `/p/<id>` and `/q/<day>` pages now name an icon (`icons/icon-192.png`), which Snapchat puts on its sticker.
+- To check on a phone: Snapchat opening with the link, and what a friend sees when they tap it. A link opened inside Snapchat opens in Snapchat's own browser, where Google may refuse to sign in (Google blocks sign-in inside apps); voting needs no sign-in.
+- **Tests:** a new test in `tests/e2e-share.mjs` (the menu, the Snapchat link with and without the invite, Copy link, Escape), and the daily share in `tests/reveal.mjs` goes through the menu.
