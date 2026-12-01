@@ -77,7 +77,7 @@ const store = {
   get(k, d){ try{ const v = localStorage.getItem("es_"+k); return v == null ? d : JSON.parse(v);}catch{ return d; } },
   set(k, v){ try{ localStorage.setItem("es_"+k, JSON.stringify(v)); }catch{} }
 };
-function toast(msg){ const t=$("toast"); toast.at=Date.now(); t.textContent=msg; t.hidden=false; requestAnimationFrame(()=>t.classList.add("show")); clearTimeout(toast.h); toast.h=setTimeout(()=>{ t.classList.remove("show"); setTimeout(()=>{ if(!t.classList.contains("show")) t.hidden=true; },250); },2400); }
+function toast(msg, lv){ const t=$("toast"); toast.at=Date.now(); t.textContent=msg; t.classList.remove("t1","t2","t3","t4","t5"); if(lv){ t.dataset.medal="BSGDL"[lv-1]; t.classList.add("t"+lv); } else delete t.dataset.medal; t.hidden=false; requestAnimationFrame(()=>t.classList.add("show")); clearTimeout(toast.h); toast.h=setTimeout(()=>{ t.classList.remove("show"); setTimeout(()=>{ if(!t.classList.contains("show")) t.hidden=true; },250); },2400); }
 function voterId(){ let id=store.get("id"); if(!id){ id=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now()); store.set("id",id);} return id; }
 
 // ---------- Backends ----------
@@ -472,13 +472,38 @@ const haptics = (() => {
   };
 })();
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-// Counts up with an ease-out and always lands exactly on the real number.
-function countUp(el, to, suffix){
-  if (calm()){ el.textContent = to + suffix; return; }
+// Counts up with an ease-out and always lands exactly on the real number. landed() runs once it's there.
+function countUp(el, to, suffix, landed){
+  if (calm()){ el.textContent = to + suffix; if (landed) landed(); return; }
   const t0 = performance.now(), dur = 800;
-  const step = now => { const k = Math.min(1, (now - t0) / dur); el.textContent = (k < 1 ? Math.round(to * (1 - Math.pow(1 - k, 3))) : to) + suffix; if (k < 1) requestAnimationFrame(step); };
+  const step = now => { const k = Math.min(1, (now - t0) / dur); el.textContent = (k < 1 ? Math.round(to * (1 - Math.pow(1 - k, 3))) : to) + suffix; if (k < 1) requestAnimationFrame(step); else if (landed) landed(); };
   el.textContent = "0" + suffix; requestAnimationFrame(step);
 }
+// The light from a tap: a soft glow blooms out from where the finger landed on the answer you picked (the middle of it,
+// for a key or a tap Verd didn't see). It lives over the feed, not in the tile, so it carries on while the slide changes.
+let lastPress = null;
+document.addEventListener("pointerdown", e => { lastPress = { x: e.clientX, y: e.clientY, t: e.timeStamp, on: e.target instanceof Element ? e.target.closest(".ans,.duo-imgs button") : null }; }, { capture: true, passive: true });
+// It's drawn in the next frame, with that frame's own layout, so the tap itself stays as quick as before.
+function bloom(btn){
+  const stage = btn && btn.isConnected && !calm() && btn.closest(".stage"); if (!stage) return;
+  const press = lastPress && lastPress.on === btn && performance.now() - lastPress.t < 1000 ? lastPress : null;
+  requestAnimationFrame(() => {
+    setTimeout(() => hush(2400), 0);   // after this frame is painted
+    const r = btn.getBoundingClientRect(), s = stage.getBoundingClientRect(), size = Math.round(Math.max(r.width, r.height) * 1.6);
+    const at = press || { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const g = document.createElement("i"); g.className = "bloom"; g.setAttribute("aria-hidden", "true");
+    g.style.cssText = "width:" + size + "px;height:" + size + "px;left:" + Math.round(at.x - s.left - size / 2) + "px;top:" + Math.round(at.y - s.top - size / 2) + "px";
+    for (const o of stage.querySelectorAll(".bloom")) o.remove();
+    g.addEventListener("animationend", () => g.remove()); stage.append(g);
+  });
+}
+// Ambient motion only runs on the slides on screen, and stops while Verd is in the background.
+const awake = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) e.target.classList.toggle("awake", e.isIntersecting); }) : null;
+const stillNow = () => document.documentElement.classList.toggle("still", document.visibilityState === "hidden");
+document.addEventListener("visibilitychange", stillNow); stillNow();
+// The drift also holds still while a vote lands and its verdict comes in, so the tiles have the phone to themselves.
+let hushT = 0;
+function hush(ms){ const h = document.documentElement; h.classList.add("hush"); clearTimeout(hushT); hushT = setTimeout(() => h.classList.remove("hush"), ms); }
 // Let the browser paint the tap first, then do the work (keeps every tap well under 100 ms).
 const afterPaint = fn => requestAnimationFrame(() => setTimeout(fn, 0));
 const idle = fn => "requestIdleCallback" in window ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 600);
@@ -781,7 +806,7 @@ function syncOrder(){
 function currentId(){ const f = $("feed"); if (!f.children.length || !f.clientHeight) return null; const s = f.children[Math.round(f.scrollTop / f.clientHeight)]; return s ? s.dataset.id : null; }
 
 function shell(id, color){ const s = hue(el("section", "slide"), color); s.dataset.id = id; return s; }
-function answers(id, labels, results, mineIdx, onTap, anim){
+function answers(id, labels, results, mineIdx, onTap, anim, landed){
   const box = el("div", "answers" + (labels.length > 2 ? " stack" : ""));
   labels.forEach((label, i) => {
     const b = el("button", "ans" + (mineIdx === i ? " mine" : ""));
@@ -790,7 +815,7 @@ function answers(id, labels, results, mineIdx, onTap, anim){
     if (results){
       const p = el("span", "apct"); b.append(p); b.disabled = true;
       const set = () => { fill.style.transform = (labels.length > 2 ? "scaleX(" : "scaleY(") + results[i] / 100 + ")"; };   // transform only: no layout per frame
-      if (anim){ countUp(p, results[i], "%"); requestAnimationFrame(() => requestAnimationFrame(set)); }
+      if (anim){ countUp(p, results[i], "%", () => { p.classList.add("land"); if (landed) landed(b, i); }); requestAnimationFrame(() => requestAnimationFrame(set)); }
       else { p.textContent = results[i] + "%"; set(); }
     } else if (mineIdx >= 0) b.disabled = true;   // answered: locked in while the count comes
     else b.onclick = () => onTap(i, b);
@@ -859,7 +884,10 @@ function dailyModel(){
   };
 }
 const modelKey = m => JSON.stringify({ ...m, reveal: 0, foot: 0 });   // the footer line is updated on its own
-const setFoot = (e, text) => { if (!e) return; e.classList.toggle("sk", text == null); e.textContent = text == null ? "Loading" : text; };
+const setFoot = (e, text) => { if (!e) return; const was = e.classList.contains("sk"); e.classList.toggle("sk", text == null); e.textContent = text == null ? "Loading" : text;
+  if (text == null) e.classList.remove("settle"); else if (was) settle(e); };
+// A placeholder becoming its words cross-fades (.settle in index.html): the bar fades out as the words fade in.
+function settle(e){ if (calm()) return; const t = document.createElement("span"); t.textContent = e.textContent; e.replaceChildren(t); e.classList.add("settle"); }
 function dailySlide(m = dailyModel()){
   const s = shell("daily", HOUSE.question), body = el("div", "sbody"), mine = myVotes[todayKey];
   s.dataset.key = modelKey(m);
@@ -877,7 +905,12 @@ function dailySlide(m = dailyModel()){
   foot.append(info); const acts = el("div", "sacts");
   if (m.share) acts.append(iact("share", "Share", "Share", shareDaily), iact("save", "Save card", "", saveDaily));
   foot.append(acts);
-  const box = m.guessing ? guessRow() : answers("daily", options, m.results, m.choice, vote, m.reveal);
+  // VERDICT IN: stamped beside your percentage as the day's verdict lands, once a day (never after a reload or on a
+  // later visit). The rest of this visit it stays on your tile.
+  const stampNow = !!m.reveal && !!m.results && store.get("stampDay", "") !== todayKey;
+  if (stampNow){ store.set("stampDay", todayKey); stampedOn = todayKey; }
+  const box = m.guessing ? guessRow() : answers("daily", options, m.results, m.choice, vote, m.reveal, stampNow ? (b, i) => { if (i === m.choice) b.classList.add("stamp"); } : null);
+  if (!stampNow && m.results && stampedOn === todayKey && box.children[m.choice]) box.children[m.choice].classList.add("stamped");
   if (m.wait) box.classList.add("wait");
   if (m.results) box.classList.add("counted");
   s.append(body, box);
@@ -899,12 +932,12 @@ function dailySlide(m = dailyModel()){
 }
 function guessRow(){
   const box = el("div", "answers guess");
-  for (const [k, label] of GUESSES){ const b = el("button", "ans"); b.dataset.guess = k; b.append(el("span", "alabel", label)); b.onclick = () => guess(k); box.append(b); }
+  for (const [k, label] of GUESSES){ const b = el("button", "ans"); b.dataset.guess = k; b.append(el("span", "alabel", label)); b.onclick = () => guess(k, b); box.append(b); }
   return box;
 }
 // Re-draw only today's slide, not the whole feed, and keep the slide itself: its full-screen gradient
 // stays painted and only what changed inside it is drawn again. This keeps a vote or a new count cheap.
-let revealing = 0, later = null;
+let revealing = 0, later = null, stampedOn = null;
 // If nothing visible changed (say, a new count arrives while you're choosing a guess), nothing is redrawn,
 // so a button is never swapped out from under your finger.
 function renderDaily(){
@@ -916,7 +949,9 @@ function renderDaily(){
 // (it is the page's first and largest paint, from index.html) and only what's around it is swapped.
 function patchDaily(old, m){
   if (old.dataset.key === modelKey(m)) return setFoot(old.querySelector(".sinfo"), m.foot);
-  const fresh = dailySlide(m), ob = old.querySelector(".sbody"), fb = fresh.querySelector(".sbody");
+  // The footer's placeholder bar cross-fades into its words, even when the line itself is a new one.
+  const fresh = dailySlide(m), ob = old.querySelector(".sbody"), fb = fresh.querySelector(".sbody"), fi = fresh.querySelector(".sinfo");
+  if (old.querySelector(".sinfo.sk") && fi && !fi.classList.contains("sk")) settle(fi);
   const oq = ob && ob.querySelector(".stext"), fq = fb.querySelector(".stext");
   old.className = fresh.className + (old.classList.contains("in") ? " in" : ""); old.dataset.key = fresh.dataset.key;
   if (!oq || oq.className !== fq.className || oq.textContent !== fq.textContent) return old.replaceChildren(...fresh.childNodes);
@@ -1004,10 +1039,10 @@ function postSlide(p){
   const waitPics = !p.imgs && p.photos > 0 && !!ask.api.photos;
   const imgs = p.imgs || (waitPics ? Array(p.photos).fill("") : []), duo = imgs.length === 2, labels = sideLabels(p);
   if (waitPics) fillPics(p);
-  const tap = i => mine ? toast("You can't vote on your own post.") : votePost(p.id, i === 0 ? 1 : -1);
+  const tap = (i, b) => { if (mine) return toast("You can't vote on your own post."); bloom(b); votePost(p.id, i === 0 ? 1 : -1); };
   if (imgs.length === 1){ s.classList.add("photo"); const im = el("img", "pbg"); if (imgs[0]) im.src = imgs[0]; im.alt = ""; s.append(im); }
   if (duo){ s.classList.add("duo"); const g = el("div", "duo-imgs");
-    imgs.forEach((src, i) => { const b = el("button", my && (my > 0 ? 0 : 1) === i ? "mine" : ""); if (src){ const im = el("img"); im.src = src; im.alt = labels[i]; b.append(im); } b.setAttribute("aria-label", labels[i]); if (show) b.disabled = true; else b.onclick = () => tap(i); g.append(b); });
+    imgs.forEach((src, i) => { const b = el("button", my && (my > 0 ? 0 : 1) === i ? "mine" : ""); if (src){ const im = el("img"); im.src = src; im.alt = labels[i]; b.append(im); } b.setAttribute("aria-label", labels[i]); if (show) b.disabled = true; else b.onclick = () => tap(i, b); g.append(b); });
     s.append(g); }
   body.append(el("h2", "stext" + (imgs.length ? " s" : sizeClass(p.text)), p.text));
   const close = p.close ?? (total >= 4 && Math.abs(yes - 50) <= 10);
@@ -1031,7 +1066,7 @@ function postSlide(p){
 function fillPics(p){
   ask.api.photos(p.id).then(list => {
     const old = $("feed").querySelector('.slide[data-id="' + p.id + '"]'); if (!old || !list.length) return;
-    const fresh = postSlide({ ...p, imgs: list }); old.replaceWith(fresh); fitAll([fresh]); if (seen) seen.observe(fresh);
+    const fresh = postSlide({ ...p, imgs: list }); old.replaceWith(fresh); fitAll([fresh]); if (seen) seen.observe(fresh); if (awake) awake.observe(fresh);
   }).catch(() => {});
 }
 const dropLine = () => "Tomorrow's question drops in " + nextIn() + ".";
@@ -1041,6 +1076,7 @@ function endSlide(){
   if ((ask.scope === "city" && (!pl.city || !pl.state)) || (ask.scope === "state" && !pl.state)){ h = "Where are you?"; sub = "Add your city and state to see what people near you really think."; cta = ["Set my place", () => showPage("settings")]; }
   else if (ask.scope === "friends" && !friends().length){ h = "No friends here yet."; sub = "Swap codes with a friend and judge each other's posts."; cta = ["Add a friend", () => showPage("me")]; }
   else if (!order.length && ask.scope !== "world"){ h = "Nothing here yet."; sub = postingOpen() ? "Be the first one to ask." : "Posts from people show up here."; cta = postingOpen() ? ["Post something", openCompose] : null; }
+  if (sub){ const art = el("div", "eart"); art.setAttribute("aria-hidden", "true"); art.append(el("i"), el("i"), el("i")); body.append(art); }
   body.append(el("h2", "stext m", h));
   if (sub) body.append(el("p", "ssub", sub));
   else {
@@ -1090,6 +1126,7 @@ function renderFeed(){
   feed.scrollTop = keep ? keep.offsetTop : 0;
   if (keep && jumpTo === cur) jumpTo = null;
   if (seen) { seen.disconnect(); for (const sl of feed.children) seen.observe(sl); }
+  if (awake) { awake.disconnect(); for (const sl of feed.children) awake.observe(sl); }
   animate = null;
 }
 // Text eases in the first time each post comes into view. Posts are fully visible without it.
@@ -1124,7 +1161,7 @@ addEventListener("online", netChanged); addEventListener("offline", netChanged);
 let voting = false;
 function vote(i, btn, quiet){
   if (myVotes[todayKey] || voting) return; voting = true;
-  if (btn){ btn.classList.add("mine"); if (!quiet) btn.classList.add("pop"); for (const b of btn.parentNode.children) b.disabled = true; }
+  if (btn){ btn.classList.add("mine"); if (!quiet){ btn.classList.add("pop"); bloom(btn); } for (const b of btn.parentNode.children) b.disabled = true; }
   if (!quiet) haptics.vote();
   afterPaint(() => commitVote(i));
 }
@@ -1145,8 +1182,9 @@ async function commitVote(i){
   renderNet();
   setTimeout(statsAsk, 2500);
 }
-function guess(k){
+function guess(k, btn){
   const mine = myVotes[todayKey]; if (!mine || mine.guess) return;
+  bloom(btn);
   mine.guess = k; store.set("myVotes", myVotes);
   withTransition(renderDaily);
   if (todayState() !== "revealed") setTimeout(() => renderChip(true), calm() ? 0 : 700);
@@ -1639,7 +1677,11 @@ function renderChip(pop){
   const c = $("chip"), n = streakShown(), on = !!myVotes[todayKey] && n > 0 && !guessing(myVotes[todayKey]);
   c.hidden = !on; if (!on) return;
   $("chipN").textContent = n; c.setAttribute("aria-label", n + "-day streak");
-  if (pop && !calm()){ c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
+  // A streak that just grew gets a ring and a pop of its number, when the chip pops in. A smaller number (a missed day)
+  // gets nothing at all. chipLast is the number last celebrated; a quiet redraw only ever lowers it.
+  const last = store.get("chipLast", 0), grew = n > 1 && n > last;
+  if (pop || n < last) store.set("chipLast", n);
+  if (pop && !calm()){ c.classList.remove("pop", "up"); void c.offsetWidth; c.classList.add("pop"); if (grew) c.classList.add("up"); }
 }
 // After an answer the database's count moves on: ask for it once the answer is in.
 async function refreshStreak(){
@@ -2028,13 +2070,15 @@ const BADGES = [
 const badgeLevels = p => BADGES.map(([id, label, value, steps, unit]) => { const v = value(p), lv = steps.filter(t => v >= t).length; return { id, label, v, lv, steps, unit }; });
 function checkBadges(){
   const had = store.get("badgeLv", null), first = had === null, now = {}, p = profile(); let up = null;
+  // What Me last showed, so a new or higher badge pops there the first time you look (see renderMe).
+  if (store.get("badgeSeen", null) === null) store.set("badgeSeen", had || {});
   for (const b of badgeLevels(p)){ now[b.id] = Math.max(b.lv, (had || {})[b.id] || 0); if (b.lv > ((had || {})[b.id] || 0)) up = b; }
   store.set("badgeLv", now);
   // The very first badge is already on screen with the answer, so only later upgrades get a toast.
   // A message that came up after this one goes first: the badge waits until it has gone.
   if (up && !first && Object.values(had).some(Boolean)){
     const at = Date.now(), show = () => { if (toast.at > at && !$("toast").hidden) return setTimeout(show, 1000);
-      toast(up.label + " badge: " + (up.lv === 1 ? "unlocked, " : "up to ") + TIERS[up.lv - 1] + "!"); haptics.badge(); };
+      toast(up.label + " badge: " + (up.lv === 1 ? "unlocked, " : "up to ") + TIERS[up.lv - 1] + "!", up.lv); haptics.badge(); };
     setTimeout(show, 1400);
   }
 }
@@ -2045,7 +2089,8 @@ function badgeCard(b){
     el("small", "", next ? (next - b.v) + " more to " + TIERS[b.lv] + " (" + b.unit(next) + ")" : "Top level. " + b.unit(b.v) + "."));
   const bar = el("div", "bbar"), fill = el("i"); const prev = b.steps[b.lv - 1];
   fill.style.width = (next ? Math.max(4, Math.min(100, (b.v - prev) / (next - prev) * 100)) : 100) + "%"; bar.append(fill); txt.append(bar);
-  d.append(m, txt); return d;
+  const tiers = el("span", "tiers"); tiers.setAttribute("aria-hidden", "true"); TIERS.forEach((t, i) => tiers.append(el("i", i < b.lv ? "on" : "")));
+  d.append(m, txt, tiers); return d;
 }
 function renderMe(){
   const p = profile();
@@ -2057,8 +2102,10 @@ function renderMe(){
   $("agree").textContent = p.judged ? p.maj + "/" + p.judged : "–";
   $("answered").textContent = p.nAnswered; $("answered").nextElementSibling.textContent = p.nAnswered === 1 ? "question answered" : "questions answered";
   // Only badges you have. No locked ones to collect, and none for features that are switched off.
-  const earned = badgeLevels(p).filter(b => b.lv > 0).sort((a, b) => b.lv - a.lv);
-  $("badges").replaceChildren(...earned.map(badgeCard)); $("badgesNote").hidden = earned.length > 0;
+  const earned = badgeLevels(p).filter(b => b.lv > 0).sort((a, b) => b.lv - a.lv), saw = store.get("badgeSeen", null);
+  $("badges").replaceChildren(...earned.map(b => { const d = badgeCard(b); if (saw && b.lv > (saw[b.id] || 0) && !calm()) d.classList.add("fresh"); return d; }));
+  $("badgesNote").hidden = earned.length > 0;
+  if (saw) store.set("badgeSeen", Object.fromEntries(badgeLevels(p).map(b => [b.id, Math.max(b.lv, saw[b.id] || 0)])));
   const r = recapData(), rb = $("recapBody"); $("recap").hidden = !r || r.answered < 2; rb.innerHTML = "";
   if (r){ const row = (a, b) => { const d = el("div"); d.append(el("b", "", a), el("span", "", b)); rb.append(d); };
     row("Days answered", r.answered + " of 7"); if (r.known) row("With the majority", r.maj + " of " + r.known); row("Streak", r.s + (r.s === 1 ? " day" : " days"));
@@ -2960,7 +3007,7 @@ function openDay(n){
   backend.results(key, qFor(n)[1].length, myPlace()).then(r => { if (dayOpen === n) drawDay(n, r || null); }, () => { if (dayOpen === n && !cached) drawDay(n, null); });
 }
 function closeDay(){ dayOpen = -1; $("dayview").hidden = true; paintStatusBar(); }
-const drawDay = (n, r) => { const s = daySlide(n, r); $("dayslot").replaceChildren(s); fitAll([s]); };
+const drawDay = (n, r) => { const s = daySlide(n, r); s.classList.add("awake"); $("dayslot").replaceChildren(s); fitAll([s]); };
 // r: that day's results. undefined while they load, null if they couldn't be loaded.
 function daySlide(n, r){
   const [dq, o] = qFor(n), mine = myVotes[dayKey(n)], c = r ? countsOf(r.world) : null, total = r && r.world ? r.world.n : 0;
