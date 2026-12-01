@@ -2238,6 +2238,7 @@ const postingOpen = () => !!ask.api && (!ask.api.live || (ask.api.open && signIn
 const ICON = {
   comment: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.800 7L4 20l1-4.200A8 8 0 1 1 20 12z"/></svg>',
   share: '<svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
+  save: '<svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13"/></svg>'
 };
@@ -2370,7 +2371,7 @@ function dailySlide(m = dailyModel()){
   if (m.retry){ const b = el("button", "cta ghost", "Try again"); b.onclick = retryNow; body.append(b); }
   const foot = el("div", "sfoot"), info = el("span", "sinfo"); setFoot(info, m.foot);
   foot.append(info); const acts = el("div", "sacts");
-  if (m.share) acts.append(iact("share", "Share", "Share", shareDaily));
+  if (m.share) acts.append(iact("share", "Share", "Share", shareDaily), iact("save", "Save card", "", saveDaily));
   foot.append(acts);
   // VERDICT IN: stamped beside your percentage as the day's verdict lands, once a day (never after a reload or on a
   // later visit). The rest of this visit it stays on your tile.
@@ -2481,7 +2482,7 @@ function boardSlide(){
   if (list.children.length) body.append(list);
   for (const t of notes) body.append(el("p", "ssub", t));
   const foot = el("div", "sfoot"), acts = el("div", "sacts");
-  acts.append(iact("share", "Share", "Share", shareDaily));
+  acts.append(iact("share", "Share", "Share", shareDaily), iact("save", "Save card", "", saveDaily));
   foot.append(el("span", "sinfo", "Places show at " + min("country") + " answers."), acts);
   s.append(body, foot); return s;
 }
@@ -2521,7 +2522,8 @@ function postSlide(p){
   if (show && nC){ const last = live[live.length - 1], pk = el("button", "peek"); pk.append(el("b", "", whoSaid(last)), el("span", "", last.text)); pk.onclick = () => openSheet(p.id); pk.setAttribute("aria-label", "Open comments"); body.append(pk); }
   if (published) acts.append(iact("comment", "Comments", nC ? String(nC) : "", () => openSheet(p.id)));
   // Share: a picture of the post for a group chat. Yours goes with your invite link, anyone else's with just its link.
-  if (published){ acts.append(iact("share", "Share", "Share", () => sharePost(p, s))); if (mine) idle(warmInvite); }
+  // Save card: just the picture, for a story.
+  if (published){ acts.append(iact("share", "Share", "Share", () => sharePost(p, s)), iact("save", "Save card", "", () => savePost(p, s))); if (mine) idle(warmInvite); }
   if (!mine) acts.append(iact("flag", "Report", "", () => report(p.id)));
   if (mine && ask.api.remove) acts.append(iact("trash", "Delete your post", "", () => removeMine(p.id)));
   foot.append(acts);
@@ -2741,11 +2743,30 @@ function prepareCard(){
 function saveFile(file){
   try{ const a = el("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }catch{}
 }
+// One link, one picture (Heaton, 2026-12-01). Where links have their own preview picture (the share pages on
+// Vercel: /q/<day> and /p/<id>, drawn by api/og.js), the share sheet gets the words and the link and no picture of
+// its own: chat apps showed the attached picture and the link's picture, two of them. Copied instead (no share
+// sheet), the link goes alone on the last line, where every chat app finds it.
+async function shareLink(text, url){
+  try{ if (navigator.share){ await navigator.share({ title: "What's the Verd?", text, url }); return; } }catch(e){ if (e && e.name === "AbortError") return; }
+  copyOrShow(text + "\n" + url, "Copied. Paste it in your group chat.");
+}
+// Save card: just the picture, for places a link can't go, like an Instagram or TikTok story. A phone's share sheet
+// gets the picture alone (Save Image is in it too); a computer saves it.
+async function saveCard(file, saved){
+  track("share_clicked", { what: "save_card" });
+  if (!file){ toast("Couldn't make the picture. Try again."); return; }
+  try{ if (navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file] }); return; } }catch(e){ if (e && e.name === "AbortError") return; }
+  saveFile(file); toast(saved);
+}
+const todaysCard = () => { let file = card && card.key === cardKey() ? card.file : null; if (!file){ try{ file = fileFromCanvas(drawCard()); }catch{} } return file; };
+function saveDaily(){ if (myVotes[todayKey]) saveCard(todaysCard(), "Card saved."); }
 async function shareDaily(){
   if (!myVotes[todayKey]) return;
   track("share_clicked", { what: "daily", day: today + 1 });
   const [l1, l2] = shareLines(), url = inviteUrl(null, dayLink(today));
   const text = "Verd No. " + (today + 1) + ": " + question + "\n" + l1 + " " + l2 + " (No peeking before you answer.)";
+  if (CONFIG.sharePages) return shareLink(text, url);
   let file = card && card.key === cardKey() ? card.file : null;
   if (!file){ try{ file = fileFromCanvas(drawCard()); }catch{} }
   try{
@@ -2762,7 +2783,8 @@ async function shareDaily(){
 // the post's colour, its place, its question and its answers, on its photos if it has them. Never the votes, and
 // never who wrote it.
 // A post's own link. Where the site has share pages (on Vercel) it's /p/<id>, which chat apps show as a plain
-// "Vote on Verd" (never the post: ids are easy to guess, and friends' posts are theirs); elsewhere ?p=<id>.
+// "Vote on Verd" with a picture: a World post's question and answers, and the same plain card for any other post
+// (ids are easy to guess, and friends' posts are theirs; api/og.js). Elsewhere ?p=<id>.
 const postLink = p => { const m = /^p(\d+)$/.exec(p.id); return !m ? siteUrl() : CONFIG.sharePages ? siteUrl() + "p/" + m[1] : siteUrl() + "?p=" + m[1]; };
 // Your invite link's token, asked for ahead of time: the share sheet has to open in the same tap, with no waiting.
 // Without one (not fetched yet, or no database), your own post's link carries your friend code instead.
@@ -2820,15 +2842,25 @@ function drawPostCard(p, mine, imgs){
   if (code){ g.font = "500 34px " + FONT; g.fillText("Add me on Verd: " + code, P, H - 88); }
   return cv;
 }
+// A post's photos as they are on screen, so nothing is waited for and the share sheet opens in this same tap.
+const shownPhotos = (p, slide) => p.photos ? [...slide.querySelectorAll("img.pbg, .duo-imgs img")].filter(im => im.complete && im.naturalWidth) : [];
+function savePost(p, slide){
+  const imgs = shownPhotos(p, slide);
+  if (imgs.length < (p.photos || 0)){ toast("The photos are still loading. Try again in a second."); return; }
+  let file = null; try{ file = fileFromCanvas(drawPostCard(p, p.author === ask.api.me, imgs), "verd-post.png"); }catch{}
+  saveCard(file, "Picture saved.");
+}
 async function sharePost(p, slide){
   const mine = p.author === ask.api.me, n = p.photos || 0;
   // The photos come from the post on screen, so nothing is waited for and the share sheet opens in this same tap.
-  const imgs = n ? [...slide.querySelectorAll("img.pbg, .duo-imgs img")].filter(im => im.complete && im.naturalWidth) : [];
-  if (imgs.length < n){ toast("The photos are still loading. Try again in a second."); return; }
+  // (A link with its own picture needs none of them.)
+  const imgs = shownPhotos(p, slide);
+  if (imgs.length < n && !CONFIG.sharePages){ toast("The photos are still loading. Try again in a second."); return; }
   track("share_clicked", { what: mine ? "own_post" : "post" });
   const invite = mine && /^[A-Z2-9]{6}$/.test(myCode());
   const url = invite ? inviteUrl(inviteTok(), postLink(p)) : postLink(p);
   const text = p.text.trim() + "\n" + (n === 2 ? "This one or that one? " : "") + (invite ? "Vote on Verd and add me while you're there" : "Vote on Verd");
+  if (CONFIG.sharePages) return shareLink(text, url);
   let file = null; try{ file = fileFromCanvas(drawPostCard(p, mine, imgs), "verd-post.png"); }catch{}
   try{
     if (file && navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file], text: text + "\n" + url }); return; }
@@ -4125,7 +4157,7 @@ function friendsSlide(){
     body.append(el("p", "ssub", "Not yet today: " + names(notYet) + "."), b);
   }
   const foot = el("div", "sfoot"), acts = el("div", "sacts");
-  acts.append(iact("share", "Share", "Share", shareDaily));
+  acts.append(iact("share", "Share", "Share", shareDaily), iact("save", "Save card", "", saveDaily));
   foot.append(el("span", "sinfo", priv && priv.who === "me" ? "Only you see what you picked." : "Your friends see what you picked. Nobody else does."), acts);
   s.append(body, foot); return s;
 }

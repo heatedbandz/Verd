@@ -135,5 +135,50 @@ else {
   }
 }
 
+// Link previews (get_post_preview, 404 until the setup.sql with it is installed). The website's picture maker asks
+// it, signed out, for the words to draw on a post's link picture. Only a World post that's up gives anything, and
+// then only its question, its two answers and its colour: never who wrote it, its votes, photos or place. Every other
+// post (friends', a place's, waiting, turned down, taken down) and every id that isn't there gives the same null.
+// The public key can't tell what kind each post is, so: every answer it gets must be a World post the signed-out feed
+// shows too, with exactly those four things, and nothing else may come back. It only reads.
+const pv = await fetch(`${url}/rest/v1/rpc/get_post_preview`, { method: 'POST', headers: h(), body: JSON.stringify({ pid: 1 }) });
+if (pv.status === 404) console.log('SKIP link preview checks: get_post_preview is not installed yet');
+else {
+  const first = await pv.text();
+  check(pv.ok, "anyone can ask for a post's link preview", `${pv.status} ${first.slice(0, 120)}`);
+  const feed = await fetch(`${url}/rest/v1/rpc/get_posts`, { method: 'POST', headers: h(), body: '{}' }).then(r => r.json()).catch(() => null);
+  const posts = (feed && Array.isArray(feed.posts)) ? feed.posts : [];
+  const world = new Map(posts.filter(p => p.scope === 'world' && !p.photos).map(p => [Number(p.id), p]));
+  // The feed shows the newest 60: past that, an older World post can have a preview the feed no longer lists.
+  const whole = posts.length < 60, oldest = Math.min(...posts.map(p => Number(p.id)), Infinity);
+  const top = Math.min(Math.max(0, ...posts.map(p => Number(p.id))) + 100, 1000);
+  const KEYS = 'color,opt_a,opt_b,text';
+  const bad = { shape: [], stray: [], words: [], status: [] };
+  let shown = 0;
+  for (let from = 1; from <= top; from += 10) {
+    await Promise.all(Array.from({ length: Math.min(10, top - from + 1) }, (_, i) => from + i).map(async id => {
+      const r = await fetch(`${url}/rest/v1/rpc/get_post_preview`, { method: 'POST', headers: h(), body: JSON.stringify({ pid: id }) });
+      const text = await r.text(); let b; try { b = JSON.parse(text); } catch { b = undefined; }
+      if (!r.ok) return bad.status.push(`${id}: ${r.status}`);
+      if (b === null) return;
+      shown++;
+      if (!b || typeof b !== 'object' || Object.keys(b).sort().join() !== KEYS || typeof b.text !== 'string' || !Number.isInteger(b.color)
+          || ![b.opt_a, b.opt_b].every(o => o === null || typeof o === 'string')) return bad.shape.push(`${id}: ${text.slice(0, 100)}`);
+      const p = world.get(id);
+      if (!p) { if (whole || id >= oldest) bad.stray.push(id); return; }
+      if (b.text !== p.body || b.color !== p.color || b.opt_a !== (p.a ?? null) || b.opt_b !== (p.b ?? null)) bad.words.push(id);
+    }));
+  }
+  check(!bad.status.length, 'link previews answer every id', bad.status.slice(0, 5).join(', '));
+  check(!bad.shape.length, 'a link preview carries only the question, the two answers and the colour (no author, votes, photos or place)', bad.shape.slice(0, 3).join(' | '));
+  check(!bad.stray.length, 'only World posts that are up have link previews: every other post gives null', 'ids ' + bad.stray.slice(0, 10).join(', '));
+  check(!bad.words.length, "a link preview has the post's own words", 'ids ' + bad.words.slice(0, 10).join(', '));
+  console.log(`  (${shown} of ids 1 to ${top} have a preview; the signed-out feed shows ${world.size} World posts)`);
+  if (user) {
+    const r = await fetch(`${url}/rest/v1/rpc/get_post_preview`, { method: 'POST', headers: h(user), body: JSON.stringify({ pid: 1 }) });
+    check(denied(r), 'a signed-in account cannot call get_post_preview (only the website asks, signed out)', `${r.status} ${(await r.text()).slice(0, 120)}`);
+  }
+}
+
 console.log(failed ? `\n${failed} check(s) FAILED` : '\nAll checks passed: the public key can only do what setup.sql allows.');
 process.exit(failed ? 1 : 0);

@@ -1,13 +1,12 @@
 // A post's share page, /p/<id> (vercel.json sends it here). Apps that show a link preview (Messages, WhatsApp,
-// Discord) read its title and picture: a plain "Vote on Verd" with Verd's icon, never the post's words or photos.
+// Discord) read its title and picture: a plain "Vote on Verd", never the post's words or photos in the page itself.
 // Post ids are easy to guess and a friends-only post is for its writer's friends, so this page never asks the
-// database anything. A person opening it goes straight on to Verd with the post in the address, and the app opens
-// it if they're allowed to see it. An invite in the link (#i=...&f=..., only on your own posts) goes along.
+// database anything. Its picture is /api/og?p=<id> (api/og.js): a World post's question and answers, and the same
+// plain card for every other post. A person opening it goes straight on to Verd with the post in the address, and
+// the app opens it if they're allowed to see it. An invite in the link (#i=...&f=..., only on your own posts) goes along.
 import { createHash } from "node:crypto";
+import { esc, tags, POST_CACHE } from "./_tags.js";
 
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-// The page is the same for every post and never changes, so it can be kept a long time.
-const LONG = "public, max-age=3600, s-maxage=604800, stale-while-revalidate=86400";
 const missing = () => new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=60, s-maxage=300" } });
 
 export async function GET(request){
@@ -23,11 +22,7 @@ export async function GET(request){
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 <meta name="robots" content="noindex">
-<meta property="og:type" content="website"><meta property="og:site_name" content="What's the Verd?">
-<meta property="og:url" content="${esc(site + "p/" + id)}">
-<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">
-<meta property="og:image" content="${esc(site + "icons/icon-512.png")}">
-<meta name="twitter:card" content="summary">
+${tags({ url: site + "p/" + id, title, desc, img: site + "api/og?p=" + id, alt: "Someone wants your verdict on Verd" })}
 <meta name="theme-color" content="#0b0b0b">
 <script>${go}</script>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0b;color:#fff;font:600 18px/1.4 system-ui,sans-serif}a{color:#fff}</style>
@@ -36,7 +31,7 @@ export async function GET(request){
   const hash = createHash("sha256").update(go).digest("base64");
   return new Response(html, { headers: {
     "content-type": "text/html; charset=utf-8",
-    "cache-control": LONG,
+    "cache-control": POST_CACHE,
     "content-security-policy": `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin"
   } });

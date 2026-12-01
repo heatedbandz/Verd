@@ -5,9 +5,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Verd: what does the world think today?</title>
 <meta name="description" content="One question a day for the whole planet. Answer in ten seconds, then see how the world answered.">
+<!-- How chat apps and social sites show a link to Verd's address, and to invite links (their #f=... never reaches a
+     server): one large picture, og/verd.png (tools/make-og.mjs draws it). They need whole addresses, so these name
+     the live site; a build puts its own address in their place (vite.config.js). Day and post links have their own
+     pages and pictures (api/share.js, api/post.js), with the same set of tags (api/_tags.js). -->
+<meta property="og:type" content="website"><meta property="og:site_name" content="What's the Verd?">
+<meta property="og:url" content="https://verd-nine.vercel.app/">
 <meta property="og:title" content="Verd: what does the world think today?">
 <meta property="og:description" content="What's the Verd? One question a day for everyone on Earth. Answer in 10 seconds, then see the world's verdict.">
-<meta property="og:type" content="website"><meta name="twitter:card" content="summary"><meta name="theme-color" content="#0b0b0b">
+<meta property="og:image" content="https://verd-nine.vercel.app/og/verd.png"><meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="What's the Verd? Come answer today's question with me.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Verd: what does the world think today?">
+<meta name="twitter:description" content="What's the Verd? One question a day for everyone on Earth. Answer in 10 seconds, then see the world's verdict.">
+<meta name="twitter:image" content="https://verd-nine.vercel.app/og/verd.png"><meta name="twitter:image:alt" content="What's the Verd? Come answer today's question with me.">
+<meta name="theme-color" content="#0b0b0b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%229%22 fill=%22%23111210%22/%3E%3Cpath d=%22M8 10l6.2 13h1.6L22 10%22 fill=%22none%22 stroke=%22%23fbfbf9%22 stroke-width=%223.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2225%22 cy=%2222%22 r=%222.4%22 fill=%22%232bd98a%22/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
