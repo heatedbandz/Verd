@@ -164,19 +164,50 @@ test('the streak counts an answer cast late on its Pacific day, and follows whic
 const builtIn = () => JSON.parse(readFileSync(here('../index.html'), 'utf8').match(/<script[^>]*id="verd-data"[^>]*>([\s\S]*?)<\/script>/)[1]);
 const realAccount = async () => user(true);
 
-// The page holds the same 54, so it can paint today's question before the database answers, and it agrees with the
+// The page holds the same 104, so it can paint today's question before the database answers, and it agrees with the
 // database on every day until an editor queues something new.
-test('the database has the 40 questions the site asked, on the days it asked them, then the 14 approved ones, and so does the page', async () => {
+test('the database has the questions the site asked, on the days it asked them, then the sharper ones to February 28, and so does the page', async () => {
   const data = builtIn();
-  assert.equal(data.questions.length, 54);
+  assert.equal(data.questions.length, 104);
   const { rows } = await admin(`select active_date::text as d, text, answers, topic from public.questions order by active_date`);
-  assert.equal(rows.length, 54);
+  assert.equal(rows.length, 104);
   data.questions.forEach(([text, answers, topic], i) => {
     assert.deepEqual(rows[i], { d: day(data.start, i), text, answers, topic }, 'built-in question ' + (i + 1));
   });
-  assert.equal(rows[40].d, '2026-12-27');
-  assert.equal(rows[40].text, 'Is water wet?');
-  assert.equal(rows[53].d, '2027-01-09');
+  assert.equal(rows[13].text, 'Is it okay to text while someone is talking to you?', 'November 30 ran as it was');
+  assert.equal(rows[14].d, '2026-12-01');
+  assert.equal(rows[14].text, 'Would you want to know what everyone really thinks of you?');
+  assert.equal(rows[103].d, '2027-02-28');
+  assert.ok(!rows.some(r => /^(Summer or winter|Tea or coffee|Books or movies|Is water wet|Pancakes or waffles)\?$/.test(r.text)), 'the plain this-or-that picks are gone');
+});
+
+// The sharper questions replace a day only while nobody has answered it, nobody queued it, and it still holds the
+// question it was given: running the file again on a database with answers and editors changes none of those days.
+test('the sharper questions never change a day people answered or an editor queued', async () => {
+  const file = migration('20261201000100_sharper_questions.sql');
+  const was = async d => one(`select text, answers, topic, created_by from public.questions where active_date = $1`, [d]);
+  const [answered, queued, plain] = ['2026-12-01', '2026-12-02', '2026-12-03'];
+  const keep = { [answered]: await was(answered), [queued]: await was(queued), [plain]: await was(plain) };
+  const ed = await realAccount();
+  try {
+    // As if the file hadn't run yet: the three days hold their first questions again.
+    await admin(`update public.questions set text = 'Summer or winter?', answers = array['Summer', 'Winter'], topic = 'takes' where active_date = $1`, [answered]);
+    await admin(`update public.questions set text = 'Would you trust a self-driving car with your life?', answers = array['Yes', 'Not yet'], topic = 'tech', created_by = $2 where active_date = $1`, [queued, ed]);
+    await admin(`update public.questions set text = 'Do you believe in aliens?', answers = array['Yes', 'No', 'Not sure'], topic = 'future' where active_date = $1`, [plain]);
+    const voter = await user();
+    await admin(`insert into public.votes (day, user_id, choice) values ($1, $2, 0)`, [answered, voter]);
+    await admin(file);
+    assert.equal((await was(answered)).text, 'Summer or winter?', 'answered: kept under its answers');
+    assert.equal((await was(queued)).text, 'Would you trust a self-driving car with your life?', "an editor's day: kept");
+    assert.deepEqual(await was(plain), keep[plain], 'nobody answered or queued it: the sharper question');
+    await admin(file);
+    assert.deepEqual(await was(plain), keep[plain], 'running it again changes nothing more');
+    await admin(`delete from public.votes where day = $1 and user_id = $2`, [answered, voter]);
+  } finally {
+    for (const d of [answered, queued]) await admin(`update public.questions set text = $2, answers = $3, topic = $4, created_by = $5 where active_date = $1`,
+      [d, keep[d].text, keep[d].answers, keep[d].topic, keep[d].created_by]);
+  }
+  assert.deepEqual(await was(answered), keep[answered]);
 });
 
 test('anyone can read today\'s question and earlier ones, but not the days still to come', async () => {
@@ -200,10 +231,10 @@ test('anyone can read today\'s question and earlier ones, but not the days still
 
 test('a day nobody queued reruns an older question, the same one for everyone, and says so', async () => {
   const at = async d => one(`select text, rerun_of::text as r from verd_private.question_for($1)`, [d]);
-  assert.deepEqual(await at('2027-01-10'), { text: 'Would you rather be able to fly or be invisible?', r: '2026-11-17' });
-  assert.deepEqual(await at('2027-01-11'), { text: 'Cats or dogs?', r: '2026-11-18' });
-  assert.deepEqual(await at('2027-01-10'), await at('2027-01-10'));
-  assert.equal((await at('2027-01-09')).r, null, 'a queued day is not a rerun');
+  assert.deepEqual(await at('2027-03-01'), { text: 'Would you rather be able to fly or be invisible?', r: '2026-11-17' });
+  assert.deepEqual(await at('2027-03-02'), { text: 'Cats or dogs?', r: '2026-11-18' });
+  assert.deepEqual(await at('2027-03-01'), await at('2027-03-01'));
+  assert.equal((await at('2027-02-28')).r, null, 'a queued day is not a rerun');
 });
 
 test('the page works out every day the way the database does, before and after an editor queues one', async () => {
@@ -218,7 +249,7 @@ test('the page works out every day the way the database does, before and after a
   await check(rows, 0, 160, 'built in');
   // A phone learns a queued day from the database (es_rows); after that it agrees on that day and every one after it.
   const ed = await realAccount(); await admin('insert into public.editors (user_id) values ($1)', [ed]);
-  const n = dayIndex(today, data.start) + 70, d = day(data.start, n), q = ['Is this a queued test day?', ['Yes', 'No'], 'life'];
+  const n = dayIndex(today, data.start) + 120, d = day(data.start, n), q = ['Is this a queued test day?', ['Yes', 'No'], 'life'];
   await call(ed, 'queue_question', [d, q[0], q[1], q[2]]);
   await check({ ...rows, [n]: q }, 40, n + 80, 'queued');
   await call(ed, 'unqueue_question', [d]);
@@ -272,7 +303,7 @@ test('only editors queue questions, only for days still to come, and the queue s
   const stranger = await realAccount(), ed = await realAccount(), mod = await realAccount();
   await admin('insert into public.editors (user_id) values ($1)', [ed]);
   await admin('insert into public.moderators (user_id) values ($1)', [mod]);
-  const later = day(today, 60);
+  const later = day(today, 120);   // after the queue that runs to February 28
   for (const who of [anonEditor, stranger]) {
     await refused(call(who, 'question_queue'), /editors only/, 'not an editor');
     await refused(call(who, 'queue_question', [later, 'Is this a test question?', ['Yes', 'No'], 'takes']), /editors only/, 'not an editor');
@@ -280,7 +311,7 @@ test('only editors queue questions, only for days still to come, and the queue s
   await denied(call(null, 'question_queue', [], 'anon'), 'anon queue');
   const q = await call(ed, 'queue_question', [later, '  Is   this a test question? ', [' Yes ', 'No'], 'Takes']);
   assert.deepEqual(q.queue.find(x => x.day === later), { day: later, text: 'Is this a test question?', answers: ['Yes', 'No'], topic: 'takes' });
-  const ready = (await one(`select count(*)::int as k from public.questions where active_date > $1 and active_date <= '2027-01-09'`, [today])).k;
+  const ready = (await one(`select count(*)::int as k from public.questions where active_date > $1 and active_date <= '2027-02-28'`, [today])).k;
   assert.equal(q.days_ready, ready, 'days ready in a row from tomorrow');
   assert.equal(q.first_gap, day(today, ready + 1));
   const replaced = await call(mod, 'queue_question', [later, 'Is this the second test?', ['Yes', 'No', 'Maybe'], 'life']);

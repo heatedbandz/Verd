@@ -473,13 +473,13 @@ Heaton: an invite link should go straight to Google sign-in and make you friends
 
 ## Photo posts for friends (2026-11-20)
 
-**The owner asked for photos in posts.** Photos were left off the live site on purpose: nothing can check a photo the way words are checked, and posts now go live without review. So photo posts stay small and between friends, and they're off until a parent switches them on.
+**The owner asked for photos in posts.** Photos were left off the live site on purpose: nothing can check a photo the way words are checked, and posts now go live without review. So photo posts stay small and between friends. They were off until a parent switched them on; since 2026-12-01 they're simply on (see **Sharper questions, calmer colours, Settings, photos for everyone**).
 
-- **The switch:** `update public.app_config set value = 1 where key = 'photos';` turns photo posts on. 0 stops new ones and hides every photo post from everyone but its writer, at once.
+- **The emergency stop:** `update public.app_config set value = 1 where key = 'photos_paused';` stops new ones and hides every photo post from everyone but its writer, at once. 0 brings them back. (Until 2026-12-01 this was the `photos` switch, 1 for on.)
 - **Friends only:** a photo post goes to Friends and nowhere else. Only mutual friends who are signed in with Google and 13 or older see it: not an anonymous account, not a friend under 13, not someone who only knows your code, and nobody signed out. The database checks this for the post and for each photo.
 - **Up to 2 photos,** like on the phone: one is answered Yes or No, two are This one or That one. The words are still filtered, and photo posts keep a limit of 3 a day (see **Post waits by streak**).
 - **No location or camera details:** the app redraws each photo at 960 pixels at most, which leaves out where and when it was taken. The database also cuts out every bit of metadata (EXIF, XMP, comments) before it keeps a photo, so not even another app can post a location.
-- **Reports:** one report hides a photo post for everyone until the moderator looks (a text post takes 3). In **Me → Review** the photos are blurred until the moderator taps them.
+- **Reports:** one report hides a photo post for everyone until the moderator looks (a text post takes 3). In **Settings → Review** the photos are blurred until the moderator taps them.
 - **Kept 30 days:** photos are deleted 30 days after they're posted. The feed only goes back 14. Deleting a post deletes its photos.
 - **Where they're kept:** in the database, about 220 KB each at most, behind the same locked functions as everything else. The feed comes first and each post's photos follow, so the feed never waits for them.
 - **What it can't do:** nothing looks at what's in a photo. A friend could still post something they shouldn't, and a report is what takes it down.
@@ -531,16 +531,16 @@ Heaton: an invite link should go straight to Google sign-in and make you friends
    - Set the Site URL to `https://heatedbandz.github.io/Verd/`.
    - Under Redirect URLs, add `https://heatedbandz.github.io/Verd/**`.
    - Save.
-5. **The parent signs in on their own phone or computer:** open Verd, then **Me → Account → Sign in with Google**. Google's screen names the supabase.co address: that's Verd's database.
+5. **The parent signs in on their own phone or computer:** open Verd, then **Me → Settings (the gear) → Account → Sign in with Google**. Google's screen names the supabase.co address: that's Verd's database.
 6. **Make them the moderator.** In the SQL Editor, run this with the email they signed in with:
    `insert into public.moderators (user_id) select id from auth.users where email = 'their@email.com';`
-7. **Reload Verd.** The + button appears, and **Me → Review** shows what's waiting. Check it once or twice a day: nothing anyone posts shows to others until it's approved there.
+7. **Reload Verd.** The + button appears, and **Settings → Review** shows what's waiting. Check it once or twice a day: nothing anyone posts shows to others until it's approved there.
 
 To pause posting at any time, run `update public.app_config set value = 1 where key = 'posting_paused';`. Use 0 to open it again.
 
 To let new posts and comments go live without waiting for review, run `update public.app_config set value = 1 where key = 'auto_approve';`. Use 0 to make them wait again. Only do this if the parent agrees: see **Posts can go live at once**.
 
-To switch on photo posts for friends, run `update public.app_config set value = 1 where key = 'photos';`. Use 0 to stop them and hide every photo post at once. Only do this if the parent agrees: see **Photo posts for friends**.
+Photo posts for friends are on for everyone who can post (since 2026-12-01). To stop them in an emergency, run `update public.app_config set value = 1 where key = 'photos_paused';`: new ones stop and every photo post is hidden at once. Use 0 to bring them back. See **Photo posts for friends**.
 
 ## Sturdier when the database is slow or down (2026-11-27, in v2 2026-11-30)
 
@@ -550,3 +550,14 @@ To switch on photo posts for friends, run `update public.app_config set value = 
 | The live check also runs every morning at 6:17 AM Pacific, app check only. | It catches the database going down or being paused (Supabase pauses free projects after a week of inactivity) before people notice. GitHub emails a failed scheduled run. It makes no account, so daily runs leave nothing in **Authentication → Users**. The attack test still runs on every change. |
 
 - **Tests:** two browser tests against a database that takes each call and never answers: a vote waits in the outbox and goes once it answers again, and today's count stops waiting and offers Try again. Both fail without the time limit. First made for the old app in pull request #2, then brought into v2.
+
+## Sharper questions, calmer colours, Settings, photos for everyone (2026-12-01)
+
+Heaton's asks: questions that make people want to open Verd, fewer colours (no pink, and a daily question that looks professional), sign-in and customising moved off Me, and photos in posts without a parent switch.
+
+- **The questions.** How a day's question is picked: one question per Pacific day, from the `questions` table (`question_for`). An editor or moderator can queue any future day in **Settings → Question queue**. A day nobody queued reruns an older question, the same one for everyone. The bank now runs to February 28: 26 weak days from December 1 to January 9 were rewritten (dilemmas, money and the future instead of plain favourites) and 50 new days were added. `supabase/migrations/20261201000100_sharper_questions.sql` changes a day only if it still has its old text, nobody has answered it and no editor queued it. `#verd-data` in `index.html` has the same list, so the page paints the right question before the database answers.
+- **The colours.** Verd's own slides use two house colours (`house` in `#verd-data`): navy for questions (today's, yesterday's, past days, topics and the share picture) and graphite for people (the board, friends). Green stays the accent. The 8-colour palette (`colors`) is now only for people's own posts, picked in the composer. Its order never changes, because a post keeps the place of its colour in that list. Every picture sits on one calm colour, so the emoji is the colour.
+- **Settings.** The gear on Me opens it: your account and @name, your first name, who sees your answers, suggestions and Blocked, your place, the moderator's Review and Question queue, Suggest tomorrow's question, stats and Delete my account. Me keeps you (picture, @name, who sees your answers), your streak, friends, badges and your own posts. Adding friends is one card: the invite link, the QR code and your code, with **Add by @name or code** folded under it. A first name, which friends need, is asked right there on Me until you've given one. The Question queue shows the next 14 days, with **Show all** for the rest (the bank now fills about 90), and a day just queued always shows.
+- **Photos.** On for everyone who can post (`supabase/migrations/20261201000200_photos_for_everyone.sql`). The rest stays: friends only, seen only by mutual friends signed in with Google and 13 or older, metadata cut out, 2 a post and 3 photo posts a day, one report hides a post until the moderator looks, blurred in Review, deleted after 30 days. The emergency stop is `photos_paused` (above). What it still can't do: nothing looks at what's in a photo.
+- **Tests:** `db` 38 and `db-v2` 28 (the bank to February 28, and that the rewrite never touches an answered or queued day), `contrast` 7 (now with the house colours and the picture colour), and every browser test, moved to Settings where they use it. One known gap: the first `e2e-move` test fails between 4 PM and midnight Pacific, on `main` too, because the old Verd counts UTC days while its test database is already on Pacific days. It passes the rest of the day.
+- **Going live:** run the two new migrations (or the whole new `setup.sql`) in the SQL Editor first, then merge. If it happens after December 1, days people already answered keep their old question in the database, so the page's list has to start its new questions on the first day nobody has answered yet: `python3 tools/sharper-questions.py 2026-12-03` (for example) rewrites only `index.html`.

@@ -32,8 +32,8 @@ p.on('response', r => { const what = r.request().method() + ' ' + new URL(r.url(
 await p.goto('http://localhost:8099/verd/');
 await p.waitForFunction(() => /^Live/.test(document.getElementById('mode').textContent), null, { timeout: 15000 }).catch(() => {});
 await p.waitForTimeout(4000);
-// Me, where Sign in with Google shows once sign-in is ready. Looking at it asks the database nothing new.
-await p.click('#navMe'); await p.waitForTimeout(800);
+// Settings (the gear on Me), where Sign in with Google shows once sign-in is ready. Looking asks the database nothing new.
+await p.click('#navMe'); await p.waitForTimeout(800); await p.click('#meGear'); await p.waitForTimeout(500);
 const signInShown = await p.$eval('#account', e => !e.hidden);
 
 check(/^Live/.test(await p.textContent('#mode')), 'the app runs live', await p.textContent('#mode'));

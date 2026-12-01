@@ -35,6 +35,8 @@ async function page(init = {}, hash = '', edit = js => js) {
 }
 const dbVotes = async (d) => (await fake.pool.query('select user_id, choice from public.votes where day = $1', [d])).rows;
 // Answer today's question, then take the guess if one is offered (the guess step comes a frame after the tap).
+// Settings: the gear on Me. Sign-in, Review, the question queue and the rest of what you set up are there.
+const settings = async p => { await p.click('#navMe'); await p.click('#meGear'); await p.waitForSelector('#settings:not([hidden])'); };
 const tap = async (p, i = 0) => {
   const b = await p.$$('.slide[data-id=daily] .ans:not(:disabled)'); await b[i].click();
   const g = await p.waitForSelector('[data-guess]', { timeout: 1500 }).catch(() => null); if (g) await g.click();
@@ -279,7 +281,7 @@ test('friend requests: someone who added you shows up on Me with a dot, and Acce
   assert.equal(await p.$eval('#meDot', e => e.hidden), false, 'the Me button shows a dot');
   await p.click('#navMe'); await p.waitForSelector('#freqs:not([hidden])');
   assert.match(await p.innerText('#freqs'), /1 friend request[\s\S]*Jay[\s\S]*added you/i);
-  await p.fill('#myname', 'Sam'); await p.dispatchEvent('#myname', 'change'); await p.click('#freqs button:text-is("Accept")'); await p.waitForTimeout(1200);
+  await p.fill('#addMyName', 'Sam'); await p.dispatchEvent('#addMyName', 'change'); await p.click('#freqs button:text-is("Accept")'); await p.waitForTimeout(1200);
   assert.match(await p.innerText('#toast'), /You and Jay are friends now\./);
   assert.equal(await p.$eval('#freqs', e => e.hidden), true); assert.equal(await p.$eval('#meDot', e => e.hidden), true);
   assert.equal((await fake.pool.query('select count(*)::int as n from public.friend_adds where user_id = $1 and code = $2', [me, fcode])).rows[0].n, 1, 'accepting adds them back');
@@ -409,9 +411,9 @@ test('posting stays closed until Verd has a moderator, even for someone signed i
   const { p, ctx, errors } = await page({ es_born: JSON.stringify(yearsAgo(40, '03')) });
   await p.waitForTimeout(400);
   assert.equal(await p.$eval('#navPlus', e => e.hidden), true, 'the + button shows with no moderator');
-  // The account section is there (Google sign-in is on). Signing up from Me: no account existed, so this is a fresh
-  // Google one. The age is known on this phone, so the sheet starts at step 2, Google; step 3 is the @name.
-  await p.click('#navMe'); await p.waitForSelector('#account:not([hidden])');
+  // The account section is there (Google sign-in is on). Signing up from Settings: no account existed, so this is a
+  // fresh Google one. The age is known on this phone, so the sheet starts at step 2, Google; step 3 is the @name.
+  await settings(p); await p.waitForSelector('#account:not([hidden])');
   assert.match(await p.innerText('#account'), /Keep your streak on any phone, and let friends find you by @name\. Your name and email are never shown on Verd\./);
   await p.click('#acctBtn'); await p.waitForSelector('#signup:not([hidden])');
   assert.match(await p.innerText('#signup'), /2 of 3[\s\S]*Keep your streak[\s\S]*Your name and email are never shown on Verd\./);
@@ -445,8 +447,8 @@ test('someone under 13 is never sent to sign in: no account, no email, and the s
   assert.match(await p.innerText('#acct'), /Posting is for 13 and older[\s\S]*You can still answer every day, judge posts and report anything that looks wrong\./);
   assert.equal(await p.$eval('#ago', e => e.hidden), true);
   assert.equal(await p.$eval('#compose', e => e.hidden), true);
-  await p.click('#aclose'); await p.click('#navMe'); await p.waitForTimeout(300);
-  assert.equal(await p.$eval('#account', e => e.hidden), true, 'no sign-in on Me either');
+  await p.click('#aclose'); await settings(p); await p.waitForTimeout(300);
+  assert.equal(await p.$eval('#account', e => e.hidden), true, 'no sign-in in Settings either');
   assert.ok(!fake.calls.some(c => /authorize|signup|token/.test(c)), fake.calls.join(', '));
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -462,7 +464,7 @@ test('a post: age asked first, then Google, then it waits for review and only th
   assert.match(await p.innerText('#atitle'), /Sign in to post/);
   await p.click('#ago'); await google(p, 'writer@verd.test');
   await p.waitForSelector('#compose:not([hidden])', { timeout: 4000 });
-  assert.equal(await p.$eval('#photoRow', e => e.hidden), true, 'photos are offered on the live site');
+  assert.equal(await p.$eval('#photoRow', e => e.hidden), false, 'photos are offered on the live site, with nothing to switch on');
   assert.match(await p.innerText('#cnote'), /A moderator checks every post before anyone else sees it/);
   await p.fill('#ptext', 'add me on snap if you want'); await p.click('#psend'); await p.waitForTimeout(200);
   assert.match(await p.innerText('#toast'), /Leave out slurs, contact info/);
@@ -489,9 +491,9 @@ test('a post: age asked first, then Google, then it waits for review and only th
   await ctx.close();
 });
 
-test('the moderator approves it from Me; then people judge it, see the split, and can report it', async () => {
+test('the moderator approves it from Settings; then people judge it, see the split, and can report it', async () => {
   const mod = await page({ es_sb: modSession, es_born: JSON.stringify(yearsAgo(40, '03')) });
-  await mod.p.click('#navMe'); await mod.p.waitForSelector('#review:not([hidden]) .ritem');
+  await settings(mod.p); await mod.p.waitForSelector('#review:not([hidden]) .ritem');
   assert.match(await mod.p.innerText('#review'), /1 waiting\. Nothing new shows to others until you approve it\.[\s\S]*Post · \S+ ago · First one from this writer[\s\S]*Is cereal a soup\?/);
   assert.doesNotMatch(await mod.p.innerText('#review'), /writer@verd\.test/, 'the writer\'s email is shown to the moderator');
   await mod.p.click('#reviewList button:text-is("Approve")'); await mod.p.waitForTimeout(800);
@@ -539,7 +541,7 @@ test('comments wait for review too, and show as yours until then', async () => {
   await ctx.close();
 });
 
-test('once the owner sets auto_approve, posts and comments go live at once, and the moderator checks them afterwards in Me', async () => {
+test('once the owner sets auto_approve, posts and comments go live at once, and the moderator checks them afterwards in Settings', async () => {
   await fake.pool.query("update public.app_config set value = 1 where key = 'auto_approve'");
   // The writer posted and commented moments ago: move those back past the minimum gaps.
   await fake.pool.query("update public.posts set created_at = created_at - interval '1 hour'");
@@ -571,7 +573,7 @@ test('once the owner sets auto_approve, posts and comments go live at once, and 
 
     // Nothing to approve: what went live isn't listed, and neither is what waited from before. Only the report shows.
     const mod = await page({ es_sb: modSession, es_born: JSON.stringify(yearsAgo(40, '03')) });
-    await mod.p.click('#navMe'); await mod.p.waitForSelector('#review:not([hidden]) .ritem');
+    await settings(mod.p); await mod.p.waitForSelector('#review:not([hidden]) .ritem');
     assert.equal(await mod.p.innerText('#reviewNote'), '1 was reported. Everything else goes live by itself, and slurs are blocked.');
     assert.equal(await mod.p.$$eval('#reviewList .ritem', r => r.length), 1);
     assert.doesNotMatch(await mod.p.innerText('#reviewList'), /Went live|Approve|Looks fine/);
@@ -587,7 +589,7 @@ test('a Google account that already has Verd: this phone signs in to it, and not
   const { p, ctx, errors } = await page({ es_born: JSON.stringify(yearsAgo(16, '05')) });
   await tap(p, 0); await p.waitForTimeout(900);
   const anon = await uidOf(p), votesBefore = (await dbVotes(today)).length;
-  await p.click('#navMe'); await p.waitForSelector('#account:not([hidden])');
+  await settings(p); await p.waitForSelector('#account:not([hidden])');
   await p.click('#acctBtn'); await p.waitForSelector('#signup:not([hidden])'); await p.click('#suGo');
   await google(p, 'writer@verd.test');   // linking is refused: that Google account is the writer's
   await google(p, 'writer@verd.test');   // so the app signs in to the writer's account instead
@@ -609,7 +611,7 @@ test('if Supabase manual linking is off, signing in says so instead of making a 
     const { p, ctx, errors } = await page({ es_born: JSON.stringify(yearsAgo(16, '05')) });
     await tap(p, 1); await p.waitForTimeout(900);
     const users = (await fake.pool.query('select count(*)::int as n from auth.users')).rows[0].n;
-    await p.click('#navMe'); await p.waitForSelector('#account:not([hidden])');
+    await settings(p); await p.waitForSelector('#account:not([hidden])');
     await p.click('#acctBtn'); await p.waitForSelector('#signup:not([hidden])'); await p.click('#suGo'); await p.waitForTimeout(600);
     assert.match(await p.innerText('#toast'), /Signing in isn't fully switched on yet\./);
     assert.ok(!/fake-google/.test(p.url()));
@@ -628,7 +630,7 @@ test('with Google sign-in switched off, the site is just the daily question: no 
     assert.equal(await p.$eval('#navPlus', e => e.hidden), true);
     assert.equal(await slideWith(p, 'Is cereal a soup?'), null);
     assert.ok(!fake.calls.includes('POST /rest/v1/rpc/get_posts'), fake.calls.join(', '));
-    await p.click('#navMe'); await p.waitForTimeout(300);
+    await settings(p); await p.waitForTimeout(300);
     assert.equal(await p.$eval('#account', e => e.hidden), true);
     assert.deepEqual(errors, []);
     await ctx.close();
@@ -645,7 +647,7 @@ test('Google switched on before the posting part of setup.sql: no sign-in yet, a
     await p.waitForTimeout(600);
     assert.equal(asked(), 1, fake.calls.join(', '));
     assert.equal(await p.$eval('#navPlus', e => e.hidden), true);
-    await p.click('#navMe'); await p.waitForTimeout(300);
+    await settings(p); await p.waitForTimeout(300);
     assert.equal(await p.$eval('#account', e => e.hidden), true, 'sign-in shows before the database can keep an account');
     // Coming back to the tab asks again when posts exist. Here it doesn't.
     await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(400);
@@ -695,7 +697,7 @@ test('invite links: open one, sign in with Google, and you are friends both ways
   await host.ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: site });
   await tap(host.p, 0); await host.p.waitForTimeout(1500);
   await host.p.click('#navMe'); await host.p.waitForTimeout(600);
-  await host.p.fill('#myname', 'Jay'); await host.p.dispatchEvent('#myname', 'change');
+  await host.p.fill('#addMyName', 'Jay'); await host.p.dispatchEvent('#addMyName', 'change');
   await host.p.click('#invite'); await host.p.waitForTimeout(800);
   const link = await host.p.evaluate(() => navigator.clipboard.readText());
   const hash = /#(i=[0-9a-f]{32}&f=[A-Z2-9]{6}&n=Jay)$/.exec(link);
@@ -754,7 +756,7 @@ function withMeta(b64) {
     seg(0xfe, 'Taken at 12 Oak Street'), raw.subarray(2)]);
 }
 
-test('photo posts, once the owner switches them on: friends only, no location kept, friends signed in see them, and Review blurs a reported one', async () => {
+test('photo posts, on for everyone who can post: friends only, no location kept, friends signed in see them, and Review blurs a reported one', async () => {
   const id = email => fake.pool.query('select id from auth.users where email = $1', [email]).then(r => r.rows[0].id);
   const mod = await id('mod@verd.test'), writer = await id('writer@verd.test');
   const code = async u => (await fake.pool.query('select verd_private.ensure_profile($1) as c', [u])).rows[0].c;
@@ -762,14 +764,14 @@ test('photo posts, once the owner switches them on: friends only, no location ke
   await fake.pool.query('insert into public.friend_adds (user_id, code) values ($1, $2), ($3, $4) on conflict do nothing', [mod, writerCode, writer, modCode]);
   // The writer posted earlier in these tests: move those back past the waits between posts.
   await fake.pool.query("update public.posts set created_at = created_at - interval '2 days' where user_id = $1", [writer]);
-  await fake.pool.query("update public.app_config set value = 1 where key in ('photos', 'auto_approve')");
+  await fake.pool.query("update public.app_config set value = 1 where key = 'auto_approve'");
   let pid = null;
   try {
     // Two photos: only Friends can be picked, and the note says who sees them.
     const w = await page({ es_sb: writerSession, es_born: JSON.stringify(yearsAgo(16, '05')), es_friends: JSON.stringify([modCode]), es_addedIn: JSON.stringify({ [modCode]: 'live' }) });
     await w.p.waitForTimeout(600);
     await w.p.click('#navPlus'); await w.p.waitForSelector('#compose:not([hidden])');
-    assert.equal(await w.p.$eval('#photoRow', e => e.hidden), false, 'photos are offered once they are switched on');
+    assert.equal(await w.p.$eval('#photoRow', e => e.hidden), false, 'photos are offered');
     const file = n => ({ name: n + '.jpg', mimeType: 'image/jpeg', buffer: withMeta(PHOTO) });
     await w.p.setInputFiles('#pfile', [file('a'), file('b')]); await w.p.waitForSelector('#thumbs .thumb:nth-child(2)');
     assert.deepEqual(await w.p.$$eval('#aud button:not(:disabled)', b => b.map(x => x.textContent)), ['Friends']);
@@ -805,7 +807,7 @@ test('photo posts, once the owner switches them on: friends only, no location ke
 
     // Reported once: hidden for everyone, and in Review its photos are blurred until the moderator taps them.
     await fake.pool.query("insert into public.reports (kind, item_id, user_id) values ('post', $1, $2)", [pid, await newUser()]);
-    await f.p.click('#navMe'); await f.p.waitForSelector('#review:not([hidden]) .rphotos img');
+    await settings(f.p); await f.p.waitForSelector('#review:not([hidden]) .rphotos img');
     assert.match(await f.p.innerText('#reviewList'), /Photo post · 1 report, hidden until you decide/);
     assert.equal(await f.p.$$eval('#reviewList .rphotos img', i => i.length), 2);
     assert.equal(await f.p.$eval('#reviewList .rphotos', b => getComputedStyle(b.querySelector('img')).filter), 'blur(18px)');
@@ -815,7 +817,7 @@ test('photo posts, once the owner switches them on: friends only, no location ke
     assert.equal(await f.p.$eval('#review', e => e.hidden), true, 'with nothing reported, Review goes away');
     assert.deepEqual(f.errors, []); await f.ctx.close();
   } finally {
-    await fake.pool.query("update public.app_config set value = 0 where key in ('photos', 'auto_approve')");
+    await fake.pool.query("update public.app_config set value = 0 where key = 'auto_approve'");
     if (pid) await fake.pool.query('delete from public.posts where id = $1', [pid]);
   }
 });

@@ -6,11 +6,11 @@ import { dayIndex, pacificDate, questionFor } from "../core.js";
 
 const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const DATA = JSON.parse(/<script type="application\/json" id="verd-data">([\s\S]*?)<\/script>/.exec(page)[1]);
-export const COLORS = DATA.colors;
+// The daily question's colours: the same navy every day, like the app.
+export const QUESTION_COLORS = DATA.house.question;
 const BUILT_IN = Object.fromEntries(DATA.questions.map((q, i) => [i, q]));
 
 export const isDay = d => /^\d{4}-\d{2}-\d{2}$/.test(d || "") && new Date(d + "T00:00:00Z").toISOString().slice(0, 10) === d;
-export const colorOf = n => COLORS[((n % COLORS.length) + COLORS.length) % COLORS.length];
 
 // { day, n, text, answers, today } for a day that's out. "future" for one that isn't yet, null for none.
 // Throws when the database can't be reached, so a picture is never made from a guess.

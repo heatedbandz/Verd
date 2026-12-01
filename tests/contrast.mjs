@@ -21,7 +21,10 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
 function tokens(block){ const t = {}; for (const m of block.matchAll(/--([\w-]+):\s*([^;]+);/g)) t[m[1]] = m[2].trim(); return t; }
 const light = tokens(html.match(/:root\{([\s\S]*?)\n\}/)[1]);
 const dark = { ...light, ...tokens(html.match(/:root\[data-theme="dark"\]\{([\s\S]*?)\}/)[1]) };
-const COLORS = JSON.parse(html.match(/<script type="application\/json" id="verd-data">([\s\S]*?)<\/script>/)[1]).colors;
+const DATA = JSON.parse(html.match(/<script type="application\/json" id="verd-data">([\s\S]*?)<\/script>/)[1]);
+// Every slide background: the colours people pick for their posts, and Verd's own two (navy for questions, graphite
+// for people), which everything else uses.
+const COLORS = [...DATA.colors, ...Object.values(DATA.house)];
 const WHITE = rgb('#ffffff');
 const AA = 4.5, LARGE = 3, UI = 3;   // normal text, large text (≥ 24px or ≥ 18.7px bold), icons and controls
 
@@ -90,8 +93,8 @@ test('the friends screens: the person sheet, the switch and the two-way choice o
     assert.ok(ratio(rgb(t.ink), rgb(t['surface-2'])) >= AA, `${name}: picked side, and the other label`);
     assert.ok(ratio(rgb(t.bg), rgb(t.ink)) >= AA, `${name}: the picked label`);
   }
-  // A friend's picture without an emoji shows their initial: white on every slide colour's first end
-  for (const [c0] of COLORS) assert.ok(ratio(WHITE, rgb(c0)) >= AA, `initial on ${c0}: ${ratio(WHITE, rgb(c0)).toFixed(2)}`);
+  // A picture without an emoji shows an initial: white on the one colour behind every picture
+  for (const [name, t] of [['light', light], ['dark', dark]]) assert.ok(ratio(WHITE, rgb(t.face)) >= AA, `${name}: initial on ${t.face}: ${ratio(WHITE, rgb(t.face)).toFixed(2)}`);
   // In the feed: the friends line and the chips are white on a dark pill, and the bars white on their track
   const bgOf = sel => rgb(html.match(new RegExp('\\n' + sel.replace(/\./g, '\\.') + '\\{[^}]*?background:(rgba\\([^)]+\\))'))[1]);
   for (const sel of ['.fline', '.fchip']) for (const pair of COLORS) for (const c of pair){
