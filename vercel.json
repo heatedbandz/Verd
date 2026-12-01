@@ -5,16 +5,18 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/q/:day", "destination": "/api/share?d=:day" }
+    { "source": "/q/:day", "destination": "/api/share?d=:day" },
+    { "source": "/p/:id", "destination": "/api/post?id=:id" }
   ],
   "functions": {
     "api/share.js": { "includeFiles": "{index.html,core.js}", "maxDuration": 10 },
-    "api/og.js": { "includeFiles": "{index.html,core.js,api/_fonts/**,node_modules/@resvg/resvg-wasm/index_bg.wasm,node_modules/harfbuzzjs/*.wasm}", "maxDuration": 10 }
+    "api/og.js": { "includeFiles": "{index.html,core.js,api/_fonts/**,node_modules/@resvg/resvg-wasm/index_bg.wasm,node_modules/harfbuzzjs/*.wasm}", "maxDuration": 10 },
+    "api/post.js": { "maxDuration": 10 }
   },
   "headers": [
     { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
     { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
-    { "source": "/((?!api/|q/).*)", "headers": [
+    { "source": "/((?!api/|q/|p/).*)", "headers": [
       { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'" },
       { "key": "X-Frame-Options", "value": "DENY" },
       { "key": "X-Content-Type-Options", "value": "nosniff" },
