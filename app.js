@@ -1017,6 +1017,8 @@ function postSlide(p){
   const live = liveComments(p), nC = live.length, acts = el("div", "sacts");
   if (show && nC){ const last = live[live.length - 1], pk = el("button", "peek"); pk.append(el("b", "", whoSaid(last)), el("span", "", last.text)); pk.onclick = () => openSheet(p.id); pk.setAttribute("aria-label", "Open comments"); body.append(pk); }
   if (published) acts.append(iact("comment", "Comments", nC ? String(nC) : "", () => openSheet(p.id)));
+  // Share: a picture of the post for a group chat. Yours goes with your invite link, anyone else's with just its link.
+  if (published){ acts.append(iact("share", "Share", "Share", () => sharePost(p, s))); if (mine) idle(warmInvite); }
   if (!mine) acts.append(iact("flag", "Report", "", () => report(p.id)));
   if (mine && ask.api.remove) acts.append(iact("trash", "Delete your post", "", () => removeMine(p.id)));
   foot.append(acts);
@@ -1217,10 +1219,10 @@ function drawCard(){
   return cv;
 }
 const cardName = () => "verd-" + (today + 1) + ".png";
-function fileFromCanvas(cv){
+function fileFromCanvas(cv, name){
   const bin = atob(cv.toDataURL("image/png").split(",")[1]), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  return new File([u8], cardName(), { type: "image/png" });
+  return new File([u8], name || cardName(), { type: "image/png" });
 }
 // The card is drawn ahead of time, in idle moments, so tapping Share opens the sheet straight away.
 let card = null;
@@ -1246,6 +1248,88 @@ async function shareDaily(){
   }catch(e){ if (e && e.name === "AbortError") return; }
   if (file) saveFile(file);   // no share sheet here (most computers): save the card and copy the text
   copyOrShow(text + "\n" + url, file ? "Card saved. The text is copied too." : "Copied. Paste it in your group chat.");
+}
+
+// ---------- Share a post: its own picture, through the share sheet ----------
+// Anyone can share any post that's up, a friend's photos included (Heaton, 2026-12-01). Your own post goes with your
+// invite link and your friend code on the picture; anyone else's goes with just a link to that post. The picture is
+// the post's colour, its place, its question and its answers, on its photos if it has them. Never the votes, and
+// never who wrote it.
+// A post's own link. Where the site has share pages (on Vercel) it's /p/<id>, which chat apps show as a plain
+// "Vote on Verd" (never the post: ids are easy to guess, and friends' posts are theirs); elsewhere ?p=<id>.
+const postLink = p => { const m = /^p(\d+)$/.exec(p.id); return !m ? siteUrl() : CONFIG.sharePages ? siteUrl() + "p/" + m[1] : siteUrl() + "?p=" + m[1]; };
+// Your invite link's token, asked for ahead of time: the share sheet has to open in the same tap, with no waiting.
+// Without one (not fetched yet, or no database), your own post's link carries your friend code instead.
+let invTok = null, invAsking = false;
+function warmInvite(){
+  if (!backend || !backend.myInvite || invAsking || (invTok && Date.now() - invTok.at < 36e5)) return;
+  invAsking = true;
+  backend.myInvite().then(t => { if (/^[0-9a-f]{32}$/.test(t || "")) invTok = { t, at: Date.now() }; }).catch(() => {}).finally(() => { invAsking = false; });
+}
+const inviteTok = () => invTok && Date.now() - invTok.at < 6 * 864e5 ? invTok.t : null;
+function drawPostCard(p, mine, imgs){
+  const W = 1080, H = 1350, P = 88, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d"), [c0, c1] = COLORS[(typeof p.color === "number" ? p.color : hash(p.id)) % COLORS.length];
+  const box = (x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
+  const cover = (im, x, y, w, h, r) => { g.save(); box(x, y, w, h, r); g.clip(); const k = Math.max(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * k, ih = im.naturalHeight * k; g.drawImage(im, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih); g.restore(); };
+  const fade = (y0, y1, a0, a1) => { const f = g.createLinearGradient(0, y0, 0, y1); f.addColorStop(0, "rgba(0,0,0," + a0 + ")"); f.addColorStop(1, "rgba(0,0,0," + a1 + ")"); g.fillStyle = f; g.fillRect(0, y0, W, y1 - y0); };
+  let gr = g.createLinearGradient(W * .37, 0, W * .63, H); gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  gr = g.createRadialGradient(0, 0, 0, 0, 0, W * 1.2); gr.addColorStop(0, "rgba(255,255,255,.1)"); gr.addColorStop(.6, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const duo = imgs.length === 2, solo = imgs.length === 1, labels = sideLabels(p);
+  // One photo fills the picture, as it fills the post, darker at the top and bottom so the words read.
+  if (solo){ cover(imgs[0], 0, 0, W, H, 0); fade(0, 360, .72, 0); fade(H - 720, H, 0, .86); }
+  g.fillStyle = "#fff"; g.textBaseline = "alphabetic";
+  g.font = "800 54px " + FONT; g.fillText("What's the Verd?", P, 160);
+  // Where it was posted (Friends, a place, or World), made to fit beside the title.
+  const room = W - 2 * P - g.measureText("What's the Verd?").width - 40;
+  let place = placeLabel(p) || "", ps = 38; do { ps -= 2; g.font = "600 " + ps + "px " + FONT; } while (g.measureText(place).width > room && ps > 22);
+  while (place.length > 1 && g.measureText(place).width > room) place = place.slice(0, -2).trimEnd() + "…";   // a very long city
+  g.textAlign = "right"; g.fillText(place, W - P, 158); g.textAlign = "left";
+  // The question, as big as fits its space.
+  const fit = (max, most, height) => { let size = max + 6, ls; do { size -= 6; g.font = "800 " + size + "px " + FONT; ls = wrapText(g, p.text, W - 2 * P); } while ((ls.length > most || ls.length * size * 1.04 > height) && size > 44); return { size, ls }; };
+  const words = (ls, size, y) => { g.fillStyle = "#fff"; g.font = "800 " + size + "px " + FONT; for (const l of ls){ g.fillText(l, P, y); y += size * 1.04; } return y; };
+  const pills = (py, ph) => { const gap = 24, pw = (W - 2 * P - gap) / 2;
+    labels.forEach((o, i) => { const x = P + i * (pw + gap); box(x, py, pw, ph, 28);
+      g.fillStyle = "rgba(255,255,255,.16)"; g.fill(); g.strokeStyle = "rgba(255,255,255,.28)"; g.lineWidth = 2; g.stroke();
+      let fs = 44; do { g.font = "700 " + fs + "px " + FONT; fs -= 2; } while (g.measureText(o).width > pw - 40 && fs > 22);
+      g.fillStyle = "#fff"; g.textAlign = "center"; g.fillText(o, x + pw / 2, py + ph / 2 + fs * .36); g.textAlign = "left"; }); };
+  if (duo){
+    // Two photos side by side under the question, each with its answer on it.
+    const { size, ls } = fit(84, 3, 230), top = words(ls, size, 204 + size * .8) - size * .8 + 32, gap = 24, pw = (W - 2 * P - gap) / 2, ph = H - 236 - top - 36;
+    imgs.forEach((im, i) => { const x = P + i * (pw + gap); cover(im, x, top, pw, ph, 28);
+      g.font = "700 40px " + FONT; const tw = g.measureText(labels[i]).width + 56; box(x + 20, top + ph - 92, tw, 72, 36); g.fillStyle = "rgba(0,0,0,.6)"; g.fill();
+      g.fillStyle = "#fff"; g.fillText(labels[i], x + 48, top + ph - 42); });
+  } else if (solo){
+    const { size, ls } = fit(96, 3, 300); words(ls, size, H - 374 - (ls.length - 1) * size * 1.04);
+    pills(H - 322, 104);
+  } else {
+    // Words only: like today's card, the question in the middle and the answers below it.
+    const py = H - 330, { size, ls } = fit(124, 5, 500);
+    const y = words(ls, size, 200 + Math.max(40, (py - 200 - (ls.length * size * 1.04 + 40 + 42)) / 2) + size * .8) + 40;
+    g.font = "500 42px " + FONT; g.fillText("Vote, then see how everyone split.", P, y);
+    pills(py, 120);
+  }
+  const code = mine && /^[A-Z2-9]{6}$/.test(myCode()) ? myCode() : "", site = siteUrl().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  g.fillStyle = "#fff"; g.font = "600 34px " + FONT; g.fillText((duo ? "Pick one" : "Vote") + " at " + site, P, code ? H - 140 : H - 100);
+  if (code){ g.font = "500 34px " + FONT; g.fillText("Add me on Verd: " + code, P, H - 88); }
+  return cv;
+}
+async function sharePost(p, slide){
+  const mine = p.author === ask.api.me, n = p.photos || 0;
+  // The photos come from the post on screen, so nothing is waited for and the share sheet opens in this same tap.
+  const imgs = n ? [...slide.querySelectorAll("img.pbg, .duo-imgs img")].filter(im => im.complete && im.naturalWidth) : [];
+  if (imgs.length < n){ toast("The photos are still loading. Try again in a second."); return; }
+  track("share_clicked", { what: mine ? "own_post" : "post" });
+  const invite = mine && /^[A-Z2-9]{6}$/.test(myCode());
+  const url = invite ? inviteUrl(inviteTok(), postLink(p)) : postLink(p);
+  const text = p.text.trim() + "\n" + (n === 2 ? "This one or that one? " : "") + (invite ? "Vote on Verd and add me while you're there" : "Vote on Verd");
+  let file = null; try{ file = fileFromCanvas(drawPostCard(p, mine, imgs), "verd-post.png"); }catch{}
+  try{
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file], text: text + "\n" + url }); return; }
+    if (navigator.share){ await navigator.share({ title: "What's the Verd?", text, url }); return; }
+  }catch(e){ if (e && e.name === "AbortError") return; }
+  if (file) saveFile(file);   // no share sheet here (most computers): save the picture and copy the text
+  copyOrShow(text + "\n" + url, file ? "Picture saved. The text is copied too." : "Copied. Paste it in your group chat.");
 }
 
 // ---------- Comments ----------
@@ -1702,6 +1786,13 @@ async function finishSignup(from){
   if (a.username){ toast("You're @" + a.username + ". Your streak is saved."); if (!$("me").hidden) renderMe(); return; }
   openSignup("name", from, a);
 }
+// Back from Google after joining from an invite: the month and year asked before Google go with the account, as
+// they do on the way to an @name, so the database knows you're 13 or older (friends' photo posts need that).
+async function birthToAccount(){
+  const born = /^(\d{4})-(\d{2})$/.exec(store.get("born", ""));
+  if (!born || !backend.setBirth) return;
+  try{ const a = await backend.account(true); if (a.real && !a.age_given) await backend.setBirth(+born[1], +born[2]); }catch{}
+}
 // Your answers from the account, for a phone that doesn't have them yet (signing in on a new phone).
 async function pullVotes(){
   if (!backend.myVotes) return;
@@ -2019,7 +2110,7 @@ async function renderFriendsLocal(){
 // my_friends gives friends, requests both ways and suggestions in one call. Me draws what it last said straight away
 // and asks again at most every 20 seconds, or at once after a change.
 const liveOn = () => !!backend && backend.mode === "live" && !!backend.myFriends && backend.hasAccount();
-let frCall = 0, frAt = 0, frFailed = false;
+let frCall = 0, frAt = 0, frFailed = false, frDone = false;
 async function loadFriends(force, tries = 0){
   if (!liveOn() || (!force && Date.now() - frAt < 20000)) return fr;
   const call = ++frCall, edits = frEdits; frAt = Date.now();
@@ -2052,6 +2143,7 @@ async function loadFriends(force, tries = 0){
   }
   drawFriends(); loadFV(true);
   if (friends().join() !== had){ checkBadges(); order = []; renderFeed(); }
+  frDone = true; openLinkedPost();   // a post from a link may open now that your friends are known
   return r;
 }
 // The database's list wins: its friends and the requests you sent are kept, marked live, and live ones it no longer
@@ -2553,6 +2645,37 @@ function takeDayParam(){
   const n = /^\d{4}-\d{2}-\d{2}$/.test(d) ? dayIndex(d, DATA.start) : -1;
   return n >= 0 && n < today ? n : -1;
 }
+// Arriving from a post's link (/p/<id> sends you to ?p=<id>): Verd opens that post once it's in your feed. Kept for
+// 2 days, so it outlasts signing in. A friends-only post opens only for its writer's friends; until it can, one
+// word on why, after any joining from the link is done.
+function takePostParam(){
+  const q = new URLSearchParams(location.search), id = q.get("p");
+  if (id === null) return;
+  q.delete("p"); const rest = q.toString();
+  history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+  if (!/^[1-9]\d{0,17}$/.test(id)) return;
+  const h = new URLSearchParams(location.hash.slice(1));
+  store.set("linkPost", { id: "p" + id, at: Date.now(), name: cleanName(h.get("n")), code: (h.get("f") || "").trim().toUpperCase(), tok: /^[0-9a-f]{32}$/i.test(h.get("i") || ""), told: false });
+}
+// postsIn: people's posts have loaded at least once. Until then, and on the live site until your friends have been
+// read from the database (frDone), a post that can't open yet isn't called one you can't see.
+let postsIn = false;
+function openLinkedPost(){
+  const l = store.get("linkPost", null); if (!l || !ask.api || !postsIn) return;
+  if (!(Date.now() - l.at < 2 * 864e5)){ store.set("linkPost", null); return; }
+  // Never pulled out from under you: only on the feed, with nothing open over it.
+  if (onPage() || ["compose", "sheet", "acct", "signup", "ppl", "dayview"].some(id => !$(id).hidden)) return;
+  const p = ask.posts.find(x => x.id === l.id);
+  if (p && visible(p, true)){ store.set("linkPost", null); openPost(p.id); return; }
+  if (l.told || store.get("invite", null) || (liveOn() && !frDone)) return;
+  store.set("linkPost", { ...l, told: true });
+  // Their own post, with their invite: it opens once you're friends both ways (their app adds you back the next
+  // time they open Verd, or they accept your request). Anyone else's: only its writer's friends can open it.
+  const who = l.name || "your friend", waiting = /^[A-Z2-9]{6}$/.test(l.code || "") && !(fr && fr.friends && fr.friends.some(f => f.code === l.code));
+  const msg = !waiting ? "You can't see that post. It's for friends or another place, or it's gone."
+    : l.tok ? "You'll see the post as soon as " + who + " opens Verd." : "You'll see the post once " + who + " accepts your request.";
+  setTimeout(() => toast(msg), Math.max(0, (toast.at || 0) + 2600 - Date.now()));   // after any word already showing
+}
 // Your name (or your @name) is needed before you invite, add or accept anyone, so friends always see a name, never a code.
 // On Me it's asked right in Add friends (until you've given it); anywhere else, in Settings.
 function nameMissing(){ return !cleanName(store.get("myName", "")) && !(signedInReal && (store.get("me", null) || {}).username); }
@@ -2631,7 +2754,7 @@ async function acceptInvite(){
     if (r && r.own){ toast("That's your own invite link."); return; }
     keepNames([r]); addFriend(r.code, "live");   // joining added them in the database already
     track("friend_added", { how: "invite" });
-    toast("You and " + (r.name || inv.name || "your friend") + " are friends now."); checkBadges();
+    toast("You and " + (r.name || inv.name || "your friend") + " are friends now."); checkBadges(); openLinkedPost();
   }catch(e){
     if (/invite expired/.test((e && e.message) || "")){ store.set("invite", null); toast("That invite has run out. Ask " + (inv.name || "your friend") + " for a new link."); }
     else toast("Couldn't join. Check your connection and try again.");
@@ -2879,7 +3002,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (!$("ppl").hidden) closePpl(); else if (!$("signup").hidden) closeSignup(); else if (!$("acct").hidden) closeAcct(); else if (!$("dayview").hidden) closeDay(); else if (!$("sheet").hidden) closeSheet(); else if (!$("compose").hidden) closeCompose(); else if (!$("settings").hidden) showPage("me"); });
 
 (async function start(){
-  const linkedDay = takeDayParam();
+  const linkedDay = takeDayParam(); takePostParam();
   setupPlace(); renderTop(); renderFeed(); takeInvite();
   // Answered on the page painted from index.html, before this file arrived? It counts: same frame, no flash.
   const early = window.verdTap; window.verdTap = null;
@@ -2903,7 +3026,7 @@ document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible"){ loadFriends(); loadFV(); } });
   // People's posts. The + button shows only where posting is open.
   const watchPosts = () => { ask.api = backend.ask; $("navPlus").hidden = !postingOpen();
-    ask.api.watch((posts, mv, mr) => { ask.posts = posts; ask.myVotes = { ...mv, ...ask.myVotes }; ask.myReports = { ...mr, ...ask.myReports }; checkFlips(); renderTop(); renderFeed(); if (sheetPost) renderSheet(); if (!$("search").hidden) renderSearch(); $("navPlus").hidden = !postingOpen(); }); };
+    ask.api.watch((posts, mv, mr) => { ask.posts = posts; postsIn = true; ask.myVotes = { ...mv, ...ask.myVotes }; ask.myReports = { ...mr, ...ask.myReports }; checkFlips(); renderTop(); renderFeed(); if (sheetPost) renderSheet(); if (!$("search").hidden) renderSearch(); $("navPlus").hidden = !postingOpen(); openLinkedPost(); }); };
   if (backend.ask && !backend.ask.live) watchPosts();
   // On the live site, posts load only once Google sign-in is switched on. Until then the site is exactly the
   // daily question; after that, posting itself opens when Verd has a moderator (the database decides).
@@ -2919,7 +3042,7 @@ document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (
     if (signedIn === "ok"){
       const then = store.get("afterSignIn", "me"); store.set("afterSignIn", null);
       showCode(); if (!/^name/.test(then)) toast("Signed in.");
-      if (then === "invite"){ inviteReady = true; acceptInvite(); }
+      if (then === "invite"){ inviteReady = true; await birthToAccount(); acceptInvite(); }
       else if (then === "name" || then === "name:me"){ if (then === "name:me") showPage("settings"); finishSignup(then === "name:me" ? "me" : "nudge"); }
       else if (signInReady){
         await ask.api.refresh();
