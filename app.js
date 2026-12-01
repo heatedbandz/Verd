@@ -719,6 +719,8 @@ const scopes = () => { const l = under13() ? SCOPES.filter(([k]) => k !== "state
 // WCAG AA (4.5:1) on both ends of its gradient, under the sheen. tests/contrast.mjs checks every pair (#verd-data).
 // People's own posts: the colour each writer picks (a post keeps its number, so this list only ever grows).
 const COLORS = DATA.colors;
+// A new post starts on ink (number 3), not a random colour: colour is for people who choose one (Heaton, 2026-11-30).
+const POST_START_COLOR = 3;
 // Verd's own slides use a few calm colours (Heaton, 2026-11-30): navy for the daily question, yesterday's and every
 // past one, graphite for people and places. Green stays the accent.
 const HOUSE = DATA.house;
@@ -1316,7 +1318,7 @@ async function openCompose(prefill){
   // fetched by the gate. Missing on a database that's older than the waits: then nothing is said.
   cWait = null;
   if (ask.api.live) try{ const w = (await backend.account()).public_wait; if (w) cWait = { ...w, until: Date.now() + w.next * 1000 }; }catch{}
-  cColor = Math.floor(Math.random() * COLORS.length); cScope = ask.scope; cPhotos = []; drawCompose(); $("compose").hidden = false; paintStatusBar();
+  cColor = POST_START_COLOR; cScope = ask.scope; cPhotos = []; drawCompose(); $("compose").hidden = false; paintStatusBar();
   if (typeof prefill === "string") $("ptext").value = prefill; $("ptext").focus();
 }
 function drawCompose(){
