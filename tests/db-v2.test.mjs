@@ -806,9 +806,53 @@ test('deleting your account removes the sign-in and everything that hangs off it
 // ---------- Locks ----------
 
 // Everything the browser may call. A new function has to be added here on purpose, after checking who may call it.
+// ---------- Link previews ----------
+
+// A post as the tables hold it, made directly (posting itself is tested in db.test.mjs).
+async function rawPost(uid, body, { scope = 'world', status = 'approved', color = 2, a = null, b = null, photos = 0, age = '1 hour', kept = null } = {}) {
+  return (await one(`insert into public.posts (user_id, body, scope, status, country, state, city, color, opt_a, opt_b, photos, created_at, kept_at)
+    values ($1, $2, $3, $4, 'US', 'California', 'Fresno', $5, $6, $7, $8, now() - $9::interval, $10) returning id`,
+    [uid, body, scope, status, color, a, b, photos, age, kept])).id;
+}
+
+test("a post's link preview: a World post that's up gives its question, answers and colour and nothing else; every other post gives null", async () => {
+  const [writer, banned, r1, r2, r3] = [await realAccount(), await realAccount(), await realAccount(), await realAccount(), await realAccount()];
+  const preview = id => call(null, 'get_post_preview', [id], 'anon');
+  const world = await rawPost(writer, 'Lamborghini or Ferrari?', { color: 1, a: 'Lamborghini', b: 'Ferrari' });
+  const yesNo = await rawPost(writer, 'Should school start at 9 AM?', { color: 9 });
+  assert.deepEqual(await preview(world), { text: 'Lamborghini or Ferrari?', opt_a: 'Lamborghini', opt_b: 'Ferrari', color: 1 });
+  assert.deepEqual(await preview(yesNo), { text: 'Should school start at 9 AM?', opt_a: null, opt_b: null, color: 9 }, 'no answers of its own: Yes and No');
+  // Everything else is the same null as an id that isn't there, so a guess learns nothing.
+  const hiddenByReports = await rawPost(writer, 'Reported three times?');
+  for (const u of [r1, r2, r3]) await admin(`insert into public.reports (kind, item_id, user_id) values ('post', $1, $2)`, [hiddenByReports, u]);
+  const keptAfterReports = await rawPost(writer, 'Kept by a moderator?', { kept: new Date(Date.now() + 1000) });
+  for (const u of [r1, r2, r3]) await admin(`insert into public.reports (kind, item_id, user_id) values ('post', $1, $2)`, [keptAfterReports, u]);
+  const byBanned = await rawPost(banned, 'Written by someone blocked from posting?');
+  await admin(`insert into public.bans (user_id, until, reason) values ($1, now() + interval '7 days', 'test')`, [banned]);
+  const none = {
+    friends: await rawPost(writer, 'Friends only?', { scope: 'friends' }),
+    photos: await rawPost(writer, 'Which one?', { scope: 'friends', photos: 2 }),
+    country: await rawPost(writer, 'Only for the United States?', { scope: 'country' }),
+    state: await rawPost(writer, 'Only for California?', { scope: 'state' }),
+    city: await rawPost(writer, 'Only for Fresno?', { scope: 'city' }),
+    pending: await rawPost(writer, 'Waiting for review?', { status: 'pending' }),
+    rejected: await rawPost(writer, 'Turned down?', { status: 'rejected' }),
+    removed: await rawPost(writer, 'Taken down?', { status: 'removed' }),
+    old: await rawPost(writer, 'Older than the feed?', { age: '15 days' }),
+    hiddenByReports, byBanned, missing: 987654321
+  };
+  for (const [what, id] of Object.entries(none)) assert.equal(await preview(id), null, what);
+  assert.deepEqual(await preview(keptAfterReports), { text: 'Kept by a moderator?', opt_a: null, opt_b: null, color: 2 }, 'kept by a moderator after its reports: shown again');
+  // A deleted post is gone, and with it its preview.
+  await admin('delete from public.posts where id = $1', [world]);
+  assert.equal(await preview(world), null, 'deleted');
+  // Only the website's picture maker calls it, signed out: nobody signed in needs it.
+  await denied(call(writer, 'get_post_preview', [yesNo]), 'signed in');
+});
+
 const CALLABLE = {
-  anon: ['get_archive(before date, lim integer)', 'get_board(d date, n smallint, cc text, st text)', 'get_posts(cc text, st text, ci text)',
-         'get_question(d date)', 'get_results(d date, n smallint, cc text, st text, ci text)'],
+  anon: ['get_archive(before date, lim integer)', 'get_board(d date, n smallint, cc text, st text)', 'get_post_preview(pid bigint)',
+         'get_posts(cc text, st text, ci text)', 'get_question(d date)', 'get_results(d date, n smallint, cc text, st text, ci text)'],
   authenticated: [
     'accept_invite(tok text)', 'add_friend(c text)', 'ban_author(what text, iid bigint, for_days integer, why text)',
     'ban_person(c text, for_days integer, why text)', 'block_user(c text)',
