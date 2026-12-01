@@ -1,0 +1,115 @@
+/* Verd's design tokens. Every colour, space, radius, type size, shadow, blur and duration lives here, and components
+   use only these names (tests/guardrails.mjs checks that app.css has no colour of its own). Theming (Thread 3)
+   overrides them on :root or html[data-theme="..."]. The names are a contract: docs/CONTRACT-thread-1.md.
+   Colour pairs are checked for WCAG AA by tests/contrast.mjs. */
+:root{
+  /* ---- Colour: deep navy, glass, one mint accent ---- */
+  --color-bg:#07101f;            /* the page, under the gradient */
+  --color-bg-2:#0b1730;          /* the gradient's far end */
+  --color-surface:#0f1d3a;       /* every card, one base for all of them */
+  --color-surface-2:#172a52;     /* raised: inputs, pressed rows, chips */
+  --color-card:rgba(19,35,70,.78);           /* glass cards over the gradient */
+  --color-card-edge:rgba(255,255,255,.09);   /* the hairline round a card */
+  --color-ink:#f3f6fb;
+  --color-ink-muted:#b2bfd4;
+  --color-ink-faint:#8a98b0;     /* the quietest text that still passes AA on the page */
+  --color-line:rgba(255,255,255,.1);
+  --color-accent:#2bd98a;        /* the favicon's mint */
+  --color-accent-ink:#3fe39a;
+  --color-accent-tint:rgba(43,217,138,.14);
+  --color-on-accent:#04170e;
+  --color-answer-a:#6cb6ff;      /* the first answer: cool */
+  --color-answer-a-tint:rgba(108,182,255,.15);
+  --color-answer-a-edge:rgba(108,182,255,.42);
+  --color-answer-b:#ffb866;      /* the second answer: warm */
+  --color-answer-b-tint:rgba(255,184,102,.14);
+  --color-answer-b-edge:rgba(255,184,102,.42);
+  --color-answer-c:#c9a2ff;      /* a third and fourth, for the few questions that have them */
+  --color-answer-c-tint:rgba(201,162,255,.14);
+  --color-answer-c-edge:rgba(201,162,255,.42);
+  --color-answer-d:#7fe0d0;
+  --color-answer-d-tint:rgba(127,224,208,.13);
+  --color-answer-d-edge:rgba(127,224,208,.4);
+  --color-danger:#ff8f80;
+  --color-nav:rgba(10,20,40,.84);           /* the floating nav: opaque enough that nothing reads through it */
+  --color-nav-solid:#0c1a33;                /* where the browser has no blur */
+  --color-scrim:rgba(3,8,18,.66);
+  --color-focus:#7cf0bb;
+  --color-glow:rgba(43,217,138,.16);        /* the per-question accent glow in one corner of a card */
+  --gradient-page:radial-gradient(120% 80% at 0% 0%,#15305e 0%,transparent 55%),radial-gradient(90% 70% at 100% 100%,#0d2147 0%,transparent 60%),linear-gradient(170deg,var(--color-bg-2),var(--color-bg));
+
+  /* ---- Knobs (Thread 3 customization) ---- */
+  --density:1;        /* multiplies every space */
+  --text-scale:1;     /* multiplies every type size */
+
+  /* ---- Space: a 4px grid ---- */
+  --space-1:calc(4px * var(--density));  --space-2:calc(8px * var(--density));   --space-3:calc(12px * var(--density));
+  --space-4:calc(16px * var(--density)); --space-5:calc(20px * var(--density));  --space-6:calc(24px * var(--density));
+  --space-8:calc(32px * var(--density)); --space-10:calc(40px * var(--density)); --space-12:calc(48px * var(--density));
+  --space-16:calc(64px * var(--density));
+  --gutter:max(var(--space-4),env(safe-area-inset-left,0px));
+
+  /* ---- Radius ---- */
+  --radius-sm:8px; --radius-md:12px; --radius-lg:16px; --radius-card:20px; --radius-pill:999px;
+
+  /* ---- Type: the system font stack (no web fonts) ---- */
+  --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-size-xs:calc(.75rem * var(--text-scale));     /* 12px: the smallest label anywhere */
+  --font-size-sm:calc(.8125rem * var(--text-scale));   /* 13px */
+  --font-size-md:calc(.875rem * var(--text-scale));    /* 14px: the smallest interactive text */
+  --font-size-base:calc(1rem * var(--text-scale));
+  --font-size-lg:calc(1.125rem * var(--text-scale));
+  --font-size-xl:calc(1.25rem * var(--text-scale));
+  --font-size-2xl:calc(1.5rem * var(--text-scale));
+  --font-size-3xl:calc(1.75rem * var(--text-scale));
+  --font-size-4xl:calc(2.25rem * var(--text-scale));
+  --font-size-display:calc(clamp(1.9rem,7.4vw,2.75rem) * var(--text-scale));     /* today's question */
+  --font-size-display-m:calc(clamp(1.6rem,6.2vw,2.2rem) * var(--text-scale));    /* a long question */
+  --font-size-display-s:calc(clamp(1.35rem,5.2vw,1.8rem) * var(--text-scale));   /* a very long one */
+  --font-weight-heavy:850; --font-weight-bold:700; --font-weight-medium:600;
+  --tracking-tight:-.035em; --tracking-display:-.045em;
+
+  /* ---- Depth ---- */
+  --shadow-1:0 1px 2px rgba(0,0,0,.24),0 6px 16px -6px rgba(0,0,0,.4);
+  --shadow-2:0 1px 2px rgba(0,0,0,.24),0 12px 32px -10px rgba(0,0,0,.55);
+  --shadow-3:0 24px 64px -16px rgba(0,0,0,.7);
+  --highlight:inset 0 1px 0 rgba(255,255,255,.09);
+  --blur-glass:blur(16px) saturate(140%);
+
+  /* ---- Motion: compositor only (transform, opacity). Zero with Reduce Motion. ---- */
+  --motion-fast:180ms; --motion-duration:240ms; --motion-slow:320ms; --motion-count:560ms;
+  --ease-out:cubic-bezier(.16,1,.3,1);
+  /* a spring: stiffness 380, damping 26, settles in ~320 ms */
+  --ease-spring:linear(0,.06,.2,.38,.56,.71,.83,.92,.98,1.02,1.04,1.04,1.03,1.02,1.01,1);
+  --press-scale:.98;
+
+  /* ---- Layout ---- */
+  --tap:44px;
+  --nav-h:64px;          /* the floating nav's own height */
+  --nav-gap:12px;        /* between the nav and the bottom of the screen */
+  --content-w:560px;     /* the middle column on wide screens */
+  --rail-w:280px;
+  --safe-b:env(safe-area-inset-bottom,0px);
+  --safe-t:env(safe-area-inset-top,0px);
+  /* what every scrolling screen keeps clear at its foot: the nav, the home indicator, and 16px */
+  --clear-nav:calc(var(--nav-h) + var(--nav-gap) + var(--safe-b) + var(--space-4));
+  color-scheme:dark;
+}
+/* Verd is dark by design in both system themes (its navy is the brand). An opt-in light theme exists for Thread 3. */
+:root[data-theme="light"]{
+  --color-bg:#eef2f8; --color-bg-2:#dde5f2; --color-surface:#ffffff; --color-surface-2:#e8edf6;
+  --color-card:rgba(255,255,255,.86); --color-card-edge:rgba(10,25,55,.1);
+  --color-ink:#0b1630; --color-ink-muted:#3e4c66; --color-ink-faint:#56627a; --color-line:rgba(10,25,55,.12);
+  --color-accent:#0f9f63; --color-accent-ink:#087447; --color-accent-tint:rgba(15,159,99,.12); --color-on-accent:#ffffff;
+  --color-answer-a:#1f6fd1; --color-answer-a-tint:rgba(31,111,209,.1); --color-answer-a-edge:rgba(31,111,209,.4);
+  --color-answer-b:#b85c00; --color-answer-b-tint:rgba(184,92,0,.1); --color-answer-b-edge:rgba(184,92,0,.4);
+  --color-answer-c:#7a3fd6; --color-answer-c-tint:rgba(122,63,214,.1); --color-answer-c-edge:rgba(122,63,214,.4);
+  --color-answer-d:#0b7f72; --color-answer-d-tint:rgba(11,127,114,.1); --color-answer-d-edge:rgba(11,127,114,.4);
+  --color-danger:#b42318; --color-nav:rgba(255,255,255,.88); --color-nav-solid:#ffffff; --color-scrim:rgba(10,20,40,.4);
+  --color-focus:#0f9f63; --color-glow:rgba(15,159,99,.12);
+  --gradient-page:linear-gradient(170deg,var(--color-bg),var(--color-bg-2));
+  --highlight:inset 0 1px 0 rgba(255,255,255,.8);
+  color-scheme:light;
+}
+@media (prefers-reduced-motion:reduce){:root{--motion-fast:0ms;--motion-duration:0ms;--motion-slow:0ms;--motion-count:0ms}}
+:root.reduce-motion{--motion-fast:0ms;--motion-duration:0ms;--motion-slow:0ms;--motion-count:0ms}

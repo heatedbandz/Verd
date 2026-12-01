@@ -24,7 +24,7 @@ export function guard(env, target = process.env.VERCEL_ENV || "local"){   // pro
 // The settings the page may get, by their whole names. Vercel also hands every build VITE_VERCEL_ values about
 // itself (the branch's address, the commit message, the GitHub account that pushed it), and app.js reads its
 // settings as one object, so any name let through here ends up in the page for anyone to read.
-export const ENV_NAMES = ["VITE_SUPABASE_URL", "VITE_SUPABASE_KEY", "VITE_SITE_URL", "VITE_SENTRY_DSN", "VITE_GA_ID", "VITE_TURNSTILE_SITE_KEY"];
+export const ENV_NAMES = ["VITE_SUPABASE_URL", "VITE_SUPABASE_KEY", "VITE_SITE_URL", "VITE_SENTRY_DSN", "VITE_GA_ID", "VITE_TURNSTILE_SITE_KEY", "VITE_FEATURE_DEBATES", "VITE_FEATURE_FRIENDS"];
 
 // Linked by their plain names, so they're copied as they are. moved.html is where Verd's old address sends people
 // on their way in (it has its own rules for what it may load, in the page). og/ holds the picture chat apps show
