@@ -113,3 +113,24 @@ test("the opening: VERD's green, \"ict\" and \"what's the\" on its dark cover", 
     assert.ok(r >= AA, `${fg} on feed-bg is ${r.toFixed(2)}`);
   }
 });
+
+test('life after the opening: the light behind the answers, the drift, the VERDICT IN stamp and the streak card', () => {
+  // The soft light behind the answers: labels on the glass stay readable over it, on every slide colour.
+  for (const [c0, c1] of COLORS){
+    const mid = over([...rgb(c0).slice(0, 3), 0.5], rgb(c1)), lit = over(rgb(light['glow-ans']), mid);
+    const r = ratio(WHITE, over(rgb(light.glass), lit));
+    assert.ok(r >= AA, `${c0}: answer label over the glow ${r.toFixed(2)}`);
+  }
+  // The drift only ever mixes a slide's own two colours, so nothing behind the words gets lighter than the slide already is.
+  const drift = html.match(/\n\.slide:not\(\.photo\):not\(\.duo\):not\(\.end\)::after\{[^}]*\}/)[0];
+  const used = [...drift.matchAll(/radial-gradient\([^,]+,([^,]+),transparent/g)].map(m => m[1].trim());
+  assert.deepEqual(used, ['var(--c0)', 'var(--c1)']);
+  assert.doesNotMatch(drift, /#|rgb|white/i);
+  // The stamp: dark letters on VERD's green.
+  assert.ok(ratio(rgb(light['dark-btn']), rgb(light.go)) >= AA, 'VERDICT IN');
+  // The streak card has a little of the accent behind its top corner.
+  for (const [name, t] of [['light', light], ['dark', dark]]) for (const fg of ['ink', 'muted']){
+    const r = ratio(rgb(t[fg]), rgb(t['accent-tint']));
+    assert.ok(r >= AA, `${name}: ${fg} on accent-tint is ${r.toFixed(2)}`);
+  }
+});

@@ -95,6 +95,19 @@
   --spring:linear(0, .04, .139, .27, .412, .551, .677, .786, .874, .943, .993, 1.027, 1.047, 1.058, 1.06, 1.057, 1.051, 1.043, 1.034, 1.026, 1.019, 1.012, 1.007, 1.003, 1, .998, .997, .997, .996, .997, .997, .997, 1);
   --spring-dur:500ms; --ease-out:cubic-bezier(.16,1,.3,1); --dur-press:90ms; --dur-1:160ms; --dur-2:280ms; --dur-3:500ms; --dur-bar:900ms;
   --dur-intro:1500ms; --dur-intro-s:600ms;   /* the opening, whole and short (the script at the top of the page has them too) */
+  /* Life after the opening (see the styles of that name): the slow drift behind a slide, the light from a tap, the
+     percentage landing, the VERDICT IN stamp (the opening's own stamp and thud, scaled down), and the little celebrations. */
+  --dur-drift:26s; --ease-drift:cubic-bezier(.45,0,.55,1); --drift-o:.6;
+  --dur-bloom:700ms; --dur-land:520ms; --dur-xfade:var(--dur-2);
+  --dur-stamp:320ms; --dur-thud:260ms; --dur-print:620ms; --at-stamp:80ms; --at-thud:calc(var(--at-stamp) + var(--dur-stamp) * .72);
+  --dur-ring:900ms; --at-cheer:var(--dur-1);
+  --glow-ans:rgba(255,255,255,.05); --bloom:rgba(255,255,255,.3); --t-stamp:.5625rem; --t-streak:clamp(5.25rem,25vw,6.75rem);
+  /* Depth: a highlight along the top edge of glass, and shadows in layers (a tight contact shadow under a soft one). */
+  --hl:inset 0 1px 0 rgba(255,255,255,.22); --hl-pill:inset 0 1px 0 rgba(255,255,255,.16); --hl-light:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -1px 0 rgba(0,0,0,.08);
+  --hl-paged:inset 0 1px 0 rgba(255,255,255,.7);
+  --sh-tile:0 1px 2px rgba(0,0,0,.12),0 10px 24px -8px rgba(0,0,0,.3);
+  --sh-glass:0 1px 2px rgba(0,0,0,.2),0 8px 20px -4px rgba(0,0,0,.24),0 24px 48px -8px rgba(0,0,0,.3);
+  --sh-card:0 1px 2px rgba(15,16,14,.05),0 8px 24px -12px rgba(15,16,14,.16);
   --go:#2bd98a; --go-ring:rgba(43,217,138,.28); --go-ink:#3fe39a; --go-tint:#123323; --bad-ink:#ff8a7a;
   --dark:#161616; --dark-2:#202020; --dark-3:#262626; --dark-ink:#f4f4f2; --dark-muted:#a3a39d; --dark-btn:#0b0b0b;
   --face:#2b3039;   /* behind every emoji and initial: one calm colour, so the emoji is the colour */
@@ -105,10 +118,12 @@
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#0b0b0b; --surface:#191919; --surface-2:#262626; --ink:#f4f4f2; --muted:#a3a39d; --line:#262626;
-  --accent:#2bd98a; --accent-ink:#3fe39a; --accent-tint:#123323; --warn:#ff8a7a; --paged-glass:rgba(11,11,11,.8); color-scheme:dark}}
+  --accent:#2bd98a; --accent-ink:#3fe39a; --accent-tint:#123323; --warn:#ff8a7a; --paged-glass:rgba(11,11,11,.8); color-scheme:dark;
+  --sh-card:inset 0 1px 0 rgba(255,255,255,.04); --hl-paged:inset 0 1px 0 rgba(255,255,255,.06)}}
 :root[data-theme="dark"]{
   --bg:#0b0b0b; --surface:#191919; --surface-2:#262626; --ink:#f4f4f2; --muted:#a3a39d; --line:#262626;
-  --accent:#2bd98a; --accent-ink:#3fe39a; --accent-tint:#123323; --warn:#ff8a7a; --paged-glass:rgba(11,11,11,.8); color-scheme:dark}
+  --accent:#2bd98a; --accent-ink:#3fe39a; --accent-tint:#123323; --warn:#ff8a7a; --paged-glass:rgba(11,11,11,.8); color-scheme:dark;
+  --sh-card:inset 0 1px 0 rgba(255,255,255,.04); --hl-paged:inset 0 1px 0 rgba(255,255,255,.06)}
 
 /* ---------- Base: iPhone touch behaviour ---------- */
 html{box-sizing:border-box;height:100%;background:var(--feed-bg);overscroll-behavior:none;-webkit-text-size-adjust:100%}
@@ -145,14 +160,14 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .ssub{margin:0;font-size:var(--t-md);font-weight:500}
 .answers{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
 .answers.stack{grid-template-columns:1fr}
-.ans{position:relative;overflow:hidden;border-radius:var(--r4);background:var(--glass);box-shadow:inset 0 1px 0 rgba(255,255,255,.22);backdrop-filter:var(--blur1);-webkit-backdrop-filter:var(--blur1);
+.ans{position:relative;overflow:hidden;border-radius:var(--r4);background:var(--glass);box-shadow:var(--hl),var(--sh-tile);backdrop-filter:var(--blur1);-webkit-backdrop-filter:var(--blur1);
   color:var(--on-color);min-height:112px;padding:var(--s4);display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:2px;text-align:left}
 .answers.stack .ans{min-height:60px;flex-direction:row;align-items:center;justify-content:space-between}
 @media (hover:hover){.ans:not(:disabled):hover{background:var(--fill-mine)}}
 .ans:disabled{cursor:default}
 .ans .fill{position:absolute;inset:0;background:var(--fill);transform:scaleY(0);transform-origin:50% 100%;transition:transform var(--dur-bar) var(--ease-out)}
 .answers.stack .ans .fill{transform:scaleX(0);transform-origin:0 50%}
-.ans.mine{box-shadow:inset 0 0 0 2.5px var(--on-color)} .ans.mine .fill{background:var(--fill-mine)}
+.ans.mine{box-shadow:inset 0 0 0 2.5px var(--on-color),var(--sh-tile)} .ans.mine .fill{background:var(--fill-mine)}
 .ans span{position:relative}
 .alabel{font-weight:700;font-size:var(--t-xl);letter-spacing:-.02em}
 .apct{font-weight:800;font-size:var(--t-4xl);letter-spacing:-.05em;line-height:1;order:-1}
@@ -225,7 +240,7 @@ button{border:0;background:none;padding:0;cursor:pointer}
 
 /* ---------- Bottom nav: a floating glass capsule, clear of the home indicator ---------- */
 .nav{position:absolute;z-index:6;left:var(--gut-l);right:var(--gut-r);bottom:calc(var(--s3) + var(--safe-b));height:60px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;align-items:center;padding:0 6px;
-  border-radius:var(--r5);background:var(--nav-glass);backdrop-filter:var(--blur2);-webkit-backdrop-filter:var(--blur2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),var(--sh2)}
+  border-radius:var(--r5);background:var(--nav-glass);backdrop-filter:var(--blur2);-webkit-backdrop-filter:var(--blur2);box-shadow:var(--hl-pill),inset 0 0 0 1px rgba(255,255,255,.1),var(--sh-glass)}
 .nav button{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--nav-icon)}
 .nav button::after{content:"";width:4px;height:4px;border-radius:50%;background:currentColor;opacity:0;transition:opacity var(--dur-1)}
 .nav button.on{color:var(--on-color)} .nav button.on::after{opacity:1}
@@ -234,7 +249,7 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .ndot[hidden]{display:none}
 #navPlus::after{display:none}
 .nav .plus{width:46px;height:36px;border-radius:var(--r2);background:var(--on-color);color:#111;display:grid;place-items:center}
-.app.paged .nav{background:var(--paged-glass);box-shadow:inset 0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.14)}
+.app.paged .nav{background:var(--paged-glass);box-shadow:var(--hl-paged),inset 0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.06),0 12px 32px rgba(0,0,0,.14)}
 .app.paged .nav button{color:var(--muted)} .app.paged .nav button.on{color:var(--ink)}
 .app.paged .nav .plus{background:var(--ink);color:var(--bg)}
 
@@ -274,7 +289,7 @@ button{border:0;background:none;padding:0;cursor:pointer}
 .setfoot{gap:var(--s4)}
 .me .brand i,.sec h3 i{color:var(--accent);font-style:normal}
 .hero-n{display:flex;align-items:baseline;gap:var(--s3)}
-.hero-n b{font-size:var(--t-hero);font-weight:800;letter-spacing:-.07em;line-height:.9}
+.hero-n b{font-size:var(--t-streak);font-weight:800;letter-spacing:-.07em;line-height:.9}
 .hero-n span{font-size:var(--t-lg);font-weight:600;color:var(--muted)}
 .note{margin:0;font-size:var(--t-md);color:var(--muted)}
 .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s4)}
@@ -733,6 +748,95 @@ html.vt .page{animation:none}
 .intro-s .iword b::before,.intro-s .iword b::after{display:none}
 @keyframes intro-out-s{0%{opacity:1}50%{opacity:1;animation-timing-function:cubic-bezier(.4,0,1,1)}100%{opacity:0;visibility:hidden}}
 @keyframes intro-quick{from{opacity:0;transform:scale(1.3)}to{opacity:1;transform:none}}
+
+/* ---------- Life after the opening ---------- */
+/* Everything here moves with transform and opacity only, from the tokens at the top, and all of it is still (and
+   finished) with Reduce Motion on: the rule at the very end stops every animation, and app.js skips what it adds. */
+
+/* Ambient: a second, softer layer of the slide's own two colours sways very slowly behind it. Only the slides on screen
+   move (.awake, from app.js), and nothing moves while Verd is in the background (html.still). The lighter colour stays
+   up behind the question and the darker one down behind the answers, so white text there only ever gains contrast. */
+.slide:not(.photo):not(.duo):not(.end)::after{content:"";position:absolute;z-index:-2;inset:-30%;pointer-events:none;opacity:var(--drift-o);
+  background:radial-gradient(30% 22% at 30% 30%,var(--c0),transparent 72%),radial-gradient(40% 26% at 68% 72%,var(--c1),transparent 72%)}
+/* It starts halfway through its sway, which is where the still layer rests, so starting and stopping never jumps. */
+.slide.awake:not(.photo):not(.duo):not(.end)::after{animation:drift var(--dur-drift) var(--ease-drift) calc(var(--dur-drift) / -2) infinite alternate}
+@keyframes drift{from{transform:translate3d(-5%,2%,0) rotate(-4deg)}to{transform:translate3d(5%,-3%,0) rotate(5deg)}}
+/* and a soft light behind the answers, so the tiles sit in it */
+.slide:not(.photo):not(.duo) .answers{position:relative}
+.slide:not(.photo):not(.duo) .answers::before{content:"";position:absolute;z-index:-1;inset:-35% -10%;pointer-events:none;background:radial-gradient(closest-side,var(--glow-ans),transparent)}
+html.still .slide.awake:not(.photo):not(.duo):not(.end)::after,html.still .live i{animation-play-state:paused}
+/* While a vote lands and its verdict comes in (html.hush, from app.js) the drift steps out altogether, so the tiles have the phone to themselves. */
+html.hush .slide.awake:not(.photo):not(.duo):not(.end)::after{animation:none}
+
+/* The vote: the tile presses on the spring (.pop), and a soft light blooms out from where the finger landed. It sits
+   over the feed, not in the tile, so it carries on while the slide changes underneath (the cross-fade's new picture is
+   live, so it keeps moving through that too). */
+.bloom{position:absolute;z-index:4;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(closest-side,var(--bloom),transparent);
+  animation:bloom var(--dur-bloom) var(--ease-out) both}
+@keyframes bloom{from{opacity:1;transform:scale(.15)}to{opacity:0;transform:none}}
+/* The percentage lands: countUp() reaches the real number, then it pops a touch past full size and settles on the spring. */
+.apct.land{transform-origin:0 80%;animation:land var(--dur-land) var(--ease-out) both}
+.answers.stack .apct.land{transform-origin:100% 50%}
+@keyframes land{0%{transform:none}30%{transform:scale(1.08);animation-timing-function:var(--spring)}100%{transform:none}}
+
+/* VERDICT IN: the opening's stamp, small, beside your percentage on the day's reveal. It falls the way VERD does
+   (intro-stamp), your tile takes the thud (intro-thud), and the stamp's frame prints outward (intro-frame). Once a day,
+   with the reveal; the rest of that visit it stays put (.stamped), and a reload or a later visit never shows it. */
+.ans:is(.stamp,.stamped) .apct::after,.ans.stamp .apct::before{content:"Verdict\A in";content:"Verdict\A in" / "";position:absolute;left:100%;top:50%;margin-left:var(--s2);translate:0 -50%;rotate:-6deg;
+  padding:3px 5px 2px;border-radius:4px;font-size:var(--t-stamp);font-weight:900;letter-spacing:.08em;line-height:1.1;text-transform:uppercase;white-space:pre;text-align:center}
+.ans:is(.stamp,.stamped) .apct::after{background:var(--go);color:var(--dark-btn);box-shadow:var(--hl)}
+.ans.stamp .apct::before{color:transparent;box-shadow:0 0 0 1.5px var(--go);opacity:0;animation:intro-frame var(--dur-print) var(--ease-out) var(--at-thud) both}
+.answers.stack .ans:is(.stamp,.stamped) .apct::after,.answers.stack .ans.stamp .apct::before{left:auto;right:100%;margin:0 var(--s2) 0 0}
+.ans.stamp .apct::after{animation:intro-stamp var(--dur-stamp) var(--at-stamp) both}
+.ans.stamp{animation:intro-thud var(--dur-thud) var(--ease-out) var(--at-thud) both}
+
+/* Streak and badges: a ring pulses out and the number pops when your streak grows. Nothing at all for a missed day. */
+.chip{position:relative;box-shadow:var(--hl-pill)}
+.chip.up::after,.badge.fresh .medal::after,.toast[data-medal]::after{content:"";position:absolute;border-radius:50%;pointer-events:none;opacity:0;animation:ring var(--dur-ring) var(--ease-out) var(--at-cheer) both}
+.chip.up::after{inset:0;border-radius:inherit;box-shadow:0 0 0 2px var(--go)}
+.chip.up b{display:inline-block;animation:chip var(--spring-dur) var(--spring) var(--at-cheer) both}
+@keyframes ring{from{opacity:.9;transform:none}to{opacity:0;transform:scale(1.45,1.8)}}
+/* A badge that's new or went up: its medal pops in the message that says so, and again on Me the first time you look. */
+.toast[data-medal]{display:flex;align-items:center;gap:var(--s3);text-align:left}
+.toast[data-medal]::before{content:attr(data-medal);flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--mc);color:#fff;font-size:var(--t-sm);font-weight:800;
+  box-shadow:inset 0 -2px 0 rgba(0,0,0,.18);animation:chip var(--spring-dur) var(--spring) var(--at-cheer) both}
+.toast[data-medal]::after{left:var(--s4);top:50%;width:28px;height:28px;margin-top:-14px;box-shadow:0 0 0 2px var(--mc)}
+.medal{position:relative;background:radial-gradient(circle at 32% 24%,rgba(255,255,255,.3),transparent 42%),var(--mc);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.25)}
+.badge.fresh .medal{animation:chip var(--spring-dur) var(--spring) var(--at-cheer) both}
+.badge.fresh .medal::after{inset:0;box-shadow:0 0 0 2px var(--mc)}
+/* Locked and unlocked: each badge's five levels, the ones you have in its colour and the ones to come hollow. */
+.tiers{flex:none;display:flex;gap:4px;align-self:center}
+.tiers i{width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted);opacity:.45}
+.tiers i.on{background:var(--mc);box-shadow:none;opacity:1}
+
+/* Depth on Me: cards sit on the page, the streak card has a little of the accent behind it, and the sections keep one rhythm. */
+.card,.badge{box-shadow:var(--sh-card)}
+.card.stats{background:radial-gradient(110% 90% at 100% 0%,var(--accent-tint),transparent 62%),var(--surface)}
+.hero-n{gap:var(--s2)}
+.hero-n span{letter-spacing:-.01em}
+.me>.sec{gap:var(--s4)}
+.sec h3{letter-spacing:-.025em}
+.badges:empty+#badgesNote{display:flex;align-items:center;gap:var(--s3)}
+.badges:empty+#badgesNote::before{content:"";flex:none;width:40px;height:40px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line)}
+/* Pills: a soft highlight along the top edge, like the glass. */
+.pill.glass,.fline,.fchip,.peekline b,.net span,.cta.ghost{box-shadow:var(--hl-pill)}
+.pill.light,.cta:not(.ghost){box-shadow:var(--hl-light)}
+.topic{box-shadow:var(--hl),var(--sh-card)}
+
+/* A placeholder becoming its words cross-fades: the grey bar fades out over the words as they fade in. */
+.settle{position:relative}
+.settle::after{content:"";position:absolute;inset:0;border-radius:var(--r1);background:var(--skeleton);pointer-events:none;opacity:0;animation:settle var(--dur-xfade) var(--ease-out) both}
+.settle>span{animation:breathe var(--dur-xfade) var(--ease-out) both}
+@keyframes settle{from{opacity:1}to{opacity:0}}
+
+/* An empty feed gets a picture of what will be there: three posts, fanned out like cards. */
+.eart{position:relative;width:132px;height:112px;margin:0 0 var(--s3) -8px}
+.eart i{position:absolute;left:30px;top:6px;width:72px;height:100px;border-radius:var(--r3);background:var(--glass);box-shadow:var(--hl),var(--sh-tile)}
+.eart i:nth-child(1){transform:translateX(-24px) rotate(-11deg)}
+.eart i:nth-child(2){transform:translateX(24px) rotate(9deg)}
+.eart i:nth-child(3){background:var(--fill)}
+.eart i:nth-child(3)::before{content:"";position:absolute;left:10px;right:18px;top:14px;height:7px;border-radius:4px;background:var(--fill-mine);box-shadow:0 12px 0 var(--fill)}
+.eart i:nth-child(3)::after{content:"";position:absolute;left:9px;right:9px;bottom:9px;height:28px;border-radius:6px;background:linear-gradient(90deg,var(--fill-mine) 0 46%,transparent 46% 54%,var(--fill-mine) 54%)}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}#intro{display:none!important}}
 </style>
