@@ -1,0 +1,67 @@
+{
+  "when": "2026-12-02T08:16:58.477Z",
+  "lighthouse": "12.8.2",
+  "profile": "mobile (Moto G Power, Slow 4G, CPU 4x)",
+  "pages": {
+    "/": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 890.333,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0
+      },
+      "lcpElement": "div#views > section#today > article#qcard > h1#qText",
+      "failedAudits": []
+    },
+    "/me": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 838.774,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0
+      },
+      "lcpElement": "div#views > section#today > article#qcard > h1#qText",
+      "failedAudits": []
+    },
+    "/archive": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 863.508,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0
+      },
+      "lcpElement": "div#views > section#today > article#qcard > h1#qText",
+      "failedAudits": []
+    },
+    "/privacy": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 763.188,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0
+      },
+      "lcpElement": "body > main#main > ul > li",
+      "failedAudits": []
+    }
+  }
+}
