@@ -2,17 +2,17 @@
    style, density and text size reaches this page the moment it's picked. Loaded with the Friends route only. */
 
 .fx{ max-width:680px; margin:0 auto; padding:var(--space-4) var(--gutter) calc(var(--space-16) * 2); }
-.fx-head{ display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); margin:var(--space-2) 0 var(--space-4); }
+.fx-head{ display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); margin:0 0 var(--space-3); }
 .fx-h1{ font-size:var(--font-size-3xl); font-weight:var(--font-weight-heavy); letter-spacing:var(--tracking-tight); margin:0; color:var(--color-ink); }
-.fx-h2{ font-size:var(--font-size-lg); font-weight:var(--font-weight-bold); color:var(--color-ink); margin:var(--space-8) 0 var(--space-3); }
+.fx-h2{ font-size:var(--font-size-lg); font-weight:var(--font-weight-bold); color:var(--color-ink); margin:var(--space-5) 0 var(--space-2); }
 .fx-h2 small{ display:block; font-size:var(--font-size-sm); font-weight:var(--font-weight-medium); color:var(--color-ink-faint); margin-top:var(--space-1); }
 .fx-p{ color:var(--color-ink-muted); font-size:var(--font-size-md); line-height:1.5; margin:0 0 var(--space-3); }
 .fx-faint{ color:var(--color-ink-faint); font-size:var(--font-size-sm); }
 
 /* Tabs: a segmented control, sticky under the top of the page */
-.fx-tabs{ display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-1); padding:var(--space-1); border-radius:var(--radius-pill);
+.fx-tabs{ display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-1); padding:var(--space-1); border-radius:var(--radius-lg);
   background:var(--color-surface-2); position:sticky; top:var(--space-2); z-index:2; box-shadow:var(--shadow-1); }
-.fx-tab{ min-height:44px; border:0; border-radius:var(--radius-pill); background:transparent; color:var(--color-ink-muted);
+.fx-tab{ min-height:40px; border:0; border-radius:var(--radius-md); background:transparent; color:var(--color-ink-muted);
   font:inherit; font-size:var(--font-size-md); font-weight:var(--font-weight-bold); cursor:pointer; position:relative; }
 .fx-tab[aria-selected="true"]{ background:var(--color-surface); color:var(--color-ink); box-shadow:var(--highlight); }
 .fx-tab .fx-dot{ position:absolute; top:var(--space-2); right:var(--space-3); }
@@ -22,7 +22,7 @@
 
 /* Cards */
 .fx-card{ background:var(--color-card); border:1px solid var(--color-card-edge); border-radius:var(--radius-card); padding:var(--space-4);
-  box-shadow:var(--shadow-1),var(--highlight); -webkit-backdrop-filter:var(--blur-glass); backdrop-filter:var(--blur-glass); margin-bottom:var(--space-3); }
+  margin-bottom:var(--space-2); }
 .fx-card + .fx-card{ margin-top:0; }
 .fx-cta{ display:flex; align-items:center; gap:var(--space-3); }
 .fx-cta .btn{ flex:1; }
@@ -56,7 +56,7 @@
 /* Answer buttons */
 .fx-opts{ display:grid; gap:var(--space-2); grid-template-columns:1fr 1fr; }
 .fx-opts.fx-3{ grid-template-columns:1fr 1fr 1fr; }
-.fx-opt{ position:relative; min-height:52px; padding:var(--space-3); border-radius:var(--radius-lg); border:1px solid var(--color-card-edge);
+.fx-opt{ position:relative; min-height:var(--tap); padding:var(--space-2) var(--space-3); border-radius:var(--radius-lg); border:0;
   background:var(--color-surface-2); color:var(--color-ink); font:inherit; font-size:var(--font-size-md); font-weight:var(--font-weight-bold);
   cursor:pointer; overflow:hidden; text-align:center; transition:transform var(--motion-fast); }
 .fx-opt:active{ transform:scale(.97); }

@@ -61,6 +61,7 @@ export function openComments(ctx, day){
           const r = await b.comments.add(day, text);
           items.unshift({ id: r.id, body: text, side: (S.myVotes[day] || {}).choice, mine: true, by: (ctx.isReal() && (await ctx.account()) || {}).username || null, status: r.status, t: Date.now() });
           t.value = ""; count.textContent = "0 / 280"; draw();
+          dispatchEvent(new CustomEvent("verd:comments"));
           status.textContent = r.status === "pending" ? "Posted. It shows to others once a moderator has looked at it." : "Posted.";
         }catch(err){
           send.disabled = false; const m = (err && err.message) || "";
@@ -71,7 +72,7 @@ export function openComments(ctx, day){
     };
     async function remove(c, btn){
       btn.disabled = true;
-      try{ await b.comments.remove(c.id); items = items.filter(x => x !== c); draw(); status.textContent = "Deleted."; }
+      try{ await b.comments.remove(c.id); items = items.filter(x => x !== c); draw(); status.textContent = "Deleted."; dispatchEvent(new CustomEvent("verd:comments")); }
       catch{ btn.disabled = false; toast("Couldn't delete it. Try again."); }
     }
     async function load(){

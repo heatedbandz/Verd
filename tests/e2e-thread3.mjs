@@ -290,6 +290,8 @@ test('a theme change applies at once, with no reload; a refused accent says why'
   const { ctx, page } = await phone(me);
   await page.goto(site + '/settings');
   await page.evaluate(() => { window.__sameLoad = true; });
+  // Settings is a list of rows that open in place: open Look.
+  await page.locator('summary.set-row', { hasText: /^Look/ }).click();
   const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim());
   const before = await bg();
   await page.getByRole('button', { name: /^Pure Black/ }).click();

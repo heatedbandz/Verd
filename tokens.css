@@ -9,7 +9,7 @@
   --color-surface:#0f1d3a;       /* every card, one base for all of them */
   --color-surface-2:#172a52;     /* raised: inputs, pressed rows, chips */
   --color-card:rgba(19,35,70,.78);           /* glass cards over the gradient */
-  --color-card-edge:rgba(255,255,255,.09);   /* the hairline round a card */
+  --color-card-edge:rgba(255,255,255,.055);  /* the hairline round a card: barely there, so screens read as one surface */
   --color-ink:#f3f6fb;
   --color-ink-muted:#b2bfd4;
   --color-ink-faint:#8a98b0;     /* the quietest text that still passes AA on the page */
@@ -50,7 +50,7 @@
   --gutter:max(var(--space-4),env(safe-area-inset-left,0px));
 
   /* ---- Radius ---- */
-  --radius-sm:8px; --radius-md:12px; --radius-lg:16px; --radius-card:20px; --radius-pill:999px;
+  --radius-sm:8px; --radius-md:10px; --radius-lg:12px; --radius-card:14px; --radius-pill:999px;
 
   /* ---- Type: the system font stack (no web fonts) ---- */
   --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
@@ -70,7 +70,7 @@
   --tracking-tight:-.035em; --tracking-display:-.045em;
 
   /* ---- Depth ---- */
-  --shadow-1:0 1px 2px rgba(0,0,0,.24),0 6px 16px -6px rgba(0,0,0,.4);
+  --shadow-1:0 1px 2px rgba(0,0,0,.18);
   --shadow-2:0 1px 2px rgba(0,0,0,.24),0 12px 32px -10px rgba(0,0,0,.55);
   --shadow-3:0 24px 64px -16px rgba(0,0,0,.7);
   --highlight:inset 0 1px 0 rgba(255,255,255,.09);
@@ -85,8 +85,8 @@
 
   /* ---- Layout ---- */
   --tap:44px;
-  --nav-h:64px;          /* the floating nav's own height */
-  --nav-gap:12px;        /* between the nav and the bottom of the screen */
+  --nav-h:58px;          /* the tab bar's own height, above the home indicator */
+  --nav-gap:0px;         /* the tab bar sits on the bottom edge, like a phone app's */
   --content-w:560px;     /* the middle column on wide screens */
   --rail-w:280px;
   --safe-b:env(safe-area-inset-bottom,0px);
@@ -98,7 +98,7 @@
 /* Verd is dark by design in both system themes (its navy is the brand). An opt-in light theme exists for Thread 3. */
 :root[data-theme="light"]{
   --color-bg:#eef2f8; --color-bg-2:#dde5f2; --color-surface:#ffffff; --color-surface-2:#e8edf6;
-  --color-card:rgba(255,255,255,.86); --color-card-edge:rgba(10,25,55,.1);
+  --color-card:rgba(255,255,255,.86); --color-card-edge:rgba(10,25,55,.07);
   --color-ink:#0b1630; --color-ink-muted:#3e4c66; --color-ink-faint:#56627a; --color-line:rgba(10,25,55,.12);
   --color-accent:#0a7f4f; --color-accent-ink:#087447; --color-accent-tint:rgba(10,127,79,.12); --color-on-accent:#ffffff;
   --color-answer-a:#1f6fd1; --color-answer-a-tint:rgba(31,111,209,.1); --color-answer-a-edge:rgba(31,111,209,.4);

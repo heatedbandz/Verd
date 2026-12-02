@@ -257,9 +257,12 @@ function drawBelow(){
   const box = $("below"); if (!box || !q) return;
   // Thread 3's look settings (es_look): extras puts yesterday, queue and archive in your order; hidden leaves ids out.
   const look = store.get("look", null) || {}, order = Array.isArray(look.extras) ? look.extras : null, hide = new Set(Array.isArray(look.hidden) ? look.hidden : []);
+  loadComments();
   const own = [{ id: "yesterday", order: 10, render: yesterdayCard }, { id: "queue", order: 20, render: queueCard }, { id: "archive", order: 30, render: archiveCard }];
   if (order) own.forEach(p => { const i = order.indexOf(p.id); if (i >= 0) p.order = 10 + i * 10; });
   const parts = [
+    { id: "comments", order: 2, render: commentsCard },
+    { id: "debate", order: 8, render: debateCard },
     ...own,
     { id: "ask", order: 40, render: askCard },
     ...BELOW,
@@ -268,6 +271,62 @@ function drawBelow(){
   const frag = document.createDocumentFragment();
   for (const p of parts){ const sec = el("section", "tcard"); try{ if (p.render(sec, ctx) !== false && sec.childNodes.length) frag.append(sec); }catch{} }
   box.replaceChildren(frag);
+}
+
+// ---------- Comments, right under the verdict: one tap away, never two ----------
+// The newest few show in the list itself; tapping any of them, "See all" or "Add yours" opens the full sheet. Open once
+// you've answered (the database's rule: nobody is swayed before they pick).
+let cm = null, cmDay = null, cmBusy = false;
+function loadComments(force){
+  const b = ctx && ctx.backend;
+  if (!b || b.mode !== "live" || !mine() || cmBusy || (!force && cmDay === S.todayKey)) return;
+  cmBusy = true;
+  b.comments.list(S.todayKey, null).then(r => { cm = r; cmDay = S.todayKey; paintCommentBtn(); paintBelow(); }).catch(() => {}).finally(() => { cmBusy = false; });
+}
+addEventListener("verd:comments", () => loadComments(true));
+const cmItems = () => (cmDay === S.todayKey && cm && cm.items) || [];
+const cmCount = () => { const n = cmItems().length; return n >= 30 ? "30+" : n ? String(n) : ""; };
+function paintCommentBtn(){
+  const b = $("commentBtn"); if (!b) return;
+  const n = cmCount(); b.querySelector(".icon-badge").textContent = n;
+  b.setAttribute("aria-label", n ? "Comments, " + n : "Comments");
+}
+function commentsCard(sec){
+  if (ctx.backend.mode !== "live") return false;
+  const open = () => ctx.openComments(S.todayKey), items = cmItems();
+  sec.classList.add("tcard-cm");
+  const h = el("h2", "tcard-h"); h.innerHTML = icon("comment") + "<span>Comments</span>";
+  if (!mine()){ sec.append(h, el("p", "tcard-p", "Answer to see what everyone is saying.")); return; }
+  if (items.length){ const all = el("button", "tcard-more", "See all " + cmCount()); all.type = "button"; all.onclick = open; h.append(all); }
+  sec.append(h);
+  for (const c of items.slice(0, 2)){
+    const r = el("button", "cm-row"); r.type = "button"; r.onclick = open;
+    const m = el("span", "cm-m"); m.append(el("b", "", c.by ? "@" + c.by : "Someone on Verd"));
+    if (q.answers[c.side] != null) m.append(el("span", "side side-" + ANS[c.side], q.answers[c.side]));
+    r.append(m, el("span", "cm-t", c.body)); sec.append(r);
+  }
+  const add = el("button", "cm-add"); add.type = "button"; add.onclick = open;
+  add.append(el("span", "", items.length ? "Add your take…" : "Say why you picked it…"));
+  sec.append(add);
+}
+
+// ---------- The debate everyone's in right now, from the arena ----------
+let hotDebate = store.get("hotDebate", null);
+function debateCard(sec){
+  if (!ctx.flag("FEATURE_DEBATES") || !hotDebate || !hotDebate.id) return false;
+  const a = el("a", "tlink-card row-link"); a.href = "/debates/" + hotDebate.id; a.dataset.route = "";
+  const t = el("span"); t.append(el("b", "", hotDebate.title), el("small", "", ["Hot in Debates", hotDebate.votes ? pluralize(hotDebate.votes, "vote", "votes") : "", hotDebate.args ? pluralize(hotDebate.args, "argument", "arguments") : ""].filter(Boolean).join(" · ")));
+  a.innerHTML = icon("debates"); a.append(t); a.insertAdjacentHTML("beforeend", icon("right"));
+  sec.classList.add("tcard-flat"); sec.append(a);
+}
+function loadDebate(){
+  if (!ctx.flag("FEATURE_DEBATES") || ctx.backend.mode !== "live") return;
+  ctx.backend.rpc("debates_feed", { f: "hot", lim: 1 }).then(r => {
+    const d = r && !r.off && r.items && r.items[0];
+    const k = (d && d.counts) || {};
+    hotDebate = d ? { id: d.id, title: d.title, votes: (+k.a || 0) + (+k.b || 0), args: +k.args || +k.solutions || 0 } : null;
+    store.set("hotDebate", hotDebate); paintBelow();
+  }).catch(() => {});
 }
 
 function yesterdayCard(sec, opts = {}){
@@ -292,17 +351,19 @@ function yesterdayCard(sec, opts = {}){
 function queueCard(sec){
   if (ctx.backend.mode !== "live" || !queueTop) return false;
   const items = (queueTop.items || []).slice(0, 3);
-  const h = el("h2", "tcard-h"); h.innerHTML = icon("up") + "<span>Tomorrow's question is being picked</span>"; sec.append(h);
   const left = countdown(nextAt(S.today) - Date.now());
-  sec.append(el("p", "tcard-p", items.length ? "The most upvoted question with at least " + queueTop.min_upvotes + " upvotes runs tomorrow. Picked in " + left + "." :
-    "Nobody has asked yet. Ask the world a question: the most upvoted runs as a daily question."));
-  if (items.length){
-    const list = el("ol", "qlist");
-    for (const it of items) list.append(queueRow(it, queueTop));
-    sec.append(list);
+  // Nothing asked yet: one row to the queue. Questions waiting: the top three to upvote right here.
+  if (!items.length){
+    const a = el("a", "tlink-card row-link"); a.href = "/queue"; a.dataset.route = "";
+    a.innerHTML = icon("up") + "<span><b>Pick tomorrow's question</b><small>Nobody has asked yet. The most upvoted runs as a daily question.</small></span>" + icon("right");
+    sec.classList.add("tcard-flat"); sec.append(a); return;
   }
-  const more = el("a", "tlink", queueTop.total > 3 ? "See all " + queueTop.total + " in the queue" : "Open the queue"); more.href = "/queue"; more.dataset.route = "";
-  sec.append(more);
+  const h = el("h2", "tcard-h"); h.innerHTML = icon("up") + "<span>Pick tomorrow's question</span>";
+  const more = el("a", "tcard-more", queueTop.total > 3 ? "All " + queueTop.total : "Open"); more.href = "/queue"; more.dataset.route = ""; h.append(more);
+  sec.append(h, el("p", "tcard-p", "The most upvoted with " + queueTop.min_upvotes + "+ upvotes runs tomorrow. Picked in " + left + "."));
+  const list = el("ol", "qlist");
+  for (const it of items) list.append(queueRow(it, queueTop));
+  sec.append(list);
 }
 export function queueRow(it, meta, onChange){
   const li = el("li", "qrow"), up = el("button", "upv" + (it.upvoted ? " on" : "")); up.type = "button";
@@ -326,13 +387,13 @@ export function queueRow(it, meta, onChange){
 }
 
 function archiveCard(sec){
-  const a = el("a", "tlink-card"); a.href = "/archive"; a.dataset.route = "";
-  a.innerHTML = icon("search") + "<span><b>Past verdicts</b><small>Every daily question, newest first. Search them.</small></span>" + icon("right");
+  const a = el("a", "tlink-card row-link"); a.href = "/archive"; a.dataset.route = "";
+  a.innerHTML = icon("search") + "<span><b>Past verdicts</b><small>Every daily question. Search them.</small></span>" + icon("right");
   sec.classList.add("tcard-flat"); sec.append(a);
 }
 function askCard(sec){
-  const a = el("a", "tlink-card"); a.href = "/queue?ask=1"; a.dataset.route = "";
-  a.innerHTML = icon("globe") + "<span><b>Ask the world</b><small>Suggest a question. The most upvoted becomes a daily question.</small></span>" + icon("right");
+  const a = el("a", "tlink-card row-link"); a.href = "/queue?ask=1"; a.dataset.route = "";
+  a.innerHTML = icon("globe") + "<span><b>Ask the world</b><small>The most upvoted becomes a daily question.</small></span>" + icon("right");
   sec.classList.add("tcard-flat"); sec.append(a);
 }
 
@@ -348,8 +409,7 @@ function endCard(sec){
     return;
   }
   const left = countdown(nextAt(S.today) - Date.now());
-  sec.append(el("h2", "tcard-h", "You're in. Come back tomorrow."));
-  const p = el("p", "tcard-p"); p.append("The next question opens in ", el("b", "countdown", left), ".");
+  const p = el("p", "tcard-p"); p.append("You're in. The next question opens in ", el("b", "countdown", left), ".");
   sec.append(p);
   const nt = store.get("nextTopic", null);
   if (nt && nt.day === S.todayKey && nt.topic) sec.append(el("p", "tcard-p", "Tomorrow's topic: " + topicName(nt.topic) + "."));
@@ -360,8 +420,7 @@ function endCard(sec){
   const ask = el("button", "btn btn-ghost"); ask.type = "button"; ask.innerHTML = icon("ask") + "<span>Ask a friend</span>";
   ask.onclick = () => ctx.askFriend();
   row.append(remind, ask);
-  const arc = el("a", "tlink", "Browse past verdicts"); arc.href = "/archive"; arc.dataset.route = "";
-  sec.append(row, arc);
+  sec.append(row);
 }
 
 // Remind me: a calendar event at the moment the next question opens. No notifications, ever: your calendar reminds you.
@@ -398,6 +457,7 @@ export function mountToday(c){
   $("shareBtn").onclick = () => ctx.shareVerdict();
   $("askBtn").onclick = () => ctx.askFriend();
   $("moreBtn").onclick = () => ctx.openMore();
+  $("commentBtn").onclick = () => ctx.openComments(S.todayKey);
   $("scopeChip").onclick = () => ctx.openScope();
   const ex = $("explainer");
   if (ex){ const x = ex.querySelector("button"); if (x) x.onclick = () => { ex.hidden = true; store.set("explained", true); }; }
@@ -421,6 +481,7 @@ export function loadExtras(){
     b.results(yk, yq.answers.length, myPlace()).then(r => { yres = r; paintBelow(); ctx.refreshRail && ctx.refreshRail(); }).catch(() => {});
   }
   refreshQueue();
+  loadDebate();
 }
 export function refreshQueue(){
   const b = ctx.backend; if (b.mode !== "live") return Promise.resolve();

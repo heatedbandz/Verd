@@ -128,6 +128,28 @@ export async function renderInbox(root, ctx){
   root.replaceChildren(card); root.hidden = false;
 }
 
+// For you, as a sheet from the bell on Today: every note from the last while, unread first, each one tap to its place.
+export async function openInbox(ctx, after){
+  await styled;
+  let n = null; try{ n = await ctx.backend.rpc("my_notifications", {}, true); }catch{}
+  const all = (n && n.items) || [], unread = all.filter(x => !x.read).length;
+  const when = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; };
+  ctx.openSheet({ title: "For you", build(body, close){
+    if (!all.length){ body.append(el("p", "sheet-p", "Nothing yet. When friends answer your asks or want your take, it shows here.")); return; }
+    const list = el("ul", "rw-inbox");
+    for (const x of all.slice(0, 20)){
+      const li = el("li", x.read ? "read" : ""), a = el("a", "", x.text); a.href = x.link || "/"; a.dataset.route = ""; a.onclick = () => close(true);
+      li.append(a, el("small", "", when(x.t) + " ago")); list.append(li);
+    }
+    body.append(list);
+    if (unread){
+      const done = el("button", "btn btn-ghost btn-wide", "Mark all read"); done.type = "button";
+      done.onclick = async () => { done.disabled = true; try{ await ctx.backend.rpc("notifications_read", {}, true); }catch{} store.set("inboxUnread", 0); if (after) after(); close(); };
+      body.append(done);
+    }
+  } });
+}
+
 export async function renderType(root, ctx){
   await styled;
   const c = card("Opinion type", "For fun"); root.replaceChildren(c);
