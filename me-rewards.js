@@ -36,7 +36,7 @@ export async function renderLevel(root, ctx){
   row.append(big, txt); c.append(row);
   const bar = el("div", "rw-bar"), fill = el("i"); fill.style.setProperty("--k", String(k)); bar.append(fill); c.append(bar);
   const up = Object.entries(LEVEL_REWARDS).find(([L]) => +L > s.level);
-  c.append(el("p", "rw-faint", next ? (next - s.xp) + " XP to level " + (s.level + 1) + (up ? ". At level " + up[0] + ": " + up[1].label.toLowerCase() + "." : ".") : "Level " + MAX_LEVEL + ". The top."));
+  c.append(el("p", "rw-faint", next ? (next - s.xp) + " XP to level " + (s.level + 1) + (up ? ". At level " + up[0] + ": " + up[1].label[0].toLowerCase() + up[1].label.slice(1) + "." : ".") : "Level " + MAX_LEVEL + ". The top."));
   if (s.recent && s.recent.length){
     const list = el("div", "rw-list");
     for (const r of s.recent.slice(0, 5)){ const d = el("div"); d.append(el("span", "", label(r.kind)), el("b", "", "+" + r.xp)); list.append(d); }
@@ -107,12 +107,18 @@ export async function renderStats(root, ctx){
 export async function renderInbox(root, ctx){
   await styled;
   let n = null; try{ n = await ctx.backend.rpc("my_notifications", {}, true); }catch{}
-  const items = ((n && n.items) || []).filter(x => !x.read).slice(0, 6);
+  // The same note several times ("River answered your ask") shows once, with how many.
+  const items = [], seen = new Map();
+  for (const x of ((n && n.items) || []).filter(x => !x.read)){
+    const had = seen.get(x.text); if (had){ had.n++; continue; }
+    const it = { ...x, n: 1 }; seen.set(x.text, it); items.push(it);
+  }
+  items.splice(6);
   if (!items.length){ root.replaceChildren(); root.hidden = true; return; }
   const card = el("section", "rw-card"), list = el("ul", "rw-inbox");
   const when = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; };
   for (const it of items){
-    const li = el("li"), a = el("a", "", it.text); a.href = it.link || "/"; a.dataset.route = "";
+    const li = el("li"), a = el("a", "", it.n > 1 ? it.text + " (" + it.n + ")" : it.text); a.href = it.link || "/"; a.dataset.route = "";
     li.append(a, el("small", "", when(it.t) + " ago")); list.append(li);
   }
   const done = el("button", "btn btn-ghost", "Mark all read"); done.type = "button";

@@ -89,6 +89,9 @@ function draw(){
   // What's being typed into a card (advice, a line on a take) survives the page redrawing around it.
   const drafts = [...root.querySelectorAll("[data-token] textarea, [data-token] input")].filter(x => x.value)
     .map(x => [x.closest("[data-token]").dataset.token, x.getAttribute("aria-label"), x.value, x === document.activeElement]);
+  // So does a Rate my take choice made before its Send.
+  const picked = [...root.querySelectorAll("[data-token] .fx-opts [aria-pressed=true]")]
+    .map(b => [b.closest("[data-token]").dataset.token, [...b.parentNode.children].indexOf(b)]);
   const page = el("div", "fx"), head = el("div", "fx-head");
   head.append(el("h1", "fx-h1", "Friends"));
   const ask = btn("Ask", "btn-primary", () => compose()); ask.prepend(iconEl("plus")); head.append(ask);
@@ -108,6 +111,10 @@ function draw(){
   else if (S.tab === "circles") circlesPanel(panel);
   else peoplePanel(panel);
   root.replaceChildren(page);
+  for (const [t, i] of picked){
+    const x = [...root.querySelectorAll("[data-token]")].find(c => c.dataset.token === t), b = x && x.querySelectorAll(".fx-opts .fx-opt")[i];
+    if (b && !b.disabled){ b.parentNode.querySelectorAll(".fx-opt").forEach(y => y.setAttribute("aria-pressed", String(y === b))); x.querySelectorAll(".fx-gap > *").forEach(y => { y.hidden = false; }); }
+  }
   for (const [t, label, v, focused] of drafts){
     const x = [...root.querySelectorAll("[data-token]")].find(c => c.dataset.token === t);
     const i = x && [...x.querySelectorAll("textarea, input")].find(y => y.getAttribute("aria-label") === label);
