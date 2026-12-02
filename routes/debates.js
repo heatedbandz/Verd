@@ -626,7 +626,7 @@ function makeScreen(root, ctx){
       if (k === "debates") rows = b.items.map(d => ({ rank: ready ? d.rank : null, title: d.title, href: "/debates/" + d.id, spark: ready && d.spark, move: ready ? d : null }));
       if (k === "questions") rows = b.items.map(q => ({ rank: ready ? q.rank : null, title: q.text, sub: (q.by ? "Asked by @" + q.by : "") + (q.votes ? ` · ${plural(n(q.votes), "upvote", "upvotes")}` : ""), href: "/queue" }));
       if (k === "debaters") rows = b.items.map(p => ({ rank: ready ? p.rank : null, title: "@" + p.by, sub: `${plural(n(p.minds), "mind", "minds")} changed · ${n(p.respect)} respect`, me: p.me }));
-      if (k === "oracles") rows = b.items.map(p => ({ rank: ready ? p.rank : null, title: "@" + p.by, sub: `${p.accuracy}% right of ${p.made}`, me: p.me }));
+      if (k === "oracles") rows = b.items.map(p => ({ rank: ready ? p.rank : null, title: "@" + p.by, sub: `${p.accuracy}% accurate over ${plural(p.made, "prediction", "predictions")}`, me: p.me }));
       parts.push(boardList(rows));
       if (k === "debaters" && b.items.some(p => p.me && p.rank)){ const me = b.items.find(p => p.me); parts.push(btn("small", `Share: I'm #${me.rank} this week`, () => shareCard("rank", { rank: me.rank, title: "Top Debaters this week" }, location.origin + "/debates/top", `I'm #${me.rank} on Verd's Top Debaters this week.`), "share")); }
       c.replaceChildren(...parts);
