@@ -30,6 +30,13 @@ const sections = { me: [], settings: [] };
 export function registerMeSection(s){ sections.me.push({ order: 50, ...s }); }
 export function registerSettingsSection(s){ sections.settings.push({ order: 50, ...s }); }
 export const sectionsFor = where => (sections[where] || []).filter(on).sort((a, b) => a.order - b.order);
+// Start hooks: fn(ctx) runs once, after the first screen is up, with the same ctx routes get (Thread 3 applies the
+// saved look, fills #xpSlot and starts its measurement here). { flag } keeps one off with its feature.
+const starts = [];
+export function registerStart(fn, opts = {}){ starts.push({ fn, ...opts }); }
+export function runStarts(ctx){
+  for (const s of starts.splice(0)) if (on(s)){ try{ s.fn(ctx); }catch(e){ console.error("start hook", e); } }
+}
 
 export const navRoutes = () => routes.filter(r => r.nav && on(r)).sort((a, b) => a.nav.order - b.nav.order);
 export const createsFor = space => creates.filter(c => on(c) && (!c.space || c.space === space || c.any));

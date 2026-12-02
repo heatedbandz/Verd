@@ -196,7 +196,7 @@ export async function vote(i, from){
 // The verdict arrives: the bars grow (transform only) and the numbers count up in under 600 ms.
 function reveal(t0){
   const m = mine(), read = m ? readOf(res, m.choice) : null;
-  paint();
+  paint(); paintBelow();
   if (read && ["early", "early-pct", "verdict"].includes(read.kind)){
     haptics.success();
     if (!calm()){
@@ -226,6 +226,7 @@ function onResults(r){
   const had = res; res = r;
   // The database knows your answer from another phone: keep it here too.
   if (r.mine != null && !mine()){ saveVote(S.todayKey, { choice: r.mine, t: Date.now(), q: q.text }); }
+  paintBelow();
   if (revealing) return;
   const m = mine(), before = had && m ? readOf(had, m.choice).kind : null, now = m ? readOf(r, m.choice).kind : null;
   if (m && before && !["early", "early-pct", "verdict"].includes(before) && ["early", "early-pct", "verdict"].includes(now)) reveal();
@@ -242,14 +243,16 @@ let yres = null, queueTop = store.get("queueTop", null), belowT = 0;
 function paintBelow(){ clearTimeout(belowT); belowT = setTimeout(drawBelow, 30); }
 function drawBelow(){
   const box = $("below"); if (!box || !q) return;
+  // Thread 3's look settings (es_look): extras puts yesterday, queue and archive in your order; hidden leaves ids out.
+  const look = store.get("look", null) || {}, order = Array.isArray(look.extras) ? look.extras : null, hide = new Set(Array.isArray(look.hidden) ? look.hidden : []);
+  const own = [{ id: "yesterday", order: 10, render: yesterdayCard }, { id: "queue", order: 20, render: queueCard }, { id: "archive", order: 30, render: archiveCard }];
+  if (order) own.forEach(p => { const i = order.indexOf(p.id); if (i >= 0) p.order = 10 + i * 10; });
   const parts = [
-    { order: 10, render: yesterdayCard },
-    { order: 20, render: queueCard },
-    { order: 30, render: archiveCard },
-    { order: 40, render: askCard },
+    ...own,
+    { id: "ask", order: 40, render: askCard },
     ...BELOW,
-    { order: 90, render: endCard }
-  ].sort((a, b) => a.order - b.order);
+    { id: "end", order: 90, render: endCard }
+  ].filter(p => !p.id || p.id === "end" || !hide.has(p.id)).sort((a, b) => a.order - b.order);
   const frag = document.createDocumentFragment();
   for (const p of parts){ const sec = el("section", "tcard"); try{ if (p.render(sec, ctx) !== false && sec.childNodes.length) frag.append(sec); }catch{} }
   box.replaceChildren(frag);
@@ -377,6 +380,8 @@ export function mountToday(c){
   ctx = c;
   q = qFor(S.today);
   paintQuestion();
+  // The page's own early-tap handlers (index.html) step aside: from here every tap goes through vote().
+  $("answers").querySelectorAll(".ans").forEach(b => { b.onclick = null; });
   $("answers").addEventListener("click", e => { const b = e.target.closest(".ans"); if (b && !b.disabled) vote(+b.dataset.i); });
   $("shareBtn").onclick = () => ctx.shareVerdict();
   $("askBtn").onclick = () => ctx.askFriend();
