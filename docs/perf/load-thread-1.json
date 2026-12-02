@@ -1,0 +1,56 @@
+{
+  "when": "2026-12-02T07:57:28.625Z",
+  "total": 4000,
+  "concurrency": 16,
+  "seeded": {
+    "answersToday": 20000,
+    "queue": 300
+  },
+  "perSecond": 485,
+  "errors": 0,
+  "budgetMs": 200,
+  "calls": [
+    {
+      "name": "get_results (a guest looking)",
+      "n": 1816,
+      "p50": 30.2,
+      "p95": 52.1,
+      "p99": 64.3
+    },
+    {
+      "name": "cast_vote (a new answer)",
+      "n": 806,
+      "p50": 52,
+      "p95": 80,
+      "p99": 94.2
+    },
+    {
+      "name": "get_question",
+      "n": 595,
+      "p50": 7,
+      "p95": 20.3,
+      "p99": 31.9
+    },
+    {
+      "name": "queue_list (first page)",
+      "n": 463,
+      "p50": 40.3,
+      "p95": 67.8,
+      "p99": 80.6
+    },
+    {
+      "name": "upvote_question",
+      "n": 320,
+      "p50": 18.9,
+      "p95": 36.3,
+      "p99": 44
+    },
+    {
+      "name": "all",
+      "n": 4000,
+      "p50": 31.8,
+      "p95": 66.1,
+      "p99": 82.2
+    }
+  ]
+}
