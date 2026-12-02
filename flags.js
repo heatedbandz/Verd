@@ -14,7 +14,7 @@
 
 export const FLAGS = Object.freeze({
   FEATURE_DEBATES: true,    // Thread 2: the public arena, ranks, Top 10 (on since its checks passed: CHANGELOG-thread-2.md)
-  FEATURE_FRIENDS: false    // Thread 3: private asks, rewards, customization
+  FEATURE_FRIENDS: true     // Thread 3: private asks, rewards, customization (on since its checks passed: CHANGELOG-thread-3.md)
 });
 
 const ENV = (() => { try{ return import.meta.env || {}; }catch{ return {}; } })();

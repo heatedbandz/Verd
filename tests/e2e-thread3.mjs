@@ -9,7 +9,7 @@
 //   An ask that runs out of time closes, leaves the waiting list, and its link stops opening
 //   A theme change applies at once, with no reload; a refused accent says why
 //   A Friends reply made with no signal waits in its outbox and goes when the signal is back
-//   Predict the split before the reveal, saved before the vote
+//   Predict the split before the reveal, saved before the vote; never on the very first answer
 //
 //   node --test tests/e2e-thread3.mjs     (needs Postgres and Playwright)
 import { test, before, after } from 'node:test';
@@ -83,12 +83,13 @@ const waitFor = async (fn, what, ms = 12000) => {
 };
 
 // A phone: signed in as `who` (or a guest with no session), Friends switched on, the tour already seen.
-async function phone(who, { device = 'iPhone 14' } = {}) {
+async function phone(who, { device = 'iPhone 14', votes = null } = {}) {
   const ctx = await browser.newContext({ ...devices[device], locale: 'en-US', timezoneId: 'America/Los_Angeles', serviceWorkers: 'block' });
   await ctx.route('**/api.js', async route => { const r = await route.fetch(); await route.fulfill({ response: r, body: pointAt(await r.text(), fake.url, fake.anonKey) }); });
   await ctx.route('**/qr-lite.js', route => route.fulfill({ contentType: 'text/javascript', body: QR }));
   const items = { es_flags: JSON.stringify('friends'), es_toured: 'true' };
   if (who) { items.es_sb = fake.sessionFor(who.id, false); items.es_born = JSON.stringify('1996-05'); }
+  if (votes) items.es_myVotes = JSON.stringify(votes);
   await ctx.addInitScript(items => {
     if (!sessionStorage.getItem('seeded')) { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); sessionStorage.setItem('seeded', '1'); }
     window.__shared = []; navigator.share = d => { window.__shared.push(d); return Promise.resolve(); };
@@ -325,9 +326,19 @@ test('a Friends reply made with no signal waits in its outbox and goes when the 
   await r.ctx.close();
 });
 
-test('Predict the split before the reveal, saved before the vote', async () => {
+test('Predict the split before the reveal, saved before the vote; never on the very first answer', async () => {
+  // A first-ever answer goes straight to its verdict.
+  const first = await phone(null);
+  await first.page.goto(site + '/');
+  await first.page.locator('#answers .ans').first().click();
+  await first.page.waitForFunction(() => document.querySelector('#qcard').dataset.state === 'verdict', null, { timeout: 12000 });
+  assert.equal(await first.page.getByRole('slider', { name: 'Your guess, in percent' }).count(), 0, 'no Predict on a first answer');
+  await first.ctx.close();
+  // Someone who answered yesterday gets a guess first.
   const me = await person('Jordan');
-  const { ctx, page } = await phone(me);
+  const yesterday = (await one("select ($1::date - 1)::text as d", [today])).d;
+  await q("insert into public.votes (day, user_id, choice, country) values ($1, $2, 1, 'US')", [yesterday, me.id]);
+  const { ctx, page } = await phone(me, { votes: { [yesterday]: { choice: 1, t: Date.now() - 864e5 } } });
   await page.goto(site + '/');
   await page.locator('#answers .ans').first().click();
   const slider = page.getByRole('slider', { name: 'Your guess, in percent' });

@@ -61,8 +61,10 @@ addEventListener("verd:look", e => {
 });
 
 // ---------- Today: Predict the split, then the verdict's texture ----------
+// Not on the very first answer: a first visit goes straight to its verdict. From the next day on, a guess first.
+const answeredBefore = day => Object.keys(S.myVotes || {}).some(k => k !== day);
 registerBeforeReveal(async (slot, info) => {
-  if (!on() || !live() || localLook().predict === false) return;
+  if (!on() || !live() || localLook().predict === false || !answeredBefore(info.day)) return;
   const m = await quiet(predictJs());
   return m && m.runPredict(slot, info, ctx);
 });
