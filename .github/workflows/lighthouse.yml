@@ -1,0 +1,40 @@
+name: Page speed gate
+# Builds the site and runs Lighthouse (mobile: Moto G Power, Slow 4G, CPU 4x) on Today, Me, Past verdicts and Privacy,
+# served the way vercel.json serves them (tools/lighthouse.mjs). Fails when any page scores under 90 for performance
+# or under 95 for accessibility, best practices or SEO, or misses a budget: LCP 1.8 s, CLS 0.02, total blocking 150 ms.
+# Also checks the JavaScript a first visit downloads stays under 150 KB gzipped. No database: the build runs alone.
+on:
+  pull_request:
+  push:
+    branches: ['thread-*', 'upgrade/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lighthouse:
+    name: Lighthouse scores and budgets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund lighthouse@12.8.2
+      - name: Build
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ""
+          VITE_SUPABASE_KEY: ""
+      - name: First-visit JavaScript under 150 KB gzipped
+        run: |
+          node -e '
+            const fs = require("fs"), zlib = require("zlib");
+            const html = fs.readFileSync("dist/index.html", "utf8");
+            const js = [...html.matchAll(/<(?:script|link)[^>]+(?:src|href)="\/(assets\/[^"]+\.js)"/g)].map(m => m[1]);
+            const kb = js.reduce((n, f) => n + zlib.gzipSync(fs.readFileSync("dist/" + f)).length, 0) / 1024;
+            console.log(js.join(", ") + ": " + kb.toFixed(1) + " KB gzipped");
+            if (kb >= 150) { console.error("Over the 150 KB budget"); process.exit(1); }'
+      - name: Lighthouse
+        run: CHROME_PATH="$(command -v google-chrome || command -v chromium)" node tools/lighthouse.mjs
