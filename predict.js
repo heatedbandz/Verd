@@ -4,19 +4,20 @@
 // Predict: after you tap your answer, before the reveal, you guess what share of everyone picked the same. It's saved
 // before your vote reaches the database, can't be changed, and is scored against the day's FINAL split when the day
 // closes (so nobody can wait and copy the live number): within 3 points is a Mind reader (+25 XP), within 10 +10.
-import "./rewards.css";
+import { loadCss } from "./load-css.js";
 import { el, store, haptics, toast } from "./util.js";
 import { verdictFlair, levelFor, levelStart, rewardsBetween, LEVEL_REWARDS } from "./rewards.js";
 import { metric } from "./metrics.js";
 
 const look = () => store.get("look", {}) || {};
+export const styled = loadCss(new URL("./rewards.css", import.meta.url).href);
 
 // Resolves when set or skipped. Never holds the reveal up for long: Skip is always there, and today.js gives up
 // after 15 seconds anyway.
 export function runPredict(slot, { day, choice, options }, ctx){
   if (!slot || !ctx || !ctx.backend || ctx.backend.mode !== "live" || look().predict === false) return Promise.resolve();
   if (store.get("predicted", null) === day) return Promise.resolve();
-  return new Promise(resolve => {
+  return styled.then(() => new Promise(resolve => {
     const box = el("div", "pr"), label = options[choice] || "your answer";
     const h = el("p", "pr-h"); h.append("Before the reveal: what share of everyone picked ", el("b", "", label), "?");
     const val = el("output", "pr-val", "50%"), range = el("input", "pr-range");
@@ -39,7 +40,7 @@ export function runPredict(slot, { day, choice, options }, ctx){
     box.append(h, val, range, el("p", "pr-note", "Scored against the final split at midnight. Within 3 points: Mind reader, +25 XP."), row);
     slot.replaceChildren(box); slot.classList.add("pr-open");
     setTimeout(() => range.focus({ preventScroll: true }), 60);
-  });
+  }));
 }
 function lockedLine(g, now){
   const p = el("p", "pr-locked");
@@ -51,8 +52,9 @@ function lockedLine(g, now){
 
 // After the reveal: rare take (under 15%), majority glow (over half), your guess next to the live number, an optional
 // sound. Haptics already happen in today.js.
-export function texture({ day, read }){
+export async function texture({ day, read }){
   if (!read || !read.p) return;
+  await styled;
   const m = store.get("myVotes", {})[day]; const choice = m ? m.choice : null;
   if (choice == null) return;
   const counts = read.counts || read.p, f = verdictFlair(counts, choice);
@@ -84,6 +86,7 @@ export async function xpChip(ctx, { after } = {}){
   const slot = document.getElementById("xpSlot");
   if (!slot || !ctx || !ctx.backend || ctx.backend.mode !== "live" || !ctx.backend.signedIn()) return;
   let s; try{ s = await ctx.backend.rpc("my_stats", {}, true); }catch{ return; }
+  await styled;
   const before = chipStats; chipStats = s;
   const next = LEVEL_REWARDS[s.level + 1];
   store.set("statsLite", { xp: s.xp, level: s.level, next_level: s.next_level, streak: s.streak, freezes: s.freezes, next_reward: next ? next.label : null, t: Date.now() });

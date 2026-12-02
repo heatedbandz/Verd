@@ -1,12 +1,12 @@
 // Settings, with Thread 3 on: the look (theme, accent, cards, density, text size, share cards, app icon), your avatar
-// and profile (title, pinned badges, profile accent), the home layout, the feel (haptics, sound, motion, vote counts,
-// calm mode, weekend mode, Predict), and notifications. Each is a Settings section (router.js registerSettingsSection);
+// and profile (title, pinned badges, profile accent), the home layout, the feel (haptics, sound, weekend mode,
+// Predict), and notifications. Calm mode and Reduce motion are in Display, above these (Thread 1's). Each is a Settings section (router.js registerSettingsSection);
 // this file loads the first time Settings opens.
 //
 // Everything changes the page at once, with no reload, because it only sets tokens.css names (theme.js applyLook).
 // It's kept on this phone (es_look) and, once there's an account, on the account (save_settings), so a new phone
 // starts with your look. Everything is earned by playing; nothing is for sale.
-import "./rewards.css";
+import { loadCss } from "./load-css.js";
 import { el, icon, toast, store } from "./util.js";
 import { THEMES, ACCENTS, accentCheck, CARD_STYLES, DENSITIES, TEXT_SIZES, SHARE_STYLES, APP_ICONS, LANDINGS, EXTRAS as HOME_EXTRAS,
   modeOf, shareStyleFor } from "./theme.js";
@@ -17,6 +17,7 @@ import { metric } from "./metrics.js";
 import { flag } from "./flags.js";
 
 import { localLook, setLook, persist } from "./look-sync.js";
+export const styled = loadCss(new URL("./rewards.css", import.meta.url).href);
 export { localLook, setLook };
 
 const seg = (options, value, on, opts = {}) => {
@@ -182,9 +183,7 @@ export function renderFeel(root, ctx){
   const l = localLook(), box = el("div", "st-group");
   box.append(toggle("Haptics", "A light tick when you answer, a firmer one when the verdict lands.", l.haptics, v => setLook(ctx, { haptics: v })));
   box.append(toggle("Sound", "A soft chime when the verdict lands. Off unless you turn it on.", l.sound, v => setLook(ctx, { sound: v })));
-  box.append(toggle("Reduce motion", "No counting up, no sliding. Your phone's own setting turns this on too.", l.motion === "reduced", v => setLook(ctx, { motion: v ? "reduced" : "full" })));
   box.append(toggle("Predict the split", "Guess how everyone answered before the reveal. Close guesses earn XP.", l.predict !== false, v => setLook(ctx, { predict: v })));
-  box.append(toggle("Calm mode", "Hides streaks, XP and badges, and keeps notifications to what friends ask you.", l.calm, v => setLook(ctx, { calm: v })));
   box.append(toggle("Weekend mode", "Saturdays and Sundays don't count for your streak: answer weekdays only.", l.weekend, v => setLook(ctx, { weekend: v })));
   root.replaceChildren(box);
 }

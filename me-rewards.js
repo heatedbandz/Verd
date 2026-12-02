@@ -1,13 +1,14 @@
 // Me, with Thread 3 on: your level and XP, badges (earned ones, and locked ones as silhouettes with how to get them),
 // your stats and seasons, and your opinion type. Each is a section Me draws (router.js registerMeSection); this file
 // loads the first time Me opens.
-import "./rewards.css";
+import { loadCss } from "./load-css.js";
 import { el, icon, toast, pluralize, countUp, store } from "./util.js";
 import { TYPES, LEVEL_REWARDS, levelStart, MAX_LEVEL } from "./rewards.js";
 import { drawCard, shareCard } from "./share-card.js";
 import { shareStyleFor } from "./theme.js";
 import { metric } from "./metrics.js";
 
+const styled = loadCss(new URL("./rewards.css", import.meta.url).href);
 let cache = null, at = 0;
 // One my_stats call serves every section drawn at once.
 export function stats(ctx, force){
@@ -23,6 +24,7 @@ const empty = (c, text) => { c.append(el("p", "rw-p", text)); return c; };
 const BADGE_ICONS = { streak: "flame", rare: "takes", oracle: "future", peacemaker: "check", advisor: "ask", first50: "today", top10: "up", qotd: "calendar" };
 
 export async function renderLevel(root, ctx){
+  await styled;
   const c = card("Level"); c.id = "level"; root.replaceChildren(c);
   const s = await stats(ctx);
   if (!s){ empty(c, "Answer today's question to start earning XP. Every level gives you something: a theme, a title or a piece for your avatar."); return; }
@@ -47,6 +49,7 @@ const LABELS = { vote: "Answered the question", first_of_day: "First answer of t
 const label = k => LABELS[k] || k;
 
 export async function renderBadges(root, ctx){
+  await styled;
   const c = card("Badges", "Earned, never bought"); root.replaceChildren(c);
   const s = await stats(ctx);
   if (!s){ empty(c, "Badges show here as you earn them: streaks, rare takes, predictions, most-helpful advice and more."); return; }
@@ -66,6 +69,7 @@ export async function renderBadges(root, ctx){
 }
 
 export async function renderStats(root, ctx){
+  await styled;
   const c = card("Your stats"); root.replaceChildren(c);
   const s = await stats(ctx);
   if (!s){ empty(c, "Your streak, predictions and more show here once you've answered."); return; }
@@ -99,6 +103,7 @@ export async function renderStats(root, ctx){
 }
 
 export async function renderType(root, ctx){
+  await styled;
   const c = card("Opinion type", "For fun"); root.replaceChildren(c);
   const s = await stats(ctx);
   const t = s && s.opinion_type && TYPES[s.opinion_type];

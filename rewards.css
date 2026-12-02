@@ -119,3 +119,8 @@
 .ad-table th:first-child,.ad-table td:first-child{ text-align:left; }
 .ad-table th{ color:var(--color-ink); font-weight:var(--font-weight-bold); }
 .ad-scroll{ overflow-x:auto; border-radius:var(--radius-lg); background:var(--color-card); border:1px solid var(--color-card-edge); padding:var(--space-2); }
+
+/* A card waiting for its numbers */
+.rw-skel{ height:96px; border-radius:var(--radius-md); background:var(--color-surface-2); animation:rw-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes rw-pulse{ from{ opacity:.55; } to{ opacity:1; } }
+.reduce-motion .rw-skel{ animation:none; }

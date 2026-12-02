@@ -1,4 +1,5 @@
-// Making Verd yours: themes, accent, card style, density, text size, motion, and the feel settings.
+// Making Verd yours: themes, accent, card style, density, text size, and the feel settings. (Calm mode and Reduce
+// motion live in Settings > Display, Thread 1's.)
 // Everything is a design token (a CSS variable on <html>), so a change applies at once with no reload. What you
 // pick is kept on this phone (es_look) and, with an account, in the database (save_settings), so it follows you.
 // The page's first script (index.html) puts the saved tokens back before anything paints, so nothing flashes.
@@ -64,7 +65,6 @@ export const CARD_STYLES = { glass: "Glass", solid: "Solid", outline: "Outline" 
 export const DENSITIES = { comfy: "Comfy", compact: "Compact" };
 // Text size is a share of the phone's own size, so a larger system text size still makes Verd larger.
 export const TEXT_SIZES = { small: ["Small", 90], default: ["Default", 100], large: ["Large", 112.5], xl: ["Extra large", 125] };
-export const MOTIONS = { full: "Full", reduced: "Reduced" };
 // Share cards: your theme's colours, or one of two fixed looks that open with levels (both pass AA for every line).
 export const SHARE_STYLES = {
   theme:   { name: "Matches my theme" },
@@ -78,8 +78,8 @@ export const LANDINGS = { today: "Today", debates: "Debates", friends: "Friends"
 export const EXTRAS = [["yesterday", "Yesterday's verdict"], ["queue", "Tomorrow's queue"], ["archive", "Past questions"]];
 
 export const DEFAULT_LOOK = {
-  theme: "midnight", accent: "mint", card: "glass", density: "comfy", text: "default", motion: "full",
-  haptics: true, sound: false, counts: "after", calm: false, weekend: false, predict: true,
+  theme: "midnight", accent: "mint", card: "glass", density: "comfy", text: "default",
+  haptics: true, sound: false, weekend: false, predict: true,
   landing: "today", scope: "world", extras: ["yesterday", "queue", "archive"], hidden: [],
   icon: "mint", share: "theme"
 };
@@ -87,13 +87,13 @@ export function normalizeLook(l = {}){
   const o = { ...DEFAULT_LOOK, ...l };
   const pick = (k, set) => { if (!(o[k] in set)) o[k] = DEFAULT_LOOK[k]; };
   pick("theme", THEMES); pick("accent", ACCENTS); pick("card", CARD_STYLES); pick("density", DENSITIES); pick("text", TEXT_SIZES);
-  pick("motion", MOTIONS); pick("landing", LANDINGS); pick("icon", APP_ICONS); pick("share", SHARE_STYLES);
-  if (!["show", "after"].includes(o.counts)) o.counts = "after";
+  pick("landing", LANDINGS); pick("icon", APP_ICONS); pick("share", SHARE_STYLES);
   if (!["world", "country", "state", "city"].includes(o.scope)) o.scope = "world";
   const known = EXTRAS.map(e => e[0]);
   o.extras = [...new Set([...(Array.isArray(o.extras) ? o.extras : []).filter(x => known.includes(x)), ...known])];
   o.hidden = (Array.isArray(o.hidden) ? o.hidden : []).filter(x => known.includes(x));
-  for (const k of ["haptics", "sound", "calm", "weekend", "predict"]) o[k] = !!o[k];
+  for (const k of ["haptics", "sound", "weekend", "predict"]) o[k] = !!o[k];
+  delete o.calm; delete o.motion; delete o.counts;
   return o;
 }
 
@@ -121,8 +121,10 @@ export function tokensFor(look){
   if (l.card === "outline"){ vars["--color-card"] = "transparent"; vars["--blur-glass"] = "none"; vars["--color-card-edge"] = t.mode === "light" ? "rgba(10,25,55,.28)" : "rgba(255,255,255,.26)"; }
   vars["--density"] = String(DENSITY_SCALE[l.density]);
   vars["--text-scale"] = String(TEXT_SIZES[l.text][1] / 100);
-  attrs["data-card"] = l.card; attrs["data-density"] = l.density; attrs["data-motion"] = l.motion;
-  return { vars, attrs, classes: { "reduce-motion": l.motion === "reduced", calm: l.calm } };
+  attrs["data-card"] = l.card; attrs["data-density"] = l.density;
+  // Calm mode and Reduce motion are Settings > Display's (Thread 1: es_calm, es_motion and the classes on <html>);
+  // a look never turns them on or off.
+  return { vars, attrs, classes: {} };
 }
 function hexA(h, a){ const [r, g, b] = hexRgb(h) || [0, 0, 0]; return `rgba(${r},${g},${b},${a})`; }
 function mix(a, b, t){ const x = hexRgb(a), y = hexRgb(b); return "#" + x.map((c, i) => Math.round(c * t + y[i] * (1 - t)).toString(16).padStart(2, "0")).join(""); }
@@ -140,7 +142,6 @@ export function applyLook(look, doc = globalThis.document){
   for (const [c, on] of Object.entries(classes)) h.classList.toggle(c, on);
   try{
     localStorage.setItem("es_lookVars", JSON.stringify({ vars, attrs, classes }));
-    localStorage.setItem("es_calm", JSON.stringify(!!look.calm));
   }catch{}
   const meta = doc.querySelector('meta[name="theme-color"]'); if (meta) meta.content = vars["--color-bg"] || (attrs["data-theme"] === "light" ? "#eef2f8" : "#07101f");
 }

@@ -3,13 +3,14 @@
 //
 // The KPIs are this week's against last week's and against Verd's first week of measuring (the baseline). Below them,
 // each day's count of every measured moment, and the last scheduled jobs. Totals only: no person, id or words.
-import "../rewards.css";
+import { loadCss } from "../load-css.js";
 import { el, toast } from "../util.js";
 import { METRICS } from "../metrics.js";
 
+const styled = loadCss(new URL("../rewards.css", import.meta.url).href);
 let root = null, ctx = null, days = 14;
 export default {
-  async mount(r, c){ root = r; ctx = c; await load(); },
+  async mount(r, c){ await styled; root = r; ctx = c; await load(); },
   update(r, c){ ctx = c; },
   unmount(){ root = null; }
 };

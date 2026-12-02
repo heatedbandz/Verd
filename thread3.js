@@ -17,7 +17,7 @@ let ctx = null;
 const live = () => ctx && ctx.backend && ctx.backend.mode === "live";
 // The look as this phone has it (look-sync.js keeps it; read raw here so Today's first download stays small).
 const localLook = () => store.get("look", null) || {};
-const calmMode = () => !!localLook().calm;
+const calmMode = () => document.documentElement.classList.contains("calm");   // Settings > Display (Thread 1)
 const predictJs = () => import("./predict.js");
 const meJs = () => import("./me-rewards.js");
 const settingsJs = () => import("./settings-look.js");
@@ -46,7 +46,7 @@ registerStart(async c => {
 addEventListener("verd:look", e => {
   const slot = document.getElementById("xpSlot");
   if (!slot) return;
-  if (e.detail && e.detail.calm) slot.replaceChildren();
+  if (calmMode()) slot.replaceChildren();
   else if (live() && ctx.backend.signedIn() && !slot.childNodes.length) predictJs().then(m => m.xpChip(ctx));
 });
 
@@ -102,9 +102,9 @@ async function friendsWaiting(){
 
 // ---------- Me and Settings ----------
 const lazy = (load, name, opts = {}) => (root, c) => {
-  if (opts.calmNote && calmMode()){ const card = el("section", "rw-card"); card.append(el("p", "rw-p", "Calm mode is on: streaks, XP and badges are hidden. Turn it off in Settings, under Feel.")); root.replaceChildren(card); return; }
+  if (opts.calmNote && calmMode()){ const card = el("section", "rw-card"); card.append(el("p", "rw-p", "Calm mode is on: streaks, XP and badges are hidden. Turn it off in Settings, under Display.")); root.replaceChildren(card); return; }
   if (opts.hideInCalm && calmMode()) return false;
-  const sk = el("section", "rw-card"); sk.append(el("div", "fx-skel")); sk.setAttribute("aria-busy", "true"); root.replaceChildren(sk);
+  const sk = el("section", "rw-card"); sk.append(el("div", "rw-skel")); sk.setAttribute("aria-busy", "true"); root.replaceChildren(sk);
   load().then(m => m[name](root, c)).catch(() => root.replaceChildren());
 };
 registerMeSection({ id: "level", order: 45, flag: ON, render: lazy(meJs, "renderLevel", { calmNote: true }) });
@@ -116,7 +116,7 @@ const section = (title, sub, name) => (root, c) => {
   const card = el("section", "rw-card"), h = el("h2", "rw-h", title), body = el("div");
   if (sub) h.append(el("small", "", sub));
   card.id = "settings-" + name.replace(/^render/, "").toLowerCase(); card.append(h, body); root.replaceChildren(card);
-  settingsJs().then(m => m[name](body, c)).catch(() => body.append(el("p", "rw-p", "Couldn't load this. Check your connection.")));
+  settingsJs().then(m => m.styled.then(() => m[name](body, c))).catch(() => body.append(el("p", "rw-p", "Couldn't load this. Check your connection.")));
 };
 registerSettingsSection({ id: "look", order: 45, flag: ON, render: section("Look", "Themes and accents unlock as you level up", "renderLook") });
 registerSettingsSection({ id: "avatar", order: 46, flag: ON, render: section("Avatar and profile", "What friends see next to your name", "renderAvatar") });

@@ -5,15 +5,16 @@
 // then one invitation to join, once. Reading needs nothing; answering makes the same quiet guest session Today's vote
 // does, so nobody fills in a form to help a friend. The ask is only readable while its author keeps the link on and
 // it's open; it's never indexed (index.html's robots rule for /f/, and the page sets noindex too).
-import "../friends.css";
+import { loadCss } from "../load-css.js";
 import { el, icon, store, toast, haptics } from "../util.js";
 import { friendsData, KINDS, choiceLabels, verdictLine, timeLeft } from "../friends-data.js";
 import { metric } from "../metrics.js";
 
+const styled = loadCss(new URL("../friends.css", import.meta.url).href);
 let root = null, ctx = null, F = null, view = null, tok = "", off = null, busy = false;
 
 export default {
-  async mount(r, c){ root = r; ctx = c; tok = ((c.params && c.params[0]) || "").toLowerCase(); noindex(true); await start(); },
+  async mount(r, c){ await styled; root = r; ctx = c; tok = ((c.params && c.params[0]) || "").toLowerCase(); noindex(true); await start(); },
   async update(r, c){ const t = ((c.params && c.params[0]) || "").toLowerCase(); ctx = c; if (t !== tok){ tok = t; await start(); } },
   unmount(){ if (off) off(); off = null; noindex(false); root = null; }
 };

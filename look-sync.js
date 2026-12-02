@@ -28,7 +28,7 @@ export function setLook(ctx, patch){
   store.set("look", look); applyLook(look);
   if ("icon" in patch) applyIcon(look.icon);
   const extra = {};
-  for (const k of ["calm", "weekend", "landing"]) if (k in patch) extra[k] = look[k];
+  for (const k of ["weekend", "landing"]) if (k in patch) extra[k] = look[k];
   persist(ctx, { look, ...extra });
   try{ dispatchEvent(new CustomEvent("verd:look", { detail: look })); }catch{}
   return look;
@@ -43,12 +43,29 @@ export async function syncLook(ctx){
     const s = await ctx.backend.rpc("my_settings", {}, true);
     store.set("profileLook", { pinned: s.pinned || [], accent: s.accent || null, avatar: s.avatar || {} });
     store.set("notify", s.notify || {});
-    if (store.get("lookUnsynced", false)){ persist(ctx, { look: here, calm: here.calm, weekend: here.weekend, landing: here.landing }); return; }
+    watchCalm(ctx, s.calm);
+    if (store.get("lookUnsynced", false)){ persist(ctx, { look: here, weekend: here.weekend, landing: here.landing }); return; }
     if (s.look && Object.keys(s.look).length){
-      const look = normalizeLook({ ...s.look, calm: s.calm ?? s.look.calm, weekend: s.weekend ?? s.look.weekend });
+      const look = normalizeLook({ ...s.look, weekend: s.weekend ?? s.look.weekend });
       if (JSON.stringify(look) !== JSON.stringify(here)){ store.set("look", look); applyLook(look); applyIcon(look.icon); try{ dispatchEvent(new CustomEvent("verd:look", { detail: look })); }catch{} }
     }
   }catch{}
+}
+
+// Calm mode is Settings > Display's (es_calm and the calm class on <html>). The account keeps a copy, so notifications
+// follow it (only what friends ask you) and a new phone starts calm: watch the class and send changes.
+let watching = false;
+function watchCalm(ctx, onAccount){
+  const h = document.documentElement, now = () => h.classList.contains("calm");
+  if (onAccount && !now() && store.get("calm", null) == null){ store.set("calm", true); h.classList.add("calm"); }
+  else if (!!onAccount !== now()) persist(ctx, { calm: now() });
+  if (watching) return; watching = true;
+  let was = now();
+  new MutationObserver(() => {
+    if (now() === was) return; was = now();
+    persist(ctx, { calm: was });
+    try{ dispatchEvent(new CustomEvent("verd:look", { detail: { ...localLook(), calm: was } })); }catch{}
+  }).observe(h, { attributes: true, attributeFilter: ["class"] });
 }
 
 // The alternate app icons. The tab's icon changes now; the home-screen icon is the one in place when Verd is added to

@@ -7,7 +7,7 @@
 //
 // Friends content never leaves the people it was asked of: no share link carries an ask (Verdict on me is a picture,
 // names hidden unless you switch them on), nothing is indexed, ranked or logged beyond "an ask was made, of this kind".
-import "../friends.css";
+import { loadCss } from "../load-css.js";
 import { el, icon, iconEl, store, toast, haptics, pluralize } from "../util.js";
 import { openSheet, menu, confirmSheet } from "../sheet.js";
 import { friendsData, KINDS, REACTIONS, compressPhoto, hashContact, timeLeft, ago, choiceLabels, verdictLine } from "../friends-data.js";
@@ -17,12 +17,13 @@ import { avatarSvg, normalizeAvatar } from "../avatar.js";
 import { metric } from "../metrics.js";
 import { siteUrl } from "../api.js";
 
+const styled = loadCss(new URL("../friends.css", import.meta.url).href);
 const TABS = [["asks", "Asks"], ["circles", "Circles"], ["people", "People"]];
 const EMOJIS = ["💚", "🏠", "🎓", "💼", "⚽", "🎮", "🎵", "✈️", "🍕", "🔥", "🌙", "⭐"];
 let root = null, ctx = null, F = null, S = null, offs = [], pending = new Set();
 
 export default {
-  async mount(r, c){ root = r; ctx = c; S = { tab: tabFromUrl(), feed: null, circles: null, people: null, recap: null, me: null, failed: false }; await start(); },
+  async mount(r, c){ await styled; root = r; ctx = c; S = { tab: tabFromUrl(), feed: null, circles: null, people: null, recap: null, me: null, failed: false }; await start(); },
   update(r, c){ ctx = c; const t = tabFromUrl(); if (t !== S.tab){ S.tab = t; draw(); } deepLinks(); },
   unmount(){ offs.forEach(f => f()); offs = []; root = null; }
 };
