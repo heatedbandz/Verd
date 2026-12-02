@@ -77,7 +77,10 @@ export async function openSignIn(ctx, why = "me"){
       go.disabled = false; go.querySelector("span").textContent = "Continue with Google";
       toast(r === "linking off" ? "Signing in isn't fully switched on yet. Try again later." : "Couldn't start signing in. Check your connection.");
     };
-    body.append(keep, go, el("p", "note", "Next, you pick your @name. You can change it later in Me."));
+    const legal = el("p", "note", "Next, you pick your @name. You can change it later in Me. By continuing you agree to the ");
+    const terms = el("a", "", "Terms"), priv = el("a", "", "Privacy policy"); terms.href = "/terms"; priv.href = "/privacy";
+    legal.append(terms, ". How Verd uses what it keeps: ", priv, ".");
+    body.append(keep, go, legal);
   }
 }
 // Back on the page with the Back button from Google: the button works again.

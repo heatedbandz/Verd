@@ -2,7 +2,12 @@
 // vercel.json serves it: the app's addresses get index.html, /privacy and /terms their pages, the same headers, and
 // brotli. Fails when a score or a budget is missed (the gate in .github/workflows/lighthouse.yml).
 //
-//   node tools/lighthouse.mjs [--build] [--out docs/perf/lighthouse-after.json]
+// Each page is measured 3 times and the middle run counts (what Lighthouse CI does). Lighthouse slows the machine's
+// own timings down 4 times, so on a shared GitHub machine one busy moment turns into hundreds of milliseconds of
+// "blocking time" that the page doesn't have: the first run of this gate scored / at 81 with 742 ms of blocking time,
+// and the next run, on the same code, 100 with 61 ms. When a page still misses, its longest tasks are printed.
+//
+//   node tools/lighthouse.mjs [--build] [--runs 3] [--out docs/perf/lighthouse-after.json]
 // Needs Lighthouse (npm install --no-save lighthouse@12.8.2) and Chromium (Playwright's, or CHROME_PATH).
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "node:fs";
@@ -51,19 +56,25 @@ const { default: lighthouse } = await from("lighthouse");
 const chromeLauncher = await from("chrome-launcher");
 const chromePath = process.env.CHROME_PATH || require("playwright").chromium.executablePath();
 const chrome = await chromeLauncher.launch({ chromePath, chromeFlags: ["--headless=new", "--no-sandbox"] });
-const out = {}, fails = [];
+const out = {}, fails = [], RUNS = Math.max(1, +(arg("--runs") || 3));
 for (const page of PAGES){
-  const r = await lighthouse("http://localhost:8300" + page, { port: chrome.port, output: "json", logLevel: "error", formFactor: "mobile" });
-  const lhr = r.lhr, row = { scores: {}, metrics: {} };
+  const runs = [];
+  for (let i = 0; i < RUNS; i++) runs.push((await lighthouse("http://localhost:8300" + page, { port: chrome.port, output: "json", logLevel: "error", formFactor: "mobile" })).lhr);
+  const perf = l => l.categories.performance.score;
+  const lhr = [...runs].sort((a, b) => perf(a) - perf(b))[Math.floor(runs.length / 2)], row = { scores: {}, metrics: {}, runs: runs.map(l => Math.round(perf(l) * 100)) };
+  const before = fails.length;
   for (const [k, min] of Object.entries(SCORES)){ const s = lhr.categories[k].score; row.scores[k] = s; if (s < min) fails.push(page + " " + k + " " + Math.round(s * 100) + " (needs " + Math.round(min * 100) + ")"); }
   for (const [k, max] of Object.entries(BUDGETS)){ const v = lhr.audits[k].numericValue; row.metrics[k] = Math.round(v * 1000) / 1000; if (v > max) fails.push(page + " " + k + " " + Math.round(v * 1000) / 1000 + " (budget " + max + ")"); }
   row.lcpElement = (lhr.audits["largest-contentful-paint-element"]?.details?.items?.[0]?.items?.[0]?.node?.selector) || null;
   row.failedAudits = Object.values(lhr.audits).filter(a => a.score !== null && a.score < 1 && ["accessibility", "best-practices", "seo"].some(c => lhr.categories[c].auditRefs.some(x => x.id === a.id && x.weight > 0))).map(a => a.id);
+  // What held the page up, when it missed: the longest tasks and whose code they ran.
+  if (fails.length > before) row.longTasks = (lhr.audits["long-tasks"]?.details?.items || []).slice(0, 5).map(t => ({ url: t.url, ms: Math.round(t.duration), at: Math.round(t.startTime) }));
   out[page] = row;
-  console.log(page.padEnd(10), Object.entries(row.scores).map(([k, v]) => k + " " + Math.round(v * 100)).join("  "), " LCP " + Math.round(row.metrics["largest-contentful-paint"]) + " ms  CLS " + row.metrics["cumulative-layout-shift"] + "  TBT " + Math.round(row.metrics["total-blocking-time"]) + " ms", row.failedAudits.length ? " [" + row.failedAudits.join(", ") + "]" : "");
+  console.log(page.padEnd(10), Object.entries(row.scores).map(([k, v]) => k + " " + Math.round(v * 100)).join("  "), " LCP " + Math.round(row.metrics["largest-contentful-paint"]) + " ms  CLS " + row.metrics["cumulative-layout-shift"] + "  TBT " + Math.round(row.metrics["total-blocking-time"]) + " ms", " (performance by run: " + row.runs.join(", ") + ")", row.failedAudits.length ? " [" + row.failedAudits.join(", ") + "]" : "");
+  for (const t of row.longTasks || []) console.log("    long task " + t.ms + " ms at " + t.at + " ms: " + t.url);
 }
 await chrome.kill(); server.close();
 const file = arg("--out");
-if (file){ mkdirSync(path.dirname(path.join(ROOT, file)), { recursive: true }); writeFileSync(path.join(ROOT, file), JSON.stringify({ when: new Date().toISOString(), lighthouse: "12.8.2", profile: "mobile (Moto G Power, Slow 4G, CPU 4x)", pages: out }, null, 2) + "\n"); }
+if (file){ mkdirSync(path.dirname(path.join(ROOT, file)), { recursive: true }); writeFileSync(path.join(ROOT, file), JSON.stringify({ when: new Date().toISOString(), lighthouse: "12.8.2", profile: "mobile (Moto G Power, Slow 4G, CPU 4x)", runsPerPage: RUNS, pages: out }, null, 2) + "\n"); }
 if (fails.length){ console.error("\nMissed:\n  " + fails.join("\n  ")); process.exit(1); }
 console.log("\nEvery page meets every score and budget.");

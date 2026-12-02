@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <script>
+/* Opened straight at another page (/me, /archive...): Today stays out of sight until that page is up (app.css). */
+if (!/^\/(index\.html)?$/.test(location.pathname)) document.documentElement.setAttribute("data-route", "opening");
 /* The look you picked (Thread 3's theme.js saves it as es_lookVars: { vars, attrs, classes }), on before the first
    paint. Only tokens.css names, the data-theme/look/card/density/motion attributes and the calm and reduce-motion classes. */
 (function(){ try{
@@ -272,6 +274,11 @@
    has it, else worked out from the list the way the database does. An answer tapped before the app is ready is kept. */
 (function(){ try{
   var h = document.documentElement, D = JSON.parse(document.getElementById("verd-data").textContent), DAY = 864e5, start = Date.parse(D.start + "T00:00:00Z"), now = Date.now();
+  /* Opened straight at another page: its own code starts downloading now, not after the app's file has run
+     (vite.config.js routeChunks). */
+  try{ var R = JSON.parse((document.getElementById("verd-routes") || {}).textContent || "{}"), seg = location.pathname.split("/")[1];
+    if (seg && Object.prototype.hasOwnProperty.call(R, seg)) R[seg].forEach(function(f){ var l = document.createElement("link"); l.rel = "modulepreload"; l.href = f; l.crossOrigin = ""; document.head.appendChild(l); });
+  }catch(e){}
   var get = function(k){ try{ return JSON.parse(localStorage.getItem("es_" + k) || "null"); }catch(e){ return null; } };
   if (get("calm")) h.classList.add("calm");
   if (get("motion") === "reduce") h.classList.add("reduce-motion");

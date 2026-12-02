@@ -66,14 +66,33 @@ registerRoute({ name: "debates", path: "/debates", flag: "FEATURE_DEBATES", titl
   load: () => import("./routes/debates.js") });
 ```
 
-- A route module's default export: `{ mount(root, ctx), unmount() }`. `root` is the route's own `<main>` content
-  element; `ctx` has `{ navigate, backend, flag, emitEvent, toast, params }`.
+- A route module's default export: `{ mount(root, ctx), update?(root, ctx), unmount() }`. `root` is the route's own
+  view element; `update` runs when only the address's `?query` changes. `ctx` (built in `app.js`) has:
+  `backend` (api.js: `rpc`, `user()`, `signedIn()`, `ensureSession()`, `account(force)`, `queue.*`, `outbox`),
+  `flag(name)`, `toast(text)`, `navigate(path)`, `openSheet({ title, sub, build(body, close, api) })`,
+  `menu(title, items)`, `account(force)` (cached 60 s: `{ real, username, avatar, moderator, editor, code, ... }`),
+  `isReal()`, `emitEvent(type, payload)`, `signIn(why)`, `share()` (the share.js module), `askFriend()`,
+  `shareVerdict()`, `openComments(day)`, `report(what, id, label)` (resolves to whether it was sent),
+  `contact({ topic, link, body })`, `openMore()`, `openScope()`, `refreshRail()`, `refreshNav()`.
+- `startRouter`'s `ctx` option is a function that returns ctx (so routes always get the current one).
 - The registrations live in `routes/index.js`. `routes/debates.js` and `routes/friends.js` are stubs that Thread 2
   and Thread 3 replace.
 - Also there: `registerCreate({ space, label, flag, run })` (entries in the contextual `+` sheet),
-  `registerRail({ space, flag, render(el) })` (desktop right rail), and in `tour.js`
-  `registerTourCard({ id, flag, order, title, body })`.
-- Deep links: `/q/<day>` (exists), `/debates`, `/friends`, `/me`, `/settings`, `/archive`, `/privacy`, `/terms`.
+  `registerRail({ space, flag, render(el) })` (desktop right rail, 900 px and wider),
+  `registerMeSection({ order, flag, render(sec, ctx) })` and `registerSettingsSection({ ... })` (cards on Me and
+  Settings, by order: Thread 1's own are 10 to 40 on Me), `registerStart(fn(ctx), { flag })` (runs once after the
+  router starts, for listeners and badges), and in `tour.js` `registerTourCard({ id, flag, order, title, body })`.
+  From `today.js`: `registerTodaySection({ id, order, flag, render(el, ctx) })` (cards below Today's question).
+- With `FEATURE_FRIENDS` on, Me leaves its opinion type, numbers and friends cards to Thread 3 (the friends card
+  becomes a link to `/friends`).
+- Deep links: `/q/<day>` and `/p/<id>` (share pages), `/debates`, `/friends` (and below), `/me`, `/settings`,
+  `/archive` (`?d=<day>` a day's page, `?tab=posts&p=<id>` a post), `/queue` (`?ask=1` opens the form), `/privacy`,
+  `/terms`. Links from before the rebuild, `/?d=<day>` and `/?p=<id>`, are sent to those.
+- Every app address is served `index.html` (vercel.json) and opens offline after one visit (sw.js).
+- Opened straight at its own address, a route's code (`routes/<name>.js`, where `<name>` is the address's first
+  part, and the chunks it imports beyond the app's own file) is preloaded by the page's first script (vite.config.js
+  `routeChunks`), and Today stays hidden (`<html data-route="opening">`) until the router shows the route. Keep a
+  route's module at `routes/<its first path part>.js` to get this.
 
 ## Today's Predict slot (Thread 3)
 
@@ -95,8 +114,53 @@ Migration `supabase/migrations/20261202000200_queue.sql`.
   `queued|promoted|removed`, `upvotes int`, `created_at`, `promoted_for date`) and `public.queue_votes`
   (`item_id`, `user_id`, `created_at`).
 - RPCs: `submit_question(q text, answers text[], topic text)`, `queue_list(lim int, after_upvotes int, after_id bigint)`
-  (cursor pagination), `upvote_question(qid bigint)`, `my_queue()`.
-- Day close: `verd_private.close_day(d date)`, idempotent. At the cutoff that starts day D, the top item with enough
-  qualified upvotes becomes the question for D+1, credited to its asker. Runs lazily from `get_question` and from
-  the pg_cron job `verd-close-day` where pg_cron is on.
+  (cursor pagination: `{ items: [{ id, text, answers, topic, upvotes, rank, asked_by, mine, upvoted, t }], closes_at,
+  runs_on, min_upvotes, voter_days, my_days, can_upvote, total }`), `upvote_question(qid bigint, up boolean)`,
+  `withdraw_question(qid bigint)`, `my_queue()`.
+- Deciding a day: `verd_private.open_day(d date)`, idempotent (`public.queue_days` records each day once). Once day d
+  has started, the top queued item with at least `queue_min_upvotes` (3) upvotes cast before d's cutoff becomes d's
+  own question, credited to its asker, in place of a built-in question only (an editor's pick stays); the built-in
+  one moves to the first free day after the last. It sets the item's `status = 'promoted'` and `promoted_for = d` in
+  one update (Thread 2's trigger emits `question_of_day` from that). Runs from `get_question` and `cast_vote` (the
+  first call of a day decides it) and hourly from pg_cron where it's on. Upvoting needs 3 answered daily questions.
 - Thread 2's Top 10 Questions board reads `queue_list` and the promoted items.
+
+## Early reads and minimums
+
+`app_config.min_world` is 3: the world split shows from 3 answers. The page shows raw counts ("3 of 4 picked …") under
+25 answers ("Early read"), percentages from 25 to 49 ("Early read"), and the verdict from 50. Country, state and city
+keep their minimum of 30.
+
+## Contact inbox
+
+Migration `supabase/migrations/20261202000500_contact.sql`. `send_contact(body text, link text, topic text)` (topics
+`appeal`, `report`, `bug`, `idea`, `privacy`, `other`; 5 to 1000 characters; a link must start `https://` or `/`; 3 a
+day; guests' sessions count). Moderators read `contact_inbox()` and close with `close_contact(mid bigint)`. In the
+app: `ctx.contact({ topic, link, body })`, and Me > Settings > Contact. Appeals (Thread 2) use topic `appeal`.
+
+## Window and document events
+
+- `window` `verd:event` `{ userId, type, payload }` (every emitEvent), `verd:account` (account refreshed),
+  `verd:signedin` (after Google sign-in), `verd:profile` (name, picture, bio or title changed),
+  `verd:metric` `{ name, props }` (Thread 3's metrics listen: `signin_prompt_shown` `{ what }`, `signin_completed`).
+- `document` `verd:voted` `{ day, choice }`, `verd:verdict` `{ day, first, read }` (the split is on screen),
+  `verd:offline` (true or false), `verd:dropped` (a vote the database refused for good), `verd:votes` (answers
+  pulled from the account).
+
+## Profile fields
+
+`set_profile(bio text, title text)` returns `{ bio, title }`: a bio of 1 to 120 characters (the same word filter as
+everything people write) and a title id (shown with the @name to friends). `my_profile()` includes `bio` and `title`.
+Which titles someone may pick is `verd_private.title_ok(uid, t)`: Thread 1 allows the self-description ones; Thread 3
+redefines it to add earned titles.
+
+## Look settings honoured by Thread 1 (Thread 3 writes them)
+
+- `localStorage.es_look`: `haptics` (false turns vibration off), `extras` (order of Today's cards by id: `yesterday`,
+  `queue`, `archive`), `hidden` (ids to leave out), `landing` (`debates` or `friends`: where a fresh open of `/` goes,
+  when that flag is on).
+- `localStorage.es_lookVars` `{ vars, attrs, classes }`, applied in the head before the first paint: `vars` names
+  matching `^--[a-z0-9-]+$`, `attrs` only `data-theme`, `data-look`, `data-card`, `data-density`, `data-motion`,
+  `classes` only `calm` and `reduce-motion`.
+- Calm mode (`es_calm`, `html.calm`) and Reduce motion (`es_motion`, `html.reduce-motion`) are Thread 1's, in Settings >
+  Display. `#xpSlot` (a chip slot in Today's top bar) is Thread 3's.

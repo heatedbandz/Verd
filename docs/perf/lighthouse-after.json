@@ -1,7 +1,8 @@
 {
-  "when": "2026-12-02T08:16:58.477Z",
+  "when": "2026-12-02T12:45:23.504Z",
   "lighthouse": "12.8.2",
   "profile": "mobile (Moto G Power, Slow 4G, CPU 4x)",
+  "runsPerPage": 3,
   "pages": {
     "/": {
       "scores": {
@@ -11,10 +12,15 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 890.333,
+        "largest-contentful-paint": 910.141,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
+      "runs": [
+        100,
+        100,
+        100
+      ],
       "lcpElement": "div#views > section#today > article#qcard > h1#qText",
       "failedAudits": []
     },
@@ -26,11 +32,16 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 838.774,
+        "largest-contentful-paint": 1597.93,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
-      "lcpElement": "div#views > section#today > article#qcard > h1#qText",
+      "runs": [
+        100,
+        100,
+        100
+      ],
+      "lcpElement": "div.page > section.sec > div.ring > div.ring-t",
       "failedAudits": []
     },
     "/archive": {
@@ -41,11 +52,16 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 863.508,
+        "largest-contentful-paint": 1637.494,
         "cumulative-layout-shift": 0,
-        "total-blocking-time": 0
+        "total-blocking-time": 53
       },
-      "lcpElement": "div#views > section#today > article#qcard > h1#qText",
+      "runs": [
+        100,
+        98,
+        100
+      ],
+      "lcpElement": "ol.arc > li > a.arc-item > p.arc-q",
       "failedAudits": []
     },
     "/privacy": {
@@ -56,10 +72,15 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 763.188,
+        "largest-contentful-paint": 762.542,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
+      "runs": [
+        100,
+        100,
+        100
+      ],
       "lcpElement": "body > main#main > ul > li",
       "failedAudits": []
     }
