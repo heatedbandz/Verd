@@ -1,0 +1,108 @@
+{
+  "when": "2026-12-02T13:16:29.420Z",
+  "lighthouse": "12.8.2",
+  "profile": "mobile (Moto G Power, Slow 4G, CPU 4x)",
+  "runsPerPage": 3,
+  "pages": {
+    "/": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 850.306,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 1
+      },
+      "runs": [
+        100,
+        100,
+        100
+      ],
+      "lcpElement": "div#views > section#today > article#qcard > h1#qText",
+      "failedAudits": []
+    },
+    "/me": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 1584.63,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0
+      },
+      "runs": [
+        100,
+        100,
+        100
+      ],
+      "lcpElement": "div.page > section.sec > div.ring > div.ring-t",
+      "failedAudits": []
+    },
+    "/archive": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 1575.619,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0
+      },
+      "runs": [
+        100,
+        100,
+        100
+      ],
+      "lcpElement": "ol.arc > li > a.arc-item > p.arc-q",
+      "failedAudits": []
+    },
+    "/settings": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 1563.661,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0
+      },
+      "runs": [
+        100,
+        100,
+        100
+      ],
+      "lcpElement": "section.view > div.page > section#place > p",
+      "failedAudits": []
+    },
+    "/privacy": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 773.436,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0
+      },
+      "runs": [
+        100,
+        100,
+        100
+      ],
+      "lcpElement": "body > main#main > ul > li",
+      "failedAudits": []
+    }
+  }
+}

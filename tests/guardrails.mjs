@@ -36,7 +36,7 @@ test("error reports: the build says which deployment sent them, and nothing abou
   // The live site has a vercel.app address too, so the address can't tell production from a preview.
   assert.doesNotMatch(read('errors.js'), /location\.hostname/, 'errors.js');
   assert.match(read('vite.config.js'), /"import\.meta\.env\.VITE_VERCEL_ENV": JSON\.stringify\(process\.env\.VERCEL_ENV \|\| "local"\)/);
-  assert.match(read('app.js'), /startErrors\(CONFIG\.sentryDsn, ENV\.VITE_RELEASE \|\| undefined, ENV\.VITE_VERCEL_ENV \|\| undefined\)/);
+  assert.match(read('app.js'), /startErrors\(CONFIG\.sentryDsn, CONFIG\.release \|\| undefined, CONFIG\.env\)/);
   globalThis.location ??= new URL('https://verd-nine.vercel.app/');
   const { scrub } = await import('../errors.js');
   const event = scrub({

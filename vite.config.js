@@ -5,6 +5,7 @@
 import { defineConfig, loadEnv } from "vite";
 import { cpSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { dayAt, dayDate, questionFor } from "./core.js";
 
 // A preview, a branch or a copy on someone's computer never talks to the live database: only Vercel's production
 // build of main may name it. Previews use the separate test project. And the page only ever gets the publishable
@@ -24,12 +25,12 @@ export function guard(env, target = process.env.VERCEL_ENV || "local"){   // pro
 // The settings the page may get, by their whole names. Vercel also hands every build VITE_VERCEL_ values about
 // itself (the branch's address, the commit message, the GitHub account that pushed it), and app.js reads its
 // settings as one object, so any name let through here ends up in the page for anyone to read.
-export const ENV_NAMES = ["VITE_SUPABASE_URL", "VITE_SUPABASE_KEY", "VITE_SITE_URL", "VITE_SENTRY_DSN", "VITE_GA_ID", "VITE_TURNSTILE_SITE_KEY"];
+export const ENV_NAMES = ["VITE_SUPABASE_URL", "VITE_SUPABASE_KEY", "VITE_SITE_URL", "VITE_SENTRY_DSN", "VITE_GA_ID", "VITE_TURNSTILE_SITE_KEY", "VITE_FEATURE_DEBATES", "VITE_FEATURE_FRIENDS"];
 
 // Linked by their plain names, so they're copied as they are. moved.html is where Verd's old address sends people
 // on their way in (it has its own rules for what it may load, in the page). og/ holds the picture chat apps show
 // for Verd's address and invite links (tools/make-og.mjs).
-const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js", "moved.html", "moved.js", "og"];
+const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js", "moved.html", "moved.js", "og", "privacy.html", "terms.html", "legal.css"];
 
 // index.html's link-preview tags need whole addresses, so they name the live site. A build that knows its own public
 // address puts that in their place: the one share links use (VITE_SITE_URL), or for the production build Vercel's
@@ -77,13 +78,53 @@ function verdNames(){
     }
   };
 }
+// The first paint: tokens.css and app.css go into the page itself (no stylesheet request before the question shows),
+// and the question for the day of the build is written into the h1 and the answers, so the page has its question
+// with no script at all (search engines, slow phones). index.html's first script checks the day: a page built
+// yesterday still shows today's question. The database's address gets a preconnect.
+export function firstPaint(html, env, now = Date.now()){
+  const css = f => readFileSync(new URL("./" + f, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, "\n").trim();
+  html = html.replace(/<link rel="stylesheet" href="\/([\w-]+\.css)" data-inline>\n?/g, (_, f) => "<style>" + css(f) + "</style>\n");
+  const sb = env.VITE_SUPABASE_URL ? new URL(env.VITE_SUPABASE_URL).origin : "";
+  html = html.replace("<!-- verd:preconnect -->", sb ? '<link rel="preconnect" href="' + sb + '" crossorigin>' : "");
+  const data = JSON.parse(/<script type="application\/json" id="verd-data">([\s\S]*?)<\/script>/.exec(html)[1]);
+  const rows = Object.fromEntries(data.questions.map((q, i) => [i, q]));
+  const n = dayAt(now, data.start), q = questionFor(n, rows), day = dayDate(n, data.start);
+  if (!q) return html;
+  const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  html = html.replace(/<h1 class="q" id="qText">[^<]*<\/h1>/, '<h1 class="q' + (q[0].length > 90 ? " q-long" : q[0].length > 55 ? " q-mid" : "") + '" id="qText" data-day="' + day + '">' + esc(q[0]) + "</h1>")
+    .replace(/<p class="kicker" id="qNo">[^<]*<\/p>/, '<p class="kicker" id="qNo">Today\'s question · No. ' + (n + 1) + "</p>")
+    .replace(/(<div class="answers" id="answers"[^>]*>)[\s\S]*?(<\/div>\n\s*<div id="predictSlot")/, (_, a, b) => a.replace('class="answers"', 'class="answers' + (q[1].length > 2 ? " answers-many" : "") + '"') +
+      q[1].map((x, i) => '<button class="ans ans-' + "abcd"[i] + '" type="button" data-i="' + i + '" aria-label="' + esc(x + ". " + q[0]) + '"><span class="ans-fill"></span><span class="ans-label">' + esc(x) + '</span><span class="ans-val"></span></button>').join("") + b);
+  return html;
+}
+function verdFirstPaint(env){
+  return { name: "verd-first-paint", apply: "build", transformIndexHtml: { order: "pre", handler: html => firstPaint(html, env) } };
+}
+// A page opened straight at its own address (/me, /archive...): the page's first script preloads that page's code,
+// and whatever it needs beyond the app's own file, from this list, so it doesn't wait for the app's file to run
+// first. Keyed by the address's first part, which is the route module's name.
+export function routeChunks(bundle){
+  const chunks = Object.values(bundle || {}).filter(c => c.type === "chunk"), entry = chunks.find(c => c.isEntry);
+  if (!entry) return {};
+  const have = new Set([entry.fileName, ...entry.imports]), out = {};
+  for (const c of chunks){
+    const m = c.isDynamicEntry && /\/routes\/([a-z]+)\.js$/.exec(c.facadeModuleId || "");
+    if (!m || m[1] === "index") continue;
+    const files = [], walk = f => { if (have.has(f) || files.includes(f)) return; files.push(f); ((bundle[f] && bundle[f].imports) || []).forEach(walk); };
+    walk(c.fileName);
+    out[m[1]] = files.map(f => "/" + f);
+  }
+  return out;
+}
 function verdSite(env){
   return {
     name: "verd-site",
     apply: "build",
     transformIndexHtml: {
       order: "post",
-      handler: html => html.replace(/<link\s+(?:vite-ignore(?:="")?\s+)?rel=/g, "<link rel=")
+      handler: (html, ctx) => html.replace(/<link\s+(?:vite-ignore(?:="")?\s+)?rel=/g, "<link rel=")
+        .replace('<script type="application/json" id="verd-data">', () => '<script type="application/json" id="verd-routes">' + JSON.stringify(routeChunks(ctx && ctx.bundle)) + '</script>\n<script type="application/json" id="verd-data">')
         .replace("<head>\n", '<head>\n<meta http-equiv="Content-Security-Policy" content="' + policy(html, env) + '">\n')
         .replaceAll('content="' + LIVE_SITE, 'content="' + siteOf(env))
     },
@@ -97,7 +138,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ENV_NAMES);   // .env files, with the host's own variables first
   if (mode !== "development") guard(env);
   return {
-    base: "./",
+    base: "/",
     envPrefix: ENV_NAMES,   // Vite matches each as a beginning, so whole names are the narrowest it takes
     // Error reports name the version they came from: the commit Vercel built.
     // On Vercel, days have share pages with preview pictures (api/share.js, api/og.js).
@@ -106,7 +147,7 @@ export default defineConfig(({ mode }) => {
       "import.meta.env.VITE_SHARE_PAGES": JSON.stringify(process.env.VERCEL === "1" ? "1" : "") },
     publicDir: false,
     build: { outDir: "dist", target: "es2022", modulePreload: { polyfill: false }, sourcemap: true, assetsInlineLimit: 0 },
-    plugins: [verdNames(), verdSite(env)]
+    plugins: [verdFirstPaint(env), verdNames(), verdSite(env)]
   };
 });
 

@@ -153,23 +153,23 @@ test('today stays hidden until you vote, then shows only above the minimum', asy
   assert.equal(afterVote.country.counts, null, 'country split shown below 30');
 });
 
-test('splits roll in only at the minimum: world 10, country/state/city 30', async () => {
+test('splits roll in only at the minimum: world 3 (early reads), country/state/city 30', async () => {
   const d = older;   // past day: visible to everyone, so only the minimums matter
-  await crowd(d, 9, 0, 'FR', 'ile-de-france', 'paris');
+  await crowd(d, 2, 0, 'FR', 'ile-de-france', 'paris');
   let r = await results('anon', null, d, 2, 'FR', 'Île-de-France', 'Paris');
-  assert.equal(r.world.counts, null, 'world shown at 9');
+  assert.equal(r.world.counts, null, 'world hidden at 2');
   await crowd(d, 1, 1, 'FR', 'ile-de-france', 'paris');
   r = await results('anon', null, d, 2, 'FR', 'Ile-de-France', 'Paris');
-  assert.deepEqual(r.world.counts, [9, 1], 'world at 10');
-  assert.equal(r.country.counts, null, 'country at 10');
-  await crowd(d, 20, 1, 'FR', 'ile-de-france', 'paris');
+  assert.deepEqual(r.world.counts, [2, 1], 'world at 3');
+  assert.equal(r.country.counts, null, 'country at 3');
+  await crowd(d, 27, 1, 'FR', 'ile-de-france', 'paris');
   r = await results('anon', null, d, 2, 'FR', 'ile-de-france', 'paris');
-  assert.deepEqual(r.country.counts, [9, 21], 'country at 30');
+  assert.deepEqual(r.country.counts, [2, 28], 'country at 30');
   r = await results('anon', null, d, 2, 'FR', 'Île-de-France', 'Paris');
   assert.deepEqual(r.state, { n: 0, counts: null }, 'a differently spelled state is a different place');
   r = await results('anon', null, d, 2, 'FR', '  ILE-DE-FRANCE ', ' PARIS ');
-  assert.deepEqual(r.state.counts, [9, 21], 'state key is normalised');
-  assert.deepEqual(r.city.counts, [9, 21]);
+  assert.deepEqual(r.state.counts, [2, 28], 'state key is normalised');
+  assert.deepEqual(r.city.counts, [2, 28]);
   r = await results('anon', null, d, 2, 'FR', null, 'paris');
   assert.equal(r.city, null, 'city without a state is never looked up');
 });
