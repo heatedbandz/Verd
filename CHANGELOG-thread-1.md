@@ -35,9 +35,10 @@ Lighthouse 12.8.2, mobile, the middle of 3 runs a page (`docs/perf/lighthouse-af
 
 | Page | Performance | Accessibility | Best practices | SEO | LCP (simulated) | TBT |
 |---|---|---|---|---|---|---|
-| `/` | 100 | 100 | 100 | 100 | 0.91 s | 0 ms |
-| `/me` | 100 | 100 | 100 | 100 | 1.60 s | 0 ms |
-| `/archive` | 100 | 100 | 100 | 100 | 1.64 s | 53 ms |
+| `/` | 100 | 100 | 100 | 100 | 0.86 s | 0 ms |
+| `/me` | 100 | 100 | 100 | 100 | 1.58 s | 7 ms |
+| `/archive` | 100 | 100 | 100 | 100 | 1.62 s | 0 ms |
+| `/settings` | 100 | 100 | 100 | 100 | 1.62 s | 0 ms |
 | `/privacy` | 100 | 100 | 100 | 100 | 0.76 s | 0 ms |
 
 Load test (`tests/load.mjs`, `docs/perf/load-thread-1.json`): 4,000 calls, 16 at a time, against a day with 20,000
@@ -265,7 +266,7 @@ Table `public.events (id, user_id, type, payload, created_at)`; payloads are JSO
 | `node --test tests/first-paint.test.mjs` | the question and answers in the HTML for every day of the schedule, inline styles, route preloads | 4 pass |
 | `node --test tests/core.test.mjs` | day logic, counts, the Los Angeles clock against `Intl` hourly 2026–2032 | 21 pass |
 | `node tests/load.mjs` | p95 of every call under 200 ms | 66 ms overall |
-| `node tools/lighthouse.mjs --build` | Lighthouse scores and budgets | 100 × 4 on 4 pages |
+| `node tools/lighthouse.mjs --build` | Lighthouse scores and budgets | 100 × 4 on 5 pages |
 | also | `db.test.mjs` (38), `db-v2.test.mjs` (29), `migrations.test.mjs` (3), `contrast.mjs` (8), `guardrails.mjs` (4), `unfurl.mjs` (7), `e2e-move.mjs` (5), `e2e-errors.mjs` (1) | all pass |
 
 Retired, because the screens they drove are gone (what they promised is covered above): `e2e-v2`, `e2e-live`,

@@ -1,5 +1,5 @@
 {
-  "when": "2026-12-02T12:45:23.504Z",
+  "when": "2026-12-02T13:09:55.481Z",
   "lighthouse": "12.8.2",
   "profile": "mobile (Moto G Power, Slow 4G, CPU 4x)",
   "runsPerPage": 3,
@@ -12,7 +12,7 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 910.141,
+        "largest-contentful-paint": 863.885,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
@@ -32,9 +32,9 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 1597.93,
+        "largest-contentful-paint": 1578.169,
         "cumulative-layout-shift": 0,
-        "total-blocking-time": 0
+        "total-blocking-time": 7
       },
       "runs": [
         100,
@@ -52,16 +52,36 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 1637.494,
+        "largest-contentful-paint": 1616.422,
         "cumulative-layout-shift": 0,
-        "total-blocking-time": 53
+        "total-blocking-time": 0
       },
       "runs": [
         100,
-        98,
+        100,
         100
       ],
       "lcpElement": "ol.arc > li > a.arc-item > p.arc-q",
+      "failedAudits": []
+    },
+    "/settings": {
+      "scores": {
+        "performance": 1,
+        "accessibility": 1,
+        "best-practices": 1,
+        "seo": 1
+      },
+      "metrics": {
+        "largest-contentful-paint": 1621.981,
+        "cumulative-layout-shift": 0,
+        "total-blocking-time": 0
+      },
+      "runs": [
+        100,
+        100,
+        100
+      ],
+      "lcpElement": "section.view > div.page > section#place > p",
       "failedAudits": []
     },
     "/privacy": {
@@ -72,7 +92,7 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 762.542,
+        "largest-contentful-paint": 763.356,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
