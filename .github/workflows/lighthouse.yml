@@ -1,5 +1,5 @@
 name: Page speed gate
-# Builds the site and runs Lighthouse (mobile: Moto G Power, Slow 4G, CPU 4x) on Today, Me, Past verdicts and Privacy,
+# Builds the site and runs Lighthouse (mobile: Moto G Power, Slow 4G, CPU 4x) on Today, Me, Past verdicts, Settings and Privacy,
 # served the way vercel.json serves them (tools/lighthouse.mjs), 3 runs a page with the middle one counting (a single
 # run on a shared GitHub machine can be slowed by the machine). Fails when any page scores under 90 for performance
 # or under 95 for accessibility, best practices or SEO, or misses a budget: LCP 1.8 s, CLS 0.02, total blocking 150 ms.

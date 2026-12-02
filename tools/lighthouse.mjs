@@ -24,7 +24,7 @@ if (process.argv.includes("--build")) execSync("npm run build", { cwd: ROOT, std
 // The budgets (Thread 1): scores, and the page's own numbers.
 const SCORES = { performance: 0.9, accessibility: 0.95, "best-practices": 0.95, seo: 0.95 };
 const BUDGETS = { "largest-contentful-paint": 1800, "cumulative-layout-shift": 0.02, "total-blocking-time": 150 };
-const PAGES = ["/", "/me", "/archive", "/privacy"];
+const PAGES = (arg("--pages") || "/,/me,/archive,/settings,/privacy").split(",");
 
 const vercel = JSON.parse(readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
 const security = vercel.headers.find(h => h.source.startsWith("/((?!api")).headers;
