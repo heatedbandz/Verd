@@ -1,0 +1,18 @@
+/* Privacy and Terms: plain pages, no script. Verd's navy in both system themes, like the app. */
+:root{color-scheme:dark;--bg:#07101f;--ink:#f3f6fb;--muted:#b2bfd4;--accent:#3fe39a;--line:rgba(255,255,255,.1)}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 1rem/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+a:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
+.skip{position:absolute;left:16px;top:-100px}.skip:focus{top:12px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:720px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-left))}
+.brand{color:var(--ink);font-weight:850;font-size:1.5rem;letter-spacing:-.035em;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+.top nav{display:flex;gap:16px}.top nav a{min-height:44px;display:inline-flex;align-items:center;color:var(--muted);text-decoration:none}.top nav a[aria-current]{color:var(--ink);font-weight:700}
+.legal{max-width:720px;margin:0 auto;padding:8px max(16px,env(safe-area-inset-left)) 64px}
+h1{font-size:2rem;line-height:1.1;letter-spacing:-.035em;margin:16px 0 4px}
+h2{font-size:1.25rem;letter-spacing:-.01em;margin:32px 0 8px}
+p,li{color:var(--muted)}b{color:var(--ink)}
+ul{padding-left:20px}li{margin:6px 0}
+.updated{font-size:.875rem;margin:0 0 24px}
+.back{margin-top:40px;padding-top:24px;border-top:1px solid var(--line)}
