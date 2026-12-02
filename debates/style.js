@@ -21,10 +21,11 @@ export const CSS = `
 .db-search input{width:100%;min-height:var(--tap);padding:0 var(--space-4) 0 var(--space-10);border-radius:var(--radius-pill);border:1px solid var(--color-card-edge);background:var(--color-surface-2);font-size:var(--font-size-base)}
 .db-search input::placeholder{color:var(--color-ink-faint)}
 .db-search svg{position:absolute;left:var(--space-4);top:50%;width:var(--space-5);height:var(--space-5);transform:translateY(-50%);stroke:var(--color-ink-faint);fill:none;stroke-width:2}
-.db-tabs{display:flex;gap:var(--space-2);width:100%;overflow-x:auto;scrollbar-width:none}
+.db-tabs{display:flex;gap:var(--space-1);width:100%;overflow-x:auto;scrollbar-width:none}
 .db-tabs::-webkit-scrollbar{display:none}
-.db-tab{display:inline-flex;align-items:center;min-height:var(--tap);padding:0 var(--space-4);border-radius:var(--radius-pill);color:var(--color-ink-muted);text-decoration:none;font-weight:var(--font-weight-medium);font-size:var(--font-size-md);white-space:nowrap}
+.db-tab{display:inline-flex;align-items:center;min-height:var(--tap);padding:0 var(--space-3);border-radius:var(--radius-pill);color:var(--color-ink-muted);text-decoration:none;font-weight:var(--font-weight-medium);font-size:var(--font-size-md);white-space:nowrap}
 .db-tab[aria-current="page"]{background:var(--color-surface-2);color:var(--color-ink)}
+@media (min-width:768px){.db-tabs{gap:var(--space-2)}.db-tab{padding:0 var(--space-4)}}
 
 /* Filter chips */
 .db-chips{display:flex;gap:var(--space-2);overflow-x:auto;padding:var(--space-1) 0 var(--space-3);scrollbar-width:none;margin:0 calc(-1 * var(--gutter));padding-inline:var(--gutter)}

@@ -68,6 +68,8 @@ function splitBar(a, b, d){
 const plural = (k, one, many) => k + " " + (k === 1 ? one : many);
 function friendly(e){
   const m = String((e && e.message) || "");
+  // The database doesn't have Debates yet (its setup hasn't been run): say so plainly, not "check your connection".
+  if (e && (e.status === 404 || e.code === "PGRST202" || /could not find the function/i.test(m))) return "Debates are being set up. Check back soon.";
   if (/^blocked:(\w+)/.test(m)) return HELP[m.split(":")[1]] || HELP.blocked_terms;
   if (/^slow:(\d+)/.test(m)) return `This debate is getting a rush of new accounts, so posting is slowed. Try again in ${m.split(":")[1]} seconds.`;
   if (/sign in/.test(m)) return "Save your progress with Google sign-in on Me to write in Debates.";

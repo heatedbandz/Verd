@@ -12,7 +12,7 @@
 // not-found screen, and its code is never downloaded (see router.js).
 
 export const FLAGS = Object.freeze({
-  FEATURE_DEBATES: false,   // Thread 2: the public arena, ranks, Top 10
+  FEATURE_DEBATES: true,    // Thread 2: the public arena, ranks, Top 10 (on since its checks passed: CHANGELOG-thread-2.md)
   FEATURE_FRIENDS: false    // Thread 3: private asks, rewards, customization
 });
 
