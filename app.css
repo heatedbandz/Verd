@@ -260,7 +260,7 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.4}
 .search .i{position:absolute;left:var(--space-4);top:50%;transform:translateY(-50%);color:var(--color-ink-faint);pointer-events:none}
 .search .input{padding-left:48px}
 .arc{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}
-.arc-item{display:block;padding:var(--space-4);border-radius:var(--radius-card);background:var(--color-surface);border:1px solid var(--color-card-edge);color:var(--color-ink);text-decoration:none;content-visibility:auto;contain-intrinsic-size:auto 150px}
+.arc-item{display:block;padding:var(--space-4);border-radius:var(--radius-card);background:var(--color-surface);border:1px solid var(--color-card-edge);color:var(--color-ink);text-decoration:none}
 .is-focus .arc-item{border-color:var(--color-accent);box-shadow:0 0 0 1px var(--color-accent)}
 .arc-d{margin:0 0 var(--space-1);color:var(--color-ink-muted);font-size:var(--font-size-sm)}
 .arc-q{margin:0 0 var(--space-3);font-size:var(--font-size-lg);font-weight:var(--font-weight-bold);line-height:1.25}
