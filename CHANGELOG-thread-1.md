@@ -35,11 +35,11 @@ Lighthouse 12.8.2, mobile, the middle of 3 runs a page (`docs/perf/lighthouse-af
 
 | Page | Performance | Accessibility | Best practices | SEO | LCP (simulated) | TBT |
 |---|---|---|---|---|---|---|
-| `/` | 100 | 100 | 100 | 100 | 0.86 s | 0 ms |
-| `/me` | 100 | 100 | 100 | 100 | 1.58 s | 7 ms |
-| `/archive` | 100 | 100 | 100 | 100 | 1.62 s | 0 ms |
-| `/settings` | 100 | 100 | 100 | 100 | 1.62 s | 0 ms |
-| `/privacy` | 100 | 100 | 100 | 100 | 0.76 s | 0 ms |
+| `/` | 100 | 100 | 100 | 100 | 0.85 s | 1 ms |
+| `/me` | 100 | 100 | 100 | 100 | 1.58 s | 0 ms |
+| `/archive` | 100 | 100 | 100 | 100 | 1.58 s | 0 ms |
+| `/settings` | 100 | 100 | 100 | 100 | 1.56 s | 0 ms |
+| `/privacy` | 100 | 100 | 100 | 100 | 0.77 s | 0 ms |
 
 Load test (`tests/load.mjs`, `docs/perf/load-thread-1.json`): 4,000 calls, 16 at a time, against a day with 20,000
 answers and 300 queued questions. p95: `get_results` 52 ms, `cast_vote` 80 ms, `get_question` 20 ms, `queue_list`
@@ -57,6 +57,9 @@ p75 of each in Settings > Moderation once the migrations are live.
   (296 ms). When the database has a different question for the day (one the queue promoted), it is swapped in place.
 - *AVIF/WebP*: Verd shows no photos on Today; icons are inline SVG. Link-preview pictures stay PNG (`api/og.js`),
   the format link previews read everywhere.
+- *LCP on Me, Past verdicts and Settings*: the 1.8 s budget is Today's (the question as the largest paint), and the
+  gate holds Today and Privacy to it. Those three pages show once their own code has arrived and run (1.5–1.6 s
+  here, up to 1.8 s on GitHub's slower machines), so the gate holds them to the brief's hard limit, 2.5 s.
 - *Virtualized lists*: Past verdicts and the queue load 20 at a time by cursor and fetch the next page when the reader
   is 70% of a screen from the end, rather than recycling rows; neither list holds more than a few hundred rows.
 
