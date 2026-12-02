@@ -23,6 +23,8 @@ img,svg{display:block}
 .shell{min-height:100dvh}
 .main{display:block;padding:calc(var(--safe-t) + var(--space-3)) var(--gutter) var(--clear-nav);max-width:calc(var(--content-w) + 2 * var(--space-4));margin:0 auto;outline:none}
 .view{display:block;animation:none}
+/* Opened straight at another page (/me, /archive...): Today stays out of sight until that page is up, so it never flashes first. */
+[data-route="opening"] #today{display:none}
 .rail{display:none}
 html[data-vt="fwd"]::view-transition-old(root){animation:var(--motion-duration) var(--ease-out) both vt-out-l}
 html[data-vt="fwd"]::view-transition-new(root){animation:var(--motion-duration) var(--ease-out) both vt-in-r}

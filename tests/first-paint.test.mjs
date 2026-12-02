@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { firstPaint } from '../vite.config.js';
+import { firstPaint, routeChunks } from '../vite.config.js';
 import { dayAt, dayDate, questionFor } from '../core.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -43,4 +43,17 @@ test('styles are inline and nothing blocks the first paint', () => {
   assert.match(out, /<link rel="preconnect" href="https:\/\/example-test\.supabase\.co" crossorigin>/);
   assert.doesNotMatch(out, /<script(?![^>]*(type="module"|type="application\/json"))[^>]*\ssrc=/, 'no classic script with a src');
   assert.equal(firstPaint(html, {}, at('2026-12-02')).includes('preconnect" href="http'), false, 'no database, no preconnect');
+});
+
+test('a page opened at its own address gets its code and what it needs beyond the app file, and nothing else', () => {
+  const bundle = {
+    'assets/index-a.js': { type: 'chunk', fileName: 'assets/index-a.js', isEntry: true, imports: ['assets/util-b.js'] },
+    'assets/util-b.js': { type: 'chunk', fileName: 'assets/util-b.js', imports: [] },
+    'assets/me-c.js': { type: 'chunk', fileName: 'assets/me-c.js', isDynamicEntry: true, facadeModuleId: '/x/routes/me.js', imports: ['assets/util-b.js', 'assets/share-d.js'] },
+    'assets/share-d.js': { type: 'chunk', fileName: 'assets/share-d.js', isDynamicEntry: true, facadeModuleId: '/x/share.js', imports: ['assets/util-b.js'] },
+    'assets/archive-e.js': { type: 'chunk', fileName: 'assets/archive-e.js', isDynamicEntry: true, facadeModuleId: '/x/routes/archive.js', imports: [] },
+    'assets/app.css': { type: 'asset', fileName: 'assets/app.css' }
+  };
+  assert.deepEqual(routeChunks(bundle), { me: ['/assets/me-c.js', '/assets/share-d.js'], archive: ['/assets/archive-e.js'] });
+  assert.deepEqual(routeChunks(undefined), {});
 });
