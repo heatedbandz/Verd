@@ -1,6 +1,7 @@
 name: Page speed gate
 # Builds the site and runs Lighthouse (mobile: Moto G Power, Slow 4G, CPU 4x) on Today, Me, Past verdicts and Privacy,
-# served the way vercel.json serves them (tools/lighthouse.mjs). Fails when any page scores under 90 for performance
+# served the way vercel.json serves them (tools/lighthouse.mjs), 3 runs a page with the middle one counting (a single
+# run on a shared GitHub machine can be slowed by the machine). Fails when any page scores under 90 for performance
 # or under 95 for accessibility, best practices or SEO, or misses a budget: LCP 1.8 s, CLS 0.02, total blocking 150 ms.
 # Also checks the JavaScript a first visit downloads stays under 150 KB gzipped. No database: the build runs alone.
 on:
@@ -16,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund

@@ -1,7 +1,8 @@
 {
-  "when": "2026-12-02T08:24:46.930Z",
+  "when": "2026-12-02T12:45:23.504Z",
   "lighthouse": "12.8.2",
   "profile": "mobile (Moto G Power, Slow 4G, CPU 4x)",
+  "runsPerPage": 3,
   "pages": {
     "/": {
       "scores": {
@@ -11,10 +12,15 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 1106.908,
+        "largest-contentful-paint": 910.141,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
+      "runs": [
+        100,
+        100,
+        100
+      ],
       "lcpElement": "div#views > section#today > article#qcard > h1#qText",
       "failedAudits": []
     },
@@ -26,10 +32,15 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 1566.269,
+        "largest-contentful-paint": 1597.93,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
+      "runs": [
+        100,
+        100,
+        100
+      ],
       "lcpElement": "div.page > section.sec > div.ring > div.ring-t",
       "failedAudits": []
     },
@@ -41,10 +52,15 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 1573.646,
+        "largest-contentful-paint": 1637.494,
         "cumulative-layout-shift": 0,
-        "total-blocking-time": 0
+        "total-blocking-time": 53
       },
+      "runs": [
+        100,
+        98,
+        100
+      ],
       "lcpElement": "ol.arc > li > a.arc-item > p.arc-q",
       "failedAudits": []
     },
@@ -56,10 +72,15 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 763.824,
+        "largest-contentful-paint": 762.542,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
+      "runs": [
+        100,
+        100,
+        100
+      ],
       "lcpElement": "body > main#main > ul > li",
       "failedAudits": []
     }
