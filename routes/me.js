@@ -1,0 +1,245 @@
+// Me: who you are on Verd, your opinion type, your numbers (only the ones you have), your week, and your friends.
+// No zeros and no dashes: a number shows once there's something to count. A guest sees what signing in keeps, with
+// the plain warning that clearing this browser loses it.
+import { el, store, toast, icon, pluralize } from "../util.js";
+import { sectionsFor } from "../router.js";
+import { S, profileStats, recapData, streakShown, streakNow, streakState, answeredDays, under13, dayKey, qFor, cleanName } from "../state.js";
+import { streakNote } from "../core.js";
+
+const TITLES = { night_owl: "Night owl", early_bird: "Early bird", hot_takes: "Hot takes", fence_sitter: "Fence sitter", devils_advocate: "Devil's advocate",
+  optimist: "Optimist", realist: "Realist", question_asker: "Question asker" };
+const TYPE_LINE = { "Rare thinker": "You often pick what few others pick.", "Free thinker": "You side with most people about half the time.", "Mainstream": "You usually pick what most people pick." };
+const UNLOCK = 3;
+
+let root = null, ctx = null, acct = null, friends = null, drawing = 0;
+const on = () => root && root.isConnected && !root.closest("[hidden]");
+const redraw = () => { if (on()) draw(); };
+for (const e of ["verd:account", "verd:signedin", "verd:profile", "verd:votes", "verd:verdict"]) { addEventListener(e, redraw); document.addEventListener(e, redraw); }
+
+export default {
+  mount(r, c){ root = r; ctx = c; draw(); },
+  update(r, c){ root = r; ctx = c; draw(); },
+  unmount(){ root = null; }
+};
+
+async function draw(){
+  const me = ++drawing, b = ctx.backend, live = b.mode === "live";
+  acct = live && b.signedIn() ? await ctx.account() : null;
+  if (me !== drawing || !root) return;
+  const page = el("div", "page");
+  const head = el("header", "page-head"); head.append(el("h1", "", "Me"));
+  const gear = el("a", "icon-btn"); gear.href = "/settings"; gear.dataset.route = ""; gear.setAttribute("aria-label", "Settings"); gear.innerHTML = icon("gear");
+  head.append(gear); page.append(head);
+  const parts = [
+    { order: 10, render: profile },
+    { order: 20, render: opinionType },
+    { order: 30, render: numbers },
+    { order: 35, render: week },
+    { order: 40, render: friendsSection },
+    ...sectionsFor("me")
+  ].sort((x, y) => x.order - y.order);
+  for (const p of parts){ const sec = el("section", "sec"); try{ if (await p.render(sec, ctx) !== false && sec.childNodes.length) page.append(sec); }catch{} }
+  const foot = el("a", "tlink-card"); foot.href = "/settings"; foot.dataset.route = "";
+  foot.innerHTML = icon("gear") + "<span><b>Settings</b><small>Your place, calm mode, privacy, your account, contact</small></span>" + icon("right");
+  page.append(foot);
+  if (me === drawing && root) root.replaceChildren(page);
+}
+
+// ---------- You ----------
+function profile(sec){
+  const real = !!(acct && acct.real), b = ctx.backend;
+  const top = el("div", "prof"), face = el("span", "face");
+  if (acct && acct.avatar) face.textContent = acct.avatar; else face.innerHTML = icon("user");
+  face.setAttribute("aria-hidden", "true");
+  const t = el("div", "prof-t");
+  t.append(el("p", "prof-name", real && acct.username ? "@" + acct.username : real ? "Signed in" : "Guest"));
+  t.append(el("p", "prof-sub", real ? (acct.title && TITLES[acct.title] ? TITLES[acct.title] + " · " : "") + "Signed in with Google" : b.mode === "live" ? "Playing as a guest" : "On this browser"));
+  if (real && acct.bio) t.append(el("p", "prof-bio", acct.bio));
+  top.append(face, t); sec.append(top);
+  if (b.mode !== "live") { sec.append(el("p", "", "This copy of Verd isn't connected to its database, so your answers stay on this browser.")); return; }
+  if (!real && !under13()){
+    const w = el("div", "warn");
+    w.append(el("b", "", "Save your streak so you keep it on every device. "), "As a guest, clearing this browser or switching phones loses your " +
+      (answeredDays() ? pluralize(answeredDays(), "answer", "answers") + " and your streak." : "streak."));
+    const go = el("button", "btn btn-google btn-wide"); go.type = "button"; go.innerHTML = icon("user") + "<span>Continue with Google</span>"; go.onclick = () => ctx.signIn("me");
+    sec.append(w, go, el("p", "note", "Your name and email are never shown on Verd."));
+    return;
+  }
+  if (real && !acct.username){
+    const go = el("button", "btn btn-primary btn-wide", "Get my @name"); go.type = "button";
+    go.onclick = () => import("../signin.js").then(m => m.nameSheet(ctx, acct));
+    sec.append(el("p", "", "Pick an @name so friends can find and add you."), go);
+    return;
+  }
+  if (real){
+    const row = el("div", "row-actions"), edit = el("button", "btn btn-ghost", "Edit @name and picture"), prof = el("button", "btn btn-ghost", acct.bio ? "Edit bio and title" : "Add a bio and title");
+    edit.type = prof.type = "button";
+    edit.onclick = () => import("../signin.js").then(m => m.nameSheet(ctx, acct));
+    prof.onclick = () => editProfile();
+    row.append(edit, prof); sec.append(row);
+  }
+}
+function editProfile(){
+  ctx.openSheet({ title: "Bio and title", sub: "Shown with your @name to friends.", build(body, close){
+    const bf = el("label", "field"), bio = el("textarea", "input"); bio.maxLength = 120; bio.rows = 2; bio.value = acct.bio || ""; bio.placeholder = "A line about you (up to 120 characters)";
+    bf.append(el("span", "field-l", "Bio"), bio);
+    const tf = el("label", "field"), title = el("select", "input"); title.add(new Option("No title", ""));
+    for (const [k, v] of Object.entries(TITLES)) title.add(new Option(v, k));
+    title.value = acct.title || ""; tf.append(el("span", "field-l", "Title"), title);
+    const err = el("p", "err"), go = el("button", "btn btn-primary btn-wide", "Save"); err.hidden = true; go.type = "button";
+    go.onclick = async () => {
+      go.disabled = true; err.hidden = true;
+      try{ await ctx.backend.setProfile(bio.value.trim(), title.value); await ctx.account(true); close(); toast("Saved."); draw(); }
+      catch(e){ go.disabled = false; err.hidden = false; err.textContent = /blocked|friendly/.test((e && e.message) || "") ? "Keep it friendly: no slurs, contact details, links or threats." : /title/.test((e && e.message) || "") ? "That title isn't yours yet." : "Couldn't save. Check your connection."; }
+    };
+    body.append(bf, tf, err, go);
+  } });
+}
+
+// ---------- Your opinion type: unlocks after 3 answers with a known split ----------
+function ring(n, of){
+  const r = 36, c = 2 * Math.PI * r, k = Math.min(1, n / of);
+  return '<svg viewBox="0 0 84 84" aria-hidden="true"><circle class="ring-bg" cx="42" cy="42" r="' + r + '"/><circle class="ring-fg" cx="42" cy="42" r="' + r +
+    '" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - k)).toFixed(1) + '"/></svg>';
+}
+function opinionType(sec){
+  const p = profileStats();
+  sec.append(el("h2", "", "Your opinion type"));
+  const box = el("div", "ring"); box.innerHTML = ring(p.typed, UNLOCK);
+  const t = el("div", "ring-t");
+  if (p.type){ t.append(el("b", "", p.type), el("span", "", TYPE_LINE[p.type])); }
+  else {
+    t.append(el("b", "", Math.min(p.typed, UNLOCK) + " of " + UNLOCK));
+    t.append(el("span", "", "Answer " + UNLOCK + " days to unlock your opinion type. A day counts once 25 people have answered it."));
+  }
+  box.setAttribute("role", "img"); box.setAttribute("aria-label", p.type ? "Opinion type: " + p.type : Math.min(p.typed, UNLOCK) + " of " + UNLOCK + " days toward your opinion type");
+  box.append(t); sec.append(box);
+}
+
+// ---------- Numbers: only the ones that exist ----------
+function numbers(sec){
+  const p = profileStats(), tiles = [], calm = document.documentElement.classList.contains("calm");
+  const n = answeredDays(); if (n) tiles.push([String(n), n === 1 ? "day answered" : "days answered"]);
+  const s = streakShown(), best = streakNow().best || 0;
+  if (!calm && s) tiles.push([String(s), "day streak"]);
+  if (!calm && best > s) tiles.push([String(best), "best streak"]);
+  if (p.typed) tiles.push([Math.round(100 * p.maj / p.typed) + "%", "with the majority"]);
+  if (!tiles.length){ sec.append(el("h2", "", "Your numbers"), el("p", "", "Answer today's question and your numbers start here.")); return; }
+  sec.append(el("h2", "", "Your numbers"));
+  const grid = el("div", "stats");
+  for (const [v, l] of tiles){ const t = el("div", "stat"); t.append(el("b", "", v), el("span", "", l)); grid.append(t); }
+  sec.append(grid);
+  if (!calm && n) sec.append(el("p", "note", streakNote(streakState(), S.today, n)));
+}
+function week(sec){
+  const r = recapData(); if (!r || r.answered < 2) return false;
+  sec.append(el("h2", "", "Your week"));
+  const box = el("div", "recap"), row = (k, v) => { const d = el("div"); d.append(el("b", "", k), el("span", "", v)); box.append(d); };
+  row("Answered", r.answered + " of 7 days");
+  if (r.known) row("With the majority", r.maj + " of " + r.known);
+  if (r.rarest != null){ const v = S.myVotes[dayKey(r.rarest)], q = qFor(r.rarest); row("Your rarest pick", q.answers[v.choice] + " (" + v.share + "%)"); }
+  sec.append(box);
+  const go = el("button", "btn btn-ghost btn-wide"); go.type = "button"; go.innerHTML = icon("share") + "<span>Share my week</span>";
+  go.onclick = () => import("../share.js").then(m => m.shareWeek(ctx));
+  sec.append(go);
+}
+
+// ---------- Friends ----------
+// With FEATURE_FRIENDS on, Thread 3's Friends page has all of this; Me links there.
+async function friendsSection(sec){
+  const b = ctx.backend;
+  sec.append(el("h2", "", "Friends"));
+  if (ctx.flag("FEATURE_FRIENDS")){
+    const a = el("a", "tlink-card"); a.href = "/friends?tab=people"; a.dataset.route = "";
+    a.innerHTML = icon("friends") + "<span><b>Your friends</b><small>Requests, your list, adding people, blocks</small></span>" + icon("right");
+    sec.append(a); return;
+  }
+  if (b.mode !== "live"){ sec.append(el("p", "", "Friends need Verd's database, which this copy isn't connected to.")); return; }
+  sec.append(el("p", "", "See how often you and your friends agree. Friends see your answers only if you let them (Settings)."));
+  const row = el("div", "row-actions"), inv = el("button", "btn btn-primary"), qr = el("button", "btn btn-ghost");
+  inv.type = qr.type = "button"; inv.innerHTML = icon("share") + "<span>Invite a friend</span>"; qr.innerHTML = icon("qr") + "<span>QR code</span>";
+  inv.onclick = () => withName(() => import("../share.js").then(m => m.shareInvite(ctx)));
+  qr.onclick = () => withName(() => import("../share.js").then(m => m.showQR(ctx)));
+  row.append(inv, qr); sec.append(row);
+  // Add by @name
+  const form = el("form", "field"), lab = el("label", "field-l", "Add a friend by @name"), wrap = el("div", "search"), input = el("input", "input"), out = el("div");
+  input.id = lab.htmlFor = "findName"; Object.assign(input, { type: "search", placeholder: "@theirname", autocomplete: "off", spellcheck: false, enterKeyHint: "search" });
+  input.setAttribute("autocapitalize", "none");
+  wrap.innerHTML = icon("search"); wrap.append(input); form.append(lab, wrap, out);
+  form.onsubmit = async e => {
+    e.preventDefault(); const n = input.value.trim().replace(/^@/, "").toLowerCase(); out.replaceChildren();
+    if (n.length < 3){ out.append(el("p", "err", "Type at least 3 letters of their @name.")); return; }
+    try{
+      await b.ensureSession();
+      const r = await b.findUser(n);
+      if (!r){ out.append(el("p", "note", "Nobody is called @" + n + ".")); return; }
+      out.append(personRow(r, r.friends ? "Friends" : r.you_asked ? "Request sent" : r.they_asked ? "Wants to be friends" : (r.mutual_friends ? pluralize(r.mutual_friends, "friend", "friends") + " in common" : "On Verd"),
+        r.friends || r.you_asked ? null : [r.they_asked ? "Accept" : "Add", () => add(r)]));
+    }catch(err){ out.append(el("p", "err", /too many|slow down|lookups/.test((err && err.message) || "") ? "That's a lot of searches. Try again in a while." : "Couldn't search. Check your connection.")); }
+  };
+  sec.append(form);
+  if (!b.signedIn()) return;
+  try{ friends = await b.myFriends(); }catch{ friends = null; }
+  if (!friends) return;
+  if (friends.requests && friends.requests.length){
+    sec.append(el("h3", "sec-h", "Requests"));
+    const list = el("ul", "list");
+    for (const r of friends.requests) list.append(personRow(r, r.invited ? "Joined with your invite" : r.mutual_friends ? pluralize(r.mutual_friends, "friend", "friends") + " in common" : "Wants to be friends",
+      ["Accept", () => add(r)], ["Decline", () => decline(r)]));
+    sec.append(list);
+  }
+  if (friends.friends && friends.friends.length){
+    sec.append(el("h3", "sec-h", pluralize(friends.friends.length, "friend", "friends")));
+    const list = el("ul", "list");
+    for (const f of friends.friends) list.append(personRow(f, f.agree != null ? "You agree " + f.agree + "% of the time" : f.private ? "Keeps answers private" : f.shared ? "Agreement shows after 3 shared days" : "No days in common yet",
+      ["More", () => friendMenu(f)]));
+    sec.append(list);
+  } else if (!(friends.requests || []).length) sec.append(el("p", "note", "No friends yet. Send your invite link: whoever joins with it is your friend straight away."));
+  if (friends.sent && friends.sent.length) sec.append(el("p", "note", pluralize(friends.sent.length, "request", "requests") + " waiting for an answer."));
+}
+const who = p => p.username ? "@" + p.username : p.name || "A friend";
+function personRow(p, sub, ...acts){
+  const li = el("li", "item"), f = el("span", "face"); if (p.avatar) f.textContent = p.avatar; else f.innerHTML = icon("user"); f.setAttribute("aria-hidden", "true");
+  const t = el("span", "item-t"); t.append(el("b", "", who(p)), el("small", "", sub));
+  li.append(f, t);
+  for (const a of acts.filter(Boolean)){ const x = el("button", "btn " + (a[0] === "Accept" || a[0] === "Add" ? "btn-primary" : "btn-ghost"), a[0]); x.type = "button"; x.onclick = () => { x.disabled = true; a[1](); }; li.append(x); }
+  return li;
+}
+async function add(p){
+  try{ const r = await ctx.backend.addFriend(p.code); toast(r && r.status === "friends" ? "You and " + who(p) + " are friends now." : "Request sent to " + who(p) + "."); }
+  catch(e){ toast(/blocked/.test((e && e.message) || "") ? "You can't add " + who(p) + "." : "Couldn't add them. Check your connection."); }
+  draw();
+}
+async function decline(p){ try{ await ctx.backend.declineFriend(p.code); }catch{ toast("Couldn't do that. Try again."); } draw(); }
+function friendMenu(f){
+  ctx.menu(who(f), [
+    { label: "Remove friend", icon: "close", run: async () => { if (!(await import("../sheet.js").then(m => m.confirmSheet({ title: "Remove " + who(f) + "?", body: "You stop seeing how often you agree. They aren't told.", yes: "Remove", danger: true })))) return;
+      try{ await ctx.backend.removeFriend(f.code); toast("Removed."); }catch{ toast("Couldn't remove them. Try again."); } draw(); } },
+    { label: "Block", icon: "flag", danger: true, run: async () => { if (!(await import("../sheet.js").then(m => m.confirmSheet({ title: "Block " + who(f) + "?", body: "They can't find you, add you or see anything of yours. They aren't told.", yes: "Block", danger: true })))) return;
+      try{ await ctx.backend.block(f.code); toast("Blocked."); }catch{ toast("Couldn't block them. Try again."); } draw(); } },
+    { label: "Report", icon: "flag", danger: true, run: () => reportPerson(f) }
+  ]);
+}
+function reportPerson(f){
+  ctx.openSheet({ title: "Report " + who(f), build(body, close){
+    const t = el("textarea", "input"); t.rows = 3; t.maxLength = 400; t.placeholder = "What happened? (optional)"; t.setAttribute("aria-label", "What happened");
+    const go = el("button", "btn btn-danger btn-wide", "Send report"); go.type = "button";
+    go.onclick = async () => { go.disabled = true; try{ await ctx.backend.reportUser(f.code, t.value.trim()); close(); toast("Reported. A moderator will look at it."); }catch{ go.disabled = false; toast("Couldn't send it. Try again."); } };
+    body.append(t, go);
+  } });
+}
+// The name your friends see on an invite: asked here, the first time you invite, and never before.
+function withName(then){
+  if (cleanName(store.get("myName", "")) || (acct && acct.username)) return then();
+  ctx.openSheet({ title: "What should your friend see?", sub: "Your first name, shown only to people you invite.", build(body, close){
+    const i = el("input", "input"); i.type = "text"; i.maxLength = 24; i.autocomplete = "given-name"; i.placeholder = "First name"; i.setAttribute("aria-label", "Your first name");
+    const row = el("div", "sheet-actions"), skip = el("button", "btn btn-ghost", "Skip"), go = el("button", "btn btn-primary", "Continue"); skip.type = go.type = "button";
+    skip.onclick = () => { close(true); then(); };
+    go.onclick = async () => {
+      const n = cleanName(i.value); if (!n){ i.focus(); return; }
+      store.set("myName", n); try{ await ctx.backend.ensureSession(); await ctx.backend.setName(n); }catch{}
+      close(true); then();
+    };
+    row.append(skip, go); body.append(i, row);
+  } });
+}
