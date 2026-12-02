@@ -174,9 +174,12 @@ function askCard(a){
   const top = el("div", "fx-ask-top");
   top.append(a.mine ? who(S.me || { name: "You" }, a.anonymous ? "You · answers anonymous" : "You") : who(a.author, a.asked_you ? "Asked you for advice" : a.anonymous ? "Answers stay anonymous" : null));
   const k = el("span", "fx-kind"); k.innerHTML = icon(KINDS[a.kind].icon); k.append(KINDS[a.kind].label); top.append(k);
-  c.append(top, el("h3", "fx-q", a.body));
+  const answering = !a.mine && !a.my_answer && a.open, h = el("h3", "fx-q");
+  // An ask you're not answering here opens: its question is the button (the whole card is a bigger target for a tap).
+  if (answering) h.textContent = a.body;
+  else { const open = el("button", "fx-q-open", a.body); open.type = "button"; open.onclick = () => openAsk(a.token, a); h.append(open); }
+  c.append(top, h);
   if (a.context) c.append(el("p", "fx-ctx", a.context));
-  const answering = !a.mine && !a.my_answer && a.open;
   if (pending.has(a.token)){ const w = el("p", "fx-wait"); w.innerHTML = icon("offline"); w.append("Your answer is saved and goes when you're back online."); c.append(w); }
   else if (answering) c.append(answerBox(a));
   else c.append(verdictBox(a));
@@ -185,9 +188,8 @@ function askCard(a){
   if (a.mine && a.link) meta.append(el("span", "", "Link on"));
   c.append(meta);
   if (!answering){
-    c.classList.add("fx-open"); c.tabIndex = 0; c.setAttribute("role", "button"); c.setAttribute("aria-label", "Open: " + a.body);
+    c.classList.add("fx-open");
     c.onclick = e => { if (!e.target.closest("button,a,input,textarea")) openAsk(a.token, a); };
-    c.onkeydown = e => { if (e.key === "Enter" && e.target === c) openAsk(a.token, a); };
   }
   return c;
 }
@@ -372,7 +374,7 @@ function verdictOnMe(a){
   openSheet({ title: "Verdict on me", sub: "A picture to share. Names are off unless you turn them on.", build(body, close){
     const styles = el("div", "fx-chips");
     for (const [id, s] of Object.entries(SHARE_STYLES)){ const open = shareStyleFor(id, level) === id, c = el("button", "fx-chip", open ? s.name : s.name + " · Level " + s.level); c.type = "button"; c.disabled = !open; c.setAttribute("aria-pressed", String(id === style)); c.onclick = () => { style = id; styles.querySelectorAll(".fx-chip").forEach(x => x.setAttribute("aria-pressed", String(x === c))); }; styles.append(c); }
-    const sw = el("label", "fx-switch"), t = el("span"), cb = el("input"); cb.type = "checkbox"; cb.onchange = () => { names = cb.checked; };
+    const sw = el("label", "fx-switch"), t = el("span"), cb = el("input", "switch"); cb.type = "checkbox"; cb.onchange = () => { names = cb.checked; };
     t.append(el("b", "", "Show names"), el("small", "", a.anonymous ? "This ask was anonymous, so names stay off." : "Off by default. Friends' names go on the picture only if you say so."));
     if (a.anonymous) cb.disabled = true;
     sw.append(t, cb);
@@ -472,9 +474,9 @@ function optionsEditor(d){
     d.opts.forEach((o, i) => {
       const row = el("div", "fx-optrow"), t = el("input", "fx-input"); t.maxLength = 40; t.placeholder = "Option " + (i + 1); t.value = o.text; t.oninput = () => { o.text = t.value; };
       t.setAttribute("aria-label", "Option " + (i + 1));
-      const th = el("span", "fx-thumb"); if (o.thumb) th.style.backgroundImage = "url(" + JSON.stringify(o.thumb) + ")";
+      const th = el("span", "fx-thumb"); th.hidden = !o.thumb; if (o.thumb) th.style.backgroundImage = "url(" + JSON.stringify(o.thumb) + ")";
       const file = el("input"); file.type = "file"; file.accept = "image/*"; file.className = "visually-hidden"; file.id = "fx-ph-" + i;
-      const ph = el("label", "btn btn-ghost", o.thumb ? "Change" : "Photo"); ph.htmlFor = file.id; ph.prepend(iconEl("save"));
+      const ph = el("label", "btn btn-ghost", o.thumb ? "Change" : "Photo"); ph.htmlFor = file.id; ph.prepend(iconEl("plus"));
       file.onchange = async () => {
         const f0 = file.files && file.files[0]; if (!f0) return;
         ph.textContent = "…";
@@ -493,7 +495,7 @@ function audience(d){
   const box = el("div");
   const mine = (S.circles && S.circles.mine) || [];
   const chips = el("div", "fx-chips");
-  const anonSwitch = el("label", "fx-switch"), anonIn = el("input"); anonIn.type = "checkbox";
+  const anonSwitch = el("label", "fx-switch"), anonIn = el("input", "switch"); anonIn.type = "checkbox";
   const refresh = () => {
     chips.querySelectorAll(".fx-chip").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.id === "all" ? d.all : d.circles.has(+c.dataset.id))));
     const size = mine.filter(c => d.circles.has(c.id)).reduce((n, c) => n + c.count, 0);
@@ -515,7 +517,7 @@ function audience(d){
     chips.append(all);
     box.append(field("Who sees it", chips, mine.every(c => !c.count) ? el("small", "fx-faint", "Your circles are empty. Ask all friends, or fill a circle in the Circles tab.") : null));
   }
-  const link = el("label", "fx-switch"), lt = el("span"), li = el("input"); li.type = "checkbox"; li.checked = d.link; li.onchange = () => { d.link = li.checked; };
+  const link = el("label", "fx-switch"), lt = el("span"), li = el("input", "switch"); li.type = "checkbox"; li.checked = d.link; li.onchange = () => { d.link = li.checked; };
   lt.append(el("b", "", "Friends not on Verd can answer"), el("small", "", "You get a link for this one ask. They answer without an account."));
   link.append(lt, li);
   const at = el("span"); at.append(el("b", "", "Anonymous answers"), el("small", "", "Nobody sees who said what, you included. Only in circles of 20 or fewer, and replies have to stay kind."));

@@ -32,7 +32,7 @@ const seg = (options, value, on, opts = {}) => {
 };
 const group = (title, ...kids) => { const g = el("div", "st-group"); g.append(el("p", "st-label", title), ...kids.filter(Boolean)); return g; };
 const toggle = (title, sub, checked, on, disabled) => {
-  const r = el("label", "st-row"), t = el("span"), i = el("input"); i.type = "checkbox"; i.checked = !!checked; i.disabled = !!disabled; i.onchange = () => on(i.checked);
+  const r = el("label", "st-row"), t = el("span"), i = el("input", "switch"); i.type = "checkbox"; i.checked = !!checked; i.disabled = !!disabled; i.onchange = () => on(i.checked);
   t.append(el("b", "", title)); if (sub) t.append(el("small", "", sub)); r.append(t, i); return r;
 };
 const levelOf = s => (s && s.level) || 1;
@@ -51,7 +51,6 @@ export async function renderLook(root, ctx){
       prev.style.background = "linear-gradient(135deg," + (tk.bg || base.bg || "#07101f") + "," + (tk["surface-2"] || base["surface-2"] || "#172a52") + ")";
       b.append(prev, el("span", "", t.name), el("small", "", locked ? "Level " + t.level : t.mode === "light" ? "Light" : "Dark"));
       b.setAttribute("aria-pressed", String(l.theme === id)); b.disabled = !!locked;
-      b.setAttribute("aria-label", t.name + (locked ? ", opens at level " + t.level : ""));
       b.onclick = () => { const a = accentCheck(l.accent, id); setLook(ctx, { theme: id }); if (!a.ok) toast(ACCENTS[l.accent].name + " is too hard to read on " + t.name + ", so it's mint for now."); draw2(); };
       sw.append(b);
     }
@@ -196,7 +195,7 @@ export async function renderNotify(root, ctx){
   const save = patch => { n = normalizeNotify({ ...n, ...patch }); store.set("notify", n); persist(ctx, { notify: n }); };
   const box = el("div", "st-group");
   const canPush = "serviceWorker" in navigator && "PushManager" in window && !!VAPID;
-  box.append(toggle("Push notifications", canPush ? "Off until you turn it on. Even then, never more than you choose below." : "Your phone gets them once Verd's push sender is switched on. Everything still shows in Verd itself.",
+  box.append(toggle("Push notifications", canPush ? "Off until you turn it on. Even then, never more than you choose below." : "Your phone gets them once Verd's push sender is switched on. Until then they show on your Me page, under For you.",
     n.push, async v => {
       if (!v){ save({ push: false }); try{ const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub){ await ctx.backend.rpc("push_unsubscribe", { endpoint: sub.endpoint }, true); await sub.unsubscribe(); } }catch{} return; }
       try{

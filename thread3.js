@@ -120,6 +120,7 @@ const lazy = (load, name, opts = {}) => (root, c) => {
   const sk = el("section", "rw-card"); sk.append(el("div", "rw-skel")); sk.setAttribute("aria-busy", "true"); root.replaceChildren(sk);
   load().then(m => m[name](root, c)).catch(() => root.replaceChildren());
 };
+registerMeSection({ id: "inbox", order: 44, flag: ON, render: lazy(meJs, "renderInbox") });
 registerMeSection({ id: "level", order: 45, flag: ON, render: lazy(meJs, "renderLevel", { calmNote: true }) });
 registerMeSection({ id: "badges", order: 46, flag: ON, render: lazy(meJs, "renderBadges", { hideInCalm: true }) });
 registerMeSection({ id: "stats", order: 47, flag: ON, render: lazy(meJs, "renderStats", { hideInCalm: true }) });

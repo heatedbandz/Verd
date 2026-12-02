@@ -5,7 +5,7 @@
 //   A circle, a friend who says yes to it, and an invite link that makes a new friend
 //   The five kinds of ask, each answered by a friend from their Friends page
 //   A guest answers by link with no account, sees the verdict, and is invited to join once
-//   Most helpful counts toward the friend's Advisor stat, on their Me page too
+//   Most helpful counts toward the friend's Advisor stat, on their Me page too, and tells them under For you
 //   An ask that runs out of time closes, leaves the waiting list, and its link stops opening
 //   A theme change applies at once, with no reload; a refused accent says why
 //   A Friends reply made with no signal waits in its outbox and goes when the signal is back
@@ -187,7 +187,7 @@ test('the five kinds of ask, each answered by a friend from their Friends page',
   await card('Cereal is a soup.').getByRole('button', { name: 'Send' }).click();
   await waitFor(async () => (await one('select count(*)::int as n from public.friend_responses where user_id = $1', [river.id])).n === 5, 'five answers', 15000)
     .catch(async e => { const got = await q('select p.kind from public.friend_responses r join public.friend_posts p on p.id = r.post_id where r.user_id = $1', [river.id]);
-      throw new Error(e.message + '; answered: ' + got.rows.map(x => x.kind).join(', ') + '; errors: ' + r.page.errors.join(' | ')); });
+      throw new Error(e.message + '; answered: ' + got.map(x => x.kind).join(', ') + '; errors: ' + r.page.errors.join(' | ')); });
   const rows = await q(`select p.kind, r.choice, r.body from public.friend_responses r join public.friend_posts p on p.id = r.post_id where r.user_id = $1 order by p.kind`, [river.id]);
   assert.deepEqual(rows.map(x => [x.kind, x.choice, x.body]), [
     ['advice', null, 'Start with ten minutes, three times a week.'], ['approve', 0, null], ['guess', 0, null], ['pick', 1, null], ['rate', 1, 'Soup is hot.']]);
@@ -250,6 +250,12 @@ test('Most helpful counts toward the friend\'s Advisor stat, on their Me page to
   await r.page.goto(site + '/me');
   const stat = r.page.locator('.rw-stat', { hasText: 'Advisor (most helpful)' });
   assert.equal((await stat.locator('b').textContent()).trim(), '1');
+  // River is told, under For you on Me (where notes show until a push sender is on), and can clear the list.
+  const forYou = r.page.locator('section.rw-card', { has: r.page.getByRole('heading', { name: 'For you' }) });
+  await forYou.getByRole('link', { name: 'Your advice was marked most helpful' }).waitFor();
+  await forYou.getByRole('button', { name: 'Mark all read' }).click();
+  await forYou.waitFor({ state: 'detached' });
+  assert.equal((await one('select count(*)::int as n from public.notifications_outbox where user_id = $1 and read_at is null', [river.id])).n, 0);
   assert.deepEqual([...page.errors, ...r.page.errors], []);
   await ctx.close(); await r.ctx.close();
 });
@@ -286,10 +292,10 @@ test('a theme change applies at once, with no reload; a refused accent says why'
   await page.evaluate(() => { window.__sameLoad = true; });
   const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim());
   const before = await bg();
-  await page.getByRole('button', { name: 'Pure Black' }).click();
+  await page.getByRole('button', { name: /^Pure Black/ }).click();
   await waitFor(async () => (await bg()) === '#000000', 'Pure Black on the page');
   assert.notEqual(before, '#000000');
-  await page.getByRole('button', { name: 'Light' }).click();
+  await page.getByRole('button', { name: /^Light/ }).click();
   await waitFor(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light', 'Light on the page');
   const sun = page.getByRole('button', { name: /^Sun, too hard to read on Light/ });
   assert.equal(await sun.isDisabled(), true, 'Sun is refused on Light, and says why');

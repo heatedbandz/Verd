@@ -59,7 +59,6 @@ export async function renderBadges(root, ctx){
     const x = el("button", "rw-badge" + (b.earned ? "" : " locked") + (b.fresh ? " fresh" : "")); x.type = "button";
     const m = el("span", "rw-medal"); m.innerHTML = icon(BADGE_ICONS[b.family] || "check");
     x.append(m, el("b", "", b.name + (b.step > 1 ? " " + b.step : "")), el("small", "", b.earned ? "Earned " + new Date(b.t).toLocaleDateString([], { month: "short", day: "numeric" }) : b.how));
-    x.setAttribute("aria-label", b.name + (b.earned ? ", earned" : ", locked: " + b.how));
     if (b.earned) x.setAttribute("aria-pressed", String(pinned.has(b.id)));
     x.onclick = () => b.earned ? toast(pinned.has(b.id) ? "Pinned to your profile. Change pins in Settings." : "Pin up to 3 badges to your profile in Settings.") : toast(b.how);
     grid.append(x);
@@ -100,6 +99,26 @@ export async function renderStats(root, ctx){
     if (z.best.month) line("Best monthly finish", "#" + z.best.month.rank + " of " + z.best.month.of);
     if (list.children.length){ c.append(el("h3", "rw-h", "Seasons"), list, el("p", "rw-faint", "Weekly boards start fresh every Monday, monthly ones on the 1st. Your best finish is kept.")); }
   }catch{}
+}
+
+// For you: Verd's own inbox. What friends asked or answered, yesterday's verdict, Sunday's recap, the daily cap and
+// quiet hours applied (verd_private.notify). A push to the phone is a copy of one of these, and only once Verd's push
+// sender is switched on; until then this is where they show. Unread ones only; nothing unread, no card.
+export async function renderInbox(root, ctx){
+  await styled;
+  let n = null; try{ n = await ctx.backend.rpc("my_notifications", {}, true); }catch{}
+  const items = ((n && n.items) || []).filter(x => !x.read).slice(0, 6);
+  if (!items.length){ root.replaceChildren(); root.hidden = true; return; }
+  const card = el("section", "rw-card"), list = el("ul", "rw-inbox");
+  const when = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; };
+  for (const it of items){
+    const li = el("li"), a = el("a", "", it.text); a.href = it.link || "/"; a.dataset.route = "";
+    li.append(a, el("small", "", when(it.t) + " ago")); list.append(li);
+  }
+  const done = el("button", "btn btn-ghost", "Mark all read"); done.type = "button";
+  done.onclick = async () => { done.disabled = true; try{ await ctx.backend.rpc("notifications_read", {}, true); }catch{} root.replaceChildren(); root.hidden = true; };
+  card.append(el("h2", "rw-h", "For you"), list, done);
+  root.replaceChildren(card);
 }
 
 export async function renderType(root, ctx){
