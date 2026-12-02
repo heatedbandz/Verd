@@ -1,5 +1,5 @@
 {
-  "when": "2026-12-02T07:46:57.267Z",
+  "when": "2026-12-02T12:56:33.153Z",
   "lighthouse": "12.6.1, mobile, simulated Slow 4G and 4x CPU",
   "budget": {
     "performance": 90,
@@ -10,38 +10,34 @@
     "feed": {
       "url": "/debates",
       "performance": 100,
-      "accessibility": 96,
+      "accessibility": 100,
       "best_practices": 100,
       "fcp_ms": 904,
-      "lcp_ms": 1727,
-      "tbt_ms": 18,
+      "lcp_ms": 1713,
+      "tbt_ms": 3,
       "cls": 0,
-      "transfer_kb": 32,
-      "accessibility_issues": [
-        "color-contrast"
-      ]
+      "transfer_kb": 33,
+      "accessibility_issues": []
     },
     "debate": {
       "url": "/debates/1",
       "performance": 100,
-      "accessibility": 96,
+      "accessibility": 100,
       "best_practices": 100,
-      "fcp_ms": 901,
-      "lcp_ms": 1551,
+      "fcp_ms": 902,
+      "lcp_ms": 1549,
       "tbt_ms": 0,
       "cls": 0,
       "transfer_kb": 30,
-      "accessibility_issues": [
-        "color-contrast"
-      ]
+      "accessibility_issues": []
     },
     "fixit": {
       "url": "/debates/3",
       "performance": 100,
       "accessibility": 100,
       "best_practices": 100,
-      "fcp_ms": 901,
-      "lcp_ms": 1543,
+      "fcp_ms": 907,
+      "lcp_ms": 1551,
       "tbt_ms": 0,
       "cls": 0,
       "transfer_kb": 28,
@@ -50,16 +46,14 @@
     "verdict": {
       "url": "/debates/4/verdict",
       "performance": 100,
-      "accessibility": 95,
+      "accessibility": 100,
       "best_practices": 100,
       "fcp_ms": 901,
-      "lcp_ms": 1547,
+      "lcp_ms": 1536,
       "tbt_ms": 0,
       "cls": 0,
       "transfer_kb": 28,
-      "accessibility_issues": [
-        "color-contrast"
-      ]
+      "accessibility_issues": []
     },
     "top10": {
       "url": "/debates/top",
@@ -67,7 +61,7 @@
       "accessibility": 100,
       "best_practices": 100,
       "fcp_ms": 904,
-      "lcp_ms": 1585,
+      "lcp_ms": 1695,
       "tbt_ms": 0,
       "cls": 0,
       "transfer_kb": 30,

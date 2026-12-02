@@ -424,6 +424,19 @@ function makeScreen(root, ctx){
     if (!a.mine) acts.append(moreBtn("argument", a.id, a.by));
     c.append(acts); return c;
   }
+  // What someone is typing survives a repaint (their side being confirmed, a vote landing): kept per debate, with
+  // the cursor, until it's sent. Without this the server's reply could wipe a half-written argument.
+  function keepDraft(t, key){
+    const saved = drafts.get(key);
+    if (saved){
+      t.value = saved.v;
+      if (saved.focus) queueMicrotask(() => { if (t.isConnected){ t.focus({ preventScroll: true }); try{ t.setSelectionRange(saved.s, saved.e); }catch{} } });
+    }
+    const save = () => drafts.set(key, { v: t.value, s: t.selectionStart, e: t.selectionEnd, focus: document.activeElement === t });
+    for (const ev of ["input", "select", "keyup", "focus"]) t.addEventListener(ev, save);
+    // A real blur (not the box being replaced) means they moved on.
+    t.addEventListener("blur", () => setTimeout(() => { const x = drafts.get(key); if (x && t.isConnected) x.focus = false; }));
+  }
   function composer(d, page, existing){
     const f = el("form", "db-card db-compose"); f.noValidate = true;
     const side = d.my_side ? d.side_b : d.side_a;
@@ -434,13 +447,14 @@ function makeScreen(root, ctx){
     const note = el("p", "db-note"); note.append("One argument each, editable for 5 minutes. ", link("/debates/rules", "", "Community Rules"));
     const send = btn("primary", existing ? "Save" : "Post argument"); send.type = "submit";
     const paint = () => { const k = t.value.trim().length; cnt.textContent = `${k} / ${LIMITS.argument[1]}`; cnt.classList.toggle("over", k > LIMITS.argument[1]); send.disabled = k < LIMITS.argument[0] || k > LIMITS.argument[1]; };
+    if (!existing) keepDraft(t, "a" + d.id);
     t.oninput = paint; paint();
     f.append(l, t, cnt, note, err, send);
     f.onsubmit = async e => {
       e.preventDefault(); err.textContent = "";
       const body = t.value.trim(), s = screen(body, "argument");
       if (s.decision === "block"){ err.textContent = s.help; return; }
-      send.disabled = true;
+      send.disabled = true; if (!existing) drafts.delete("a" + d.id);   // a failure puts the words back below
       // Optimistic: it's in the list at once.
       const temp = existing || { id: "new", side: d.my_side, body, votes: 0, votes_other: 0, minds_changed: 0, by: S.me && S.me.handle, mine: true, status: "live", created_at: Date.now() };
       if (existing) existing.body = body; else d.arguments.push(temp);
@@ -477,6 +491,7 @@ function makeScreen(root, ctx){
     const cnt = el("div", "db-count"), err = el("p", "db-err"); err.setAttribute("role", "alert");
     const send = btn("primary", "Propose"); send.type = "submit";
     const paint = () => { const k = t.value.trim().length; cnt.textContent = `${k} / ${LIMITS.solution[1]}`; cnt.classList.toggle("over", k > LIMITS.solution[1]); send.disabled = k < LIMITS.solution[0] || k > LIMITS.solution[1]; };
+    keepDraft(t, "s" + d.id);
     t.oninput = paint; paint();
     const note = el("p", "db-note"); note.append(link("/debates/rules", "", "Community Rules"));
     f.append(l, t, cnt, note, err, send);
@@ -485,6 +500,7 @@ function makeScreen(root, ctx){
       const body = t.value.trim(), s = screen(body, "solution");
       if (s.decision === "block"){ err.textContent = s.help; return; }
       send.disabled = true;
+      drafts.delete("s" + d.id);   // a failure puts the words back below
       const temp = { id: "new", body, votes: 0, by: S.me && S.me.handle, mine: true, status: "live", merged: 0 };
       d.solutions.push(temp); paintFixit(page, d);
       try{ await session(); const r = await rpc("post_solution", { did: d.id, body }, true); temp.id = r.id; temp.status = r.status; metric("debate_argument_posted", { kind: "fix" }); paintFixit(page, d); if (r.status === "review") toast("Proposed. A moderator will look before others see it."); }
@@ -709,6 +725,7 @@ function makeScreen(root, ctx){
 function metric(name, props){ try{ dispatchEvent(new CustomEvent("verd:metric-request", { detail: { name, props: props || {} } })); }catch{} }
 // "Your debate made the Top 10" is counted once per debate in this browser.
 const top10Seen = new Set();
+const drafts = new Map();   // half-written arguments and fixes, by debate (keepDraft)
 
 let styled = false;
 const screens = new WeakMap();

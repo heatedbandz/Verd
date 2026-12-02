@@ -71,9 +71,15 @@ test('posting a debate, picking a side, one argument, and the split appears only
   assert.equal(await page.locator('h1.db-title').textContent(), 'Should every school have a four-day week?');
   assert.match(page.url(), /\/debates\/\d+$/);
   assert.equal(await page.locator('.db-split').count(), 0, 'no split before picking');
+  // Typing straight after picking: the side's confirmation repaints the page, and the words and the button stay.
+  await page.route('**/rest/v1/rpc/pick_side', async r => { await new Promise(f => setTimeout(f, 800)); await r.continue(); });
+  const confirmed = page.waitForResponse(r => /\/rpc\/pick_side$/.test(r.url()));
   await page.getByRole('button', { name: 'For', exact: true }).first().click();
+  const words = 'A shorter week leaves time to rest, so the four days are sharper.';
+  await page.getByLabel(/Your argument for For/).fill(words);
+  await confirmed; await page.waitForTimeout(150);
+  assert.equal(await page.getByLabel(/Your argument for For/).inputValue(), words, 'what was typed survives the repaint');
   await page.waitForSelector('.db-split');
-  await page.getByLabel(/Your argument for For/).fill('A shorter week leaves time to rest, so the four days are sharper.');
   await page.getByRole('button', { name: 'Post argument' }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('.db-arg p')].some(p => /shorter week/.test(p.textContent)));
   const id = Number(page.url().split('/').pop());
@@ -123,9 +129,11 @@ test('Fix-it: propose, back a fix, and the author merges a duplicate', async () 
     await p.waitForTimeout(300);
   }
   const v = await open(voter, '/debates/' + id); await settle(v);
+  await v.getByLabel('Propose a fix').fill('Text parents when the bus is running');   // half-written when they vote
   await v.locator('.db-sol .db-vote[aria-label^="Back this fix"]').first().click();
   await v.waitForFunction(() => document.querySelector('.db-sol .db-vote[aria-pressed="true"]'));
   await v.waitForTimeout(300);
+  assert.equal(await v.getByLabel('Propose a fix').inputValue(), 'Text parents when the bus is running', 'a vote landing keeps a half-written fix');
   const a = await open(author, '/debates/' + id); await settle(a);
   const sel = a.locator('select[aria-label="Merge this fix into another"]').nth(1);
   const target = await sel.locator('option').nth(1).getAttribute('value');

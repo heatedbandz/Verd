@@ -3,7 +3,7 @@
 //   - signing in after the verdict keeps the vote (the guest account is the one Google is linked to)
 //   - a vote with no signal waits in the outbox and is counted once, however often it's tapped or the page reloaded
 //   - Ask the world: a question is submitted, upvoted by someone who has answered 3 days, and becomes the day's question
-//   - Debates and Friends are out of sight while their flags are off, and show when they're on
+//   - Friends is out of sight while its flag is off and shows when on; Debates is on by default (Thread 2)
 //
 //   cd tests && node --test e2e-thread1.mjs     (needs Postgres and Playwright)
 import { test, before, after } from 'node:test';
@@ -146,29 +146,29 @@ test('a vote with no signal waits in the outbox and is counted once', async () =
   await ctx.close();
 });
 
-test('Debates and Friends stay out of sight while their flags are off, and show when on', async () => {
-  // Both are on by default now (their checks passed); ?flags=-name turns one off outside production.
+// Debates (Thread 2) and Friends (Thread 3) are on by default since their checks passed (flags.js). Each still waits to
+// download until it's opened, and ?flags=-name turns one off outside production.
+test('Debates and Friends show by default without loading on Today, stay out of sight when switched off, and load when opened', async () => {
+  const dflt = await open('/');
+  assert.deepEqual(await dflt.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav)), ['today', 'debates', 'friends', 'me']);
+  assert.ok(!dflt.asked.some(x => /routes\/(debates|friends)\.js$/.test(x)), 'their code waits until opened: ' + dflt.asked.filter(x => /routes\//.test(x)).join(', '));
+  await dflt.p.click('#navItems [data-nav="debates"]');
+  await dflt.p.waitForURL(/\/debates$/);
+  assert.ok(dflt.asked.some(x => /routes\/debates\.js$/.test(x)), 'its code downloads when opened');
+  assert.deepEqual(dflt.errors, []);
+  await dflt.ctx.close();
+  // Switched off (outside production): no nav item, the not-found screen, and the code never downloaded.
   const off = await open('/?flags=-debates,-friends');
-  const nav = await off.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav));
-  assert.deepEqual(nav, ['today', 'me']);
+  assert.deepEqual(await off.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav)), ['today', 'me']);
+  assert.equal(await off.p.getAttribute('#navPlus', 'aria-label'), 'Ask the world');
   for (const path of ['/debates', '/friends']){
     await off.p.goto(site + path);
     await off.p.waitForSelector('.nf-h');
     assert.equal(await off.p.textContent('.nf-h'), 'Nothing here', path + ' shows the not-found screen');
   }
   assert.ok(!off.asked.some(x => /routes\/(debates|friends)\.js$/.test(x)), 'their code is never downloaded: ' + off.asked.filter(x => /routes\//.test(x)).join(', '));
-  const plus = await off.p.getAttribute('#navPlus', 'aria-label');
-  assert.equal(plus, 'Ask the world');
   assert.deepEqual(off.errors, []);
   await off.ctx.close();
-  // Outside production, ?flags= turns them on for this browser.
-  const on = await open('/?flags=debates,friends');
-  assert.deepEqual(await on.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav)), ['today', 'debates', 'friends', 'me']);
-  await on.p.click('#navItems [data-nav="debates"]');
-  await on.p.waitForURL(/\/debates$/);
-  assert.ok(on.asked.some(x => /routes\/debates\.js$/.test(x)), 'its code downloads when opened');
-  assert.deepEqual(on.errors, []);
-  await on.ctx.close();
 });
 
 test('Ask the world: a question is submitted, upvoted, and becomes the day\'s question', async () => {

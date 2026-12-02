@@ -191,7 +191,9 @@ opens_at, closes_at, scope, score, rank_now, rank_prev, rank_snapshot, verdict, 
 | Seeds | 2 of 2 pass | `tests/seed-debates.test.mjs` |
 | Tokens only | 2 of 2 pass | `tests/debates-guardrails.mjs` |
 | Load: feed, debate, vote, argument, upvote, boards, my card at 50× expected traffic | p95 ≤ 25 ms (budget 200), no failures | `docs/perf/debates-load.json` |
-| Lighthouse mobile (feed, debate, Fix-it, verdict, Top 10) | Performance 100 on all five; Accessibility 95 to 100; CLS 0 | `docs/perf/debates-lighthouse.json` |
+| Lighthouse mobile (feed, debate, Fix-it, verdict, Top 10) | Performance 100 and Accessibility 100 on all five; CLS 0 | `docs/perf/debates-lighthouse.json` |
+| Thread 1's page speed gate with Debates on (Today, Me, Past verdicts, Privacy, 3 runs each) | 100 on every score, CLS 0 on Today with the Debates nav item | `tools/lighthouse.mjs` |
+| The whole suite on this branch (Thread 1's tests included) | Every test passes | `tests/` |
 | Moderation dry run, 20 items | 6 published, 5 held, 9 refused; composer and database agreed 20 of 20 | `docs/moderation-dry-run.md` |
 | Screens at 375, 768, 1440 (dark), 375 light, share cards; Reduce Motion leaves nothing animating | 62 pictures | `docs/review-after/thread-2/` |
 
@@ -220,4 +222,5 @@ New: `debates-core.js`, `debates/style.js`, `debates/share.js`, `debates/rules.j
 
 Changed: `routes/debates.js` (Thread 1's placeholder, now the Debates page), `flags.js` (flag on), `setup.sql`
 (rebuilt from the migrations), `vercel.json` (the `/d/` and `/q/<day>/verdict` rewrites and the share function),
-`tests/db-v2.test.mjs` (the new functions on the permission list), `tests/supabase-stub.sql`.
+`tests/db-v2.test.mjs` (the new functions on the permission list), `tests/supabase-stub.sql`, `tests/e2e-thread1.mjs`
+(its flag test now expects Debates in the nav, on by default, and still checks Friends' off state).
