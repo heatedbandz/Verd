@@ -101,13 +101,30 @@ export function firstPaint(html, env, now = Date.now()){
 function verdFirstPaint(env){
   return { name: "verd-first-paint", apply: "build", transformIndexHtml: { order: "pre", handler: html => firstPaint(html, env) } };
 }
+// A page opened straight at its own address (/me, /archive...): the page's first script preloads that page's code,
+// and whatever it needs beyond the app's own file, from this list, so it doesn't wait for the app's file to run
+// first. Keyed by the address's first part, which is the route module's name.
+export function routeChunks(bundle){
+  const chunks = Object.values(bundle || {}).filter(c => c.type === "chunk"), entry = chunks.find(c => c.isEntry);
+  if (!entry) return {};
+  const have = new Set([entry.fileName, ...entry.imports]), out = {};
+  for (const c of chunks){
+    const m = c.isDynamicEntry && /\/routes\/([a-z]+)\.js$/.exec(c.facadeModuleId || "");
+    if (!m || m[1] === "index") continue;
+    const files = [], walk = f => { if (have.has(f) || files.includes(f)) return; files.push(f); ((bundle[f] && bundle[f].imports) || []).forEach(walk); };
+    walk(c.fileName);
+    out[m[1]] = files.map(f => "/" + f);
+  }
+  return out;
+}
 function verdSite(env){
   return {
     name: "verd-site",
     apply: "build",
     transformIndexHtml: {
       order: "post",
-      handler: html => html.replace(/<link\s+(?:vite-ignore(?:="")?\s+)?rel=/g, "<link rel=")
+      handler: (html, ctx) => html.replace(/<link\s+(?:vite-ignore(?:="")?\s+)?rel=/g, "<link rel=")
+        .replace('<script type="application/json" id="verd-data">', () => '<script type="application/json" id="verd-routes">' + JSON.stringify(routeChunks(ctx && ctx.bundle)) + '</script>\n<script type="application/json" id="verd-data">')
         .replace("<head>\n", '<head>\n<meta http-equiv="Content-Security-Policy" content="' + policy(html, env) + '">\n')
         .replaceAll('content="' + LIVE_SITE, 'content="' + siteOf(env))
     },

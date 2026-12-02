@@ -183,18 +183,18 @@ test('Ask the world: a question is submitted, upvoted, and becomes the day\'s qu
   const item = (await q('select id, user_id, status, answers from public.queue_items where text = $1', [text])).rows[0];
   assert.equal(item.status, 'queued'); assert.deepEqual(item.answers, ['Lighthouse', 'Night train']);
   assert.equal(item.user_id, uidOf(await session(asker.p)));
-  // The asker can't upvote their own question.
-  await asker.p.waitForSelector('.qlist .qrow');
-  assert.match(await asker.p.textContent('.qlist .qrow'), /Yours/);
+  // The asker can't upvote their own question. (Rows on the queue page: Today has its own short list of the top three.)
+  await asker.p.waitForSelector('[data-view="queue"] .qlist .qrow');
+  assert.match(await asker.p.textContent('[data-view="queue"] .qlist .qrow'), /Yours/);
   await asker.ctx.close();
 
   // Someone who has answered 3 daily questions upvotes it.
   const voter = await newUser();
   for (const d of [1, 2, 3]) await q("insert into public.votes (day, user_id, choice, country) values ($1, $2, 0, 'US')", [day(today, -d), voter]);
   const v = await open('/queue', { init: { sb: JSON.parse(fake.sessionFor(voter)) } });
-  await v.p.waitForSelector('.qlist .qrow .upv');
-  await v.p.click('.qlist .qrow .upv');
-  await v.p.waitForFunction(() => document.querySelector('.qlist .qrow .upv').getAttribute('aria-pressed') === 'true');
+  await v.p.waitForSelector('[data-view="queue"] .qlist .qrow .upv');
+  await v.p.click('[data-view="queue"] .qlist .qrow .upv');
+  await v.p.waitForFunction(() => document.querySelector('[data-view="queue"] .qlist .qrow .upv').getAttribute('aria-pressed') === 'true');
   await v.p.waitForTimeout(600);
   assert.equal((await q('select upvotes from public.queue_items where id = $1', [item.id])).rows[0].upvotes, 1);
   // Upvoting twice (a retry, a double tap that ends on "up") is still one upvote.

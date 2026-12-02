@@ -1,5 +1,5 @@
 {
-  "when": "2026-12-02T08:16:58.477Z",
+  "when": "2026-12-02T08:24:46.930Z",
   "lighthouse": "12.8.2",
   "profile": "mobile (Moto G Power, Slow 4G, CPU 4x)",
   "pages": {
@@ -11,7 +11,7 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 890.333,
+        "largest-contentful-paint": 1106.908,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
@@ -26,11 +26,11 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 838.774,
+        "largest-contentful-paint": 1566.269,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
-      "lcpElement": "div#views > section#today > article#qcard > h1#qText",
+      "lcpElement": "div.page > section.sec > div.ring > div.ring-t",
       "failedAudits": []
     },
     "/archive": {
@@ -41,11 +41,11 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 863.508,
+        "largest-contentful-paint": 1573.646,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },
-      "lcpElement": "div#views > section#today > article#qcard > h1#qText",
+      "lcpElement": "ol.arc > li > a.arc-item > p.arc-q",
       "failedAudits": []
     },
     "/privacy": {
@@ -56,7 +56,7 @@
         "seo": 1
       },
       "metrics": {
-        "largest-contentful-paint": 763.188,
+        "largest-contentful-paint": 763.824,
         "cumulative-layout-shift": 0,
         "total-blocking-time": 0
       },

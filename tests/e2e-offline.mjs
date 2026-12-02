@@ -1,6 +1,7 @@
 // The installed app with no connection, on the real production build (vite build) against fake-supabase.mjs: after
 // one visit, Today, Me and Past verdicts open offline from the service worker's copy; an answer made offline waits
-// in the outbox and is counted once when the connection is back; the database is never cached.
+// in the outbox and is counted once when the connection is back; the database is never cached. Also on the real
+// build: a page opened at its own address never shows Today first, and its code is preloaded by the first script.
 //
 //   cd tests && node --test e2e-offline.mjs     (needs Postgres and Playwright; builds into a temporary folder)
 import { test, before, after } from 'node:test';
@@ -87,5 +88,33 @@ test('after one visit Verd opens with no connection, and an answer made offline 
   const votes = (await fake.pool.query('select choice from public.votes where day = $1', [today])).rows;
   assert.deepEqual(votes.map(v => v.choice), [0], 'counted once');
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('opened straight at /me or /archive, Today never shows first and the page\'s code is preloaded', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  // Before every frame is painted, note whether Today is on screen, until the page's own view is up.
+  await ctx.addInitScript(() => {
+    window.__today = [];
+    const tick = () => {
+      const t = document.getElementById('today');
+      if (t) window.__today.push(getComputedStyle(t).display !== 'none' && !t.hidden);
+      if (!document.querySelector('[data-view]:not(#today)[data-mounted]')) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const p = await ctx.newPage();
+  for (const [where, name, heading] of [['/me', 'me', 'Me'], ['/archive', 'archive', 'Past verdicts']]){
+    await p.goto('http://localhost:' + PORT + where);
+    await p.waitForSelector('[data-view="' + name + '"][data-mounted] .page-head h1');
+    assert.equal((await p.textContent('[data-view="' + name + '"] .page-head h1')).trim(), heading);
+    const seen = await p.evaluate(() => window.__today);
+    assert.ok(seen.length > 0 && !seen.includes(true), where + ': Today was never on screen');
+    const pre = await p.evaluate(() => [...document.querySelectorAll('link[rel="modulepreload"]')].map(l => new URL(l.href).pathname));
+    assert.ok(pre.some(u => new RegExp('^/assets/' + name + '-[\\w-]+\\.js$').test(u)), where + ': its code is preloaded (' + pre.join(', ') + ')');
+  }
+  await p.goto('http://localhost:' + PORT + '/');
+  await p.waitForSelector('#navItems .nav-item');
+  assert.equal(await p.evaluate(() => getComputedStyle(document.getElementById('today')).display), 'block', 'Today shows at /');
   await ctx.close();
 });
