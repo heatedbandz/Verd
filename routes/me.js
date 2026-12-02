@@ -30,10 +30,12 @@ async function draw(){
   const head = el("header", "page-head"); head.append(el("h1", "", "Me"));
   const gear = el("a", "icon-btn"); gear.href = "/settings"; gear.dataset.route = ""; gear.setAttribute("aria-label", "Settings"); gear.innerHTML = icon("gear");
   head.append(gear); page.append(head);
+  // With FEATURE_FRIENDS on, Thread 3's own Opinion type and Your stats cards (from the database) take the place of
+  // these two, so Me never shows the same thing twice.
+  const mine = !ctx.flag("FEATURE_FRIENDS");
   const parts = [
     { order: 10, render: profile },
-    { order: 20, render: opinionType },
-    { order: 30, render: numbers },
+    ...(mine ? [{ order: 20, render: opinionType }, { order: 30, render: numbers }] : []),
     { order: 35, render: week },
     { order: 40, render: friendsSection },
     ...sectionsFor("me")

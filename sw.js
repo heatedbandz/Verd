@@ -5,9 +5,17 @@
 // A built copy names its code by content (assets/app-1a2b3c.js), so its page changes whenever the code does;
 // an unbuilt copy (a local server, the tests) keeps plain names, so its code is compared too.
 // Nothing here needs a version number bumped by hand.
-// Requests to other sites (the database) are never touched: an answer made offline waits in the app's outbox.
-const CACHE = "verd-shell";
+// Requests to other sites (the database) are never touched, so counts and results always come fresh from the
+// network: an answer made offline waits in the app's outbox (outbox.js, in IndexedDB) and goes once it's back.
+// Every address of the app (/, /me, /settings, /archive, /queue, /debates, /friends and below) opens from the one
+// cached page, and the pages' own code is downloaded with it, so Me or Past verdicts open with no signal too.
+// /privacy and /terms come from the network, and from the copy kept last time when there's none.
+const CACHE = "verd-shell", LEGAL_CACHE = "verd-legal";
 const SCOPE = new URL("./", location).pathname;
+const APP = /^(?:|index\.html|(?:me|settings|archive|queue|debates|friends)(?:\/.*)?)$/;
+const LEGAL = /^(?:privacy|terms|privacy\.html|terms\.html|legal\.css)$/;
+// Code only worth having with a connection (error reports, live counts, analytics, the robot check): kept when used.
+const ONLINE_ONLY = /^(?:sentry-lite|live-lite|analytics|captcha)-/;
 const ICONS = ["manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 const local = u => new URL(u, location.origin + SCOPE).pathname;
 // A file whose name changes with its content never has to be checked again.
@@ -22,6 +30,13 @@ function named(html){
   }
   return [...out];
 }
+// The pages' own code, which the app's code loads when a page is opened: named inside the built code.
+function chunks(js){
+  const out = new Set();
+  for (const m of js.matchAll(/["'](?:assets\/|\.\/)([\w-]+-[\w-]{8}\.js)["']/g))
+    if (!ONLINE_ONLY.test(m[1])) out.add(SCOPE + "assets/" + m[1]);
+  return [...out];
+}
 async function fetchOk(u){ const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) throw new Error(u + " " + r.status); return r; }
 
 // Downloads the page and everything it names first, and only then puts them in the cache, so it never holds half
@@ -29,8 +44,12 @@ async function fetchOk(u){ const r = await fetch(u, { cache: "no-cache" }); if (
 async function install(page){
   page = page || await fetchOk(SCOPE);
   const html = await page.clone().text();
-  const urls = [...new Set([...named(html), ...ICONS.map(local)])];
-  const got = await Promise.all(urls.map(fetchOk));
+  let urls = [...new Set([...named(html), ...ICONS.map(local)])];
+  let got = await Promise.all(urls.map(fetchOk));
+  const more = [];
+  for (let i = 0; i < urls.length; i++) if (fixed(urls[i]) && urls[i].endsWith(".js")) more.push(...chunks(await got[i].clone().text()));
+  const extra = [...new Set(more)].filter(u => !urls.includes(u));
+  got = got.concat(await Promise.all(extra.map(fetchOk))); urls = urls.concat(extra);
   const c = await caches.open(CACHE), keep = new Set([SCOPE, ...urls]);
   await Promise.all(got.map((r, i) => c.put(urls[i], r)));
   await c.put(SCOPE, page);
@@ -39,7 +58,7 @@ async function install(page){
 
 self.addEventListener("install", e => e.waitUntil(install().then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(
-  caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())
+  caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== LEGAL_CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())
 ));
 
 // After a launch: has the page or its code changed since it was cached? Then fetch the whole new version.
@@ -58,9 +77,15 @@ async function refresh(){
 self.addEventListener("fetch", e => {
   const r = e.request, url = new URL(r.url);
   if (r.method !== "GET" || url.origin !== location.origin) return;
+  const rel = url.pathname.startsWith(SCOPE) ? url.pathname.slice(SCOPE.length).replace(/\/+$/, "") : null;
+  if (rel !== null && LEGAL.test(rel)){
+    e.respondWith(fetch(r).then(res => { if (res.ok){ const copy = res.clone(); caches.open(LEGAL_CACHE).then(c => c.put(url.pathname, copy)); } return res; })
+      .catch(() => caches.open(LEGAL_CACHE).then(c => c.match(url.pathname)).then(hit => hit || Response.error())));
+    return;
+  }
   if (r.mode === "navigate"){
     // Only the app itself. Other pages on the site (share pages, the README) go to the network as usual.
-    if (url.pathname !== SCOPE && url.pathname !== SCOPE + "index.html") return;
+    if (rel === null || !APP.test(rel)) return;
     e.respondWith(caches.match(SCOPE, { ignoreSearch: true, ignoreVary: true }).then(hit => hit || fetch(r)));
     e.waitUntil(refresh());
     return;
