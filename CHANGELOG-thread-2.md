@@ -94,9 +94,9 @@ close and weekly into `leaderboard_snapshots`:
 1. **Top 10 Debates Today**: open debates by the formula.
 2. **Top 10 Questions Today**: Thread 1's queue items by the same formula.
 3. **Top Debaters This Week**: by `3 × minds changed + Respect` this week, never raw votes.
-4. **Top Oracles This Week**: built, and reads predictions with at least 5 per person once a `public.predictions`
-   table exists. Nothing in the app records predictions yet (Thread 3's duels will), so it honestly says so instead of
-   showing made-up people.
+4. **Top Oracles This Week**: people with at least 5 scored predictions this week, by accuracy = 100 minus their
+   average miss (the same number Thread 3's Me shows). It reads Thread 3's `public.predictions` ("Predict the
+   split"); on a database without that table it honestly says there's nothing yet instead of showing made-up people.
 5. **Friends leaderboard**: private to a circle, so it's Thread 3's (Friends). Nothing from Friends is read here.
 
 ### Anti-gaming

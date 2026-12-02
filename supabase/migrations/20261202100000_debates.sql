@@ -1276,8 +1276,9 @@ begin
   return jsonb_build_object('board', 'questions', 'ready', n >= 10, 'qualifying', n, 'items', items, 'source', to_regclass('public.queue_items') is not null);
 end $$;
 
--- Top Oracles: prediction accuracy this week, at least 5 predictions. Predictions are kept by the foundation
--- (public.predictions); until that table exists the board is honestly empty.
+-- Top Oracles: prediction accuracy this week, at least 5 scored predictions. Predictions are Thread 3's
+-- (public.predictions, "Predict the split"; off = points away from the real split). Accuracy is 100 minus the average
+-- miss, the same number Me shows. Until that table exists the board is honestly empty.
 create or replace function verd_private.oracles_board(viewer uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare items jsonb := '[]'::jsonb; n int := 0;
@@ -1286,8 +1287,8 @@ begin
     execute $q$
       select count(*), coalesce(jsonb_agg(jsonb_build_object('rank', r, 'by', verd_private.handle(user_id), 'accuracy', acc, 'made', made, 'me', user_id = $1) order by r) filter (where r <= 10), '[]')
         from (select user_id, made, acc, row_number() over (order by acc desc, made desc, user_id) r from (
-                select p.user_id, count(*) made, round(100.0 * avg(case when p.correct then 1 else 0 end)) acc
-                  from public.predictions p where p.created_at > date_trunc('week', now()) and p.correct is not null
+                select p.user_id, count(*) made, greatest(0, round(100 - avg(p.off)))::int acc
+                  from public.predictions p where p.created_at > date_trunc('week', now()) and p.off is not null
                  group by p.user_id having count(*) >= 5) a where verd_private.handle(user_id) is not null) b $q$
       into n, items using viewer;
   end if;
