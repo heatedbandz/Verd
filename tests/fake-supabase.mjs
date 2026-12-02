@@ -1,5 +1,5 @@
 // A stand-in for Supabase's HTTP API (anonymous auth, Google sign-in with PKCE, PostgREST RPC, table
-// requests), backed by a real local Postgres loaded with setup.sql. e2e-live.mjs drives the real app.js against it.
+// requests), backed by a real local Postgres loaded with setup.sql. e2e-thread1.mjs, e2e-offline.mjs and e2e-move.mjs drive the real app against it.
 // Each request runs the way PostgREST runs it: SET ROLE plus request.jwt.claims, one transaction.
 // Google itself is a page on this server (/fake-google) where a test types an email address.
 import http from 'node:http';

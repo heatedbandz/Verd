@@ -222,3 +222,26 @@ test('Ask the world: a question is submitted, upvoted, and becomes the day\'s qu
   assert.deepEqual(reader.errors, []);
   await reader.ctx.close();
 });
+
+test('with no database, nothing but your own answer is shown: no counts, no percentages, no verdict', async () => {
+  const plain = await serveSite(PORT + 10);   // api.js with no database settings, like a copy on someone's computer
+  try{
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const p = await ctx.newPage(), errors = [], db = [];
+    p.on('pageerror', e => errors.push(e.message));
+    p.on('request', r => { if (!r.url().startsWith('http://localhost:' + (PORT + 10))) db.push(r.url()); });
+    await p.goto('http://localhost:' + (PORT + 10) + '/');
+    await p.waitForFunction(() => document.querySelectorAll('#navItems .nav-item').length);
+    await p.click('#answers .ans >> nth=1');
+    await waitState(p, 'device');
+    const card = await p.innerText('#qcard');
+    assert.match(card, /isn't connected to its database, so there are no other votes to show/);
+    assert.doesNotMatch(card, /\d\s*%|\bvotes so far\b|verdict is in/i, 'no number that could look like other people\'s answers');
+    assert.equal(await p.$$eval('#answers .ans', xs => xs.every(x => x.disabled)), true, 'the answer is locked');
+    await p.reload(); await p.waitForFunction(() => document.querySelectorAll('#navItems .nav-item').length);
+    assert.equal(await p.$eval('#answers .ans[data-i="1"]', b => b.getAttribute('aria-pressed')), 'true', 'kept on this browser');
+    assert.deepEqual(db, [], 'it asks no other site for anything');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  } finally { plain.close(); }
+});

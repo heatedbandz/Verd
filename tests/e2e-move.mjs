@@ -1,5 +1,5 @@
 // Moving from Verd's old address to the new site, in Chromium, with two sites on this machine standing in for them:
-// http://127.0.0.1:8201/Verd/ plays the old address (GitHub Pages) and http://localhost:8202/verd/ the new site.
+// http://127.0.0.1:8201/Verd/ plays the old address (GitHub Pages) and http://localhost:8202/ the new site.
 // To the browser they're different sites, like heatedbandz.github.io and vercel.app, so neither can read what the
 // other saved. The old address first serves the real old Verd (main before v2, from git) against fake-supabase.mjs,
 // then switches to forward/, the way .github/workflows/pages.yml switches it.
@@ -26,7 +26,7 @@ const { chromium, devices } = require('playwright');
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 const OLD_VERD = 'e96c73bda009a7a256af202057d5a31de797bb8d';   // what pages.yml serves until the switch
 const ADMIN_URL = process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/postgres', DB = 'verd_e2e_move';
-const OLD = 'http://127.0.0.1:8201/Verd/', NEW = 'http://localhost:8202/verd/';
+const OLD = 'http://127.0.0.1:8201/Verd/', NEW = 'http://localhost:8202/';
 const OLD_SITE = new URL(OLD).origin, NEW_SITE = new URL(NEW).origin;
 const LIVE_HOST = new URL(JSON.parse(readFileSync(new URL('../live-project.json', import.meta.url), 'utf8')).url).host;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -87,7 +87,7 @@ before(async () => {
   oldServer = await startOld(8201);
   // The new site: this repo as it is, pointed at the stand-in, and asking the old address above for what phones saved.
   newServer = await serveSite(8202, (p, body) => {
-    if (p === '/app.js') return pointAt(body.toString(), fake.url, fake.anonKey);
+    if (p === '/api.js') return pointAt(body.toString(), fake.url, fake.anonKey);
     if (p === '/moved.js') {
       const js = body.toString();
       if (!js.includes('"https://heatedbandz.github.io/Verd/"')) throw new Error('moved.js no longer names the old address');
@@ -130,7 +130,8 @@ async function account() {
 const carries = from => served.slice(from).filter(s => s === 'forward /carry.html').length;
 const fromOld = () => fake.from.filter(f => f.startsWith(OLD_SITE + ' ')).length;
 const until = async (ok, ms = 10000) => { const end = Date.now() + ms; while (!(await ok())) { if (Date.now() > end) throw new Error('timed out'); await new Promise(r => setTimeout(r, 100)); } };
-const live = p => p.waitForFunction(() => /^Live/.test(document.getElementById('mode')?.textContent || ''), null, { timeout: 15000 });
+// Running against the database: the old Verd says Live; the new one has drawn its nav (after its router started).
+const live = p => p.waitForFunction(() => /^Live/.test(document.getElementById('mode')?.textContent || '') || document.querySelectorAll('#navItems .nav-item').length > 0, null, { timeout: 15000 });
 
 test('a phone that used the old Verd moves with its sign-in, answers, streak, name and friends, and the old address never uses them again', async () => {
   mode = 'old';
@@ -153,9 +154,10 @@ test('a phone that used the old Verd moves with its sign-in, answers, streak, na
   mode = 'forward'; const mark = served.length, db = fake.from.length;
   await p.goto(OLD);
   await p.waitForURL(NEW, { timeout: 20000 }); await live(p);
-  // Today's answer came along: the new site goes on to its quick guess about that answer (the old Verd had none).
-  await p.waitForSelector('.slide[data-id=daily].guessing', { timeout: 10000 });
-  assert.equal((await p.innerText('.slide[data-id=daily] .ssub')).trim(), 'How many people picked ' + picked + '?');
+  // Today's answer came along: the new site shows it picked, with no second tap.
+  await p.waitForSelector('#answers .ans[aria-pressed="true"]', { timeout: 10000 });
+  // (by its place: the old Verd's built-in wording for today may differ from the database's, which the new site shows)
+  assert.equal(await p.getAttribute('#answers .ans[aria-pressed="true"]', 'data-i'), '0', 'the first answer, ' + picked + ' on the old site');
   assert.equal(p.url(), NEW, 'nothing it carried stays in the address bar');
   assert.equal(carries(mark), 1, 'the new site asked for the copy once');
   const after = await savedOn(ctx, NEW);
@@ -164,8 +166,8 @@ test('a phone that used the old Verd moves with its sign-in, answers, streak, na
   assert.equal(JSON.parse(after.es_myName), 'Robin');
   assert.equal(JSON.parse(after.es_nicks)[friend.code], 'Sam');
   assert.ok(JSON.parse(after.es_friends).includes(friend.code), 'the friend');
-  await p.click('#navMe');
-  await p.waitForFunction(() => document.getElementById('streak')?.textContent === '4', null, { timeout: 10000 });   // the database's count, for the same account
+  await p.click('#navItems [data-nav="me"]');
+  await p.waitForFunction(() => /\b4\s+day streak/.test(document.querySelector('.page')?.innerText || ''), null, { timeout: 10000 });   // the database's count, for the same account
   const newCalls = fake.from.slice(db).filter(f => f.startsWith(NEW_SITE + ' '));
   assert.ok(!newCalls.some(f => / \/auth\/v1\/signup$/.test(f)), 'no new account was made: ' + newCalls.join(', '));
   assert.ok(newCalls.some(f => / \/rest\/v1\/rpc\//.test(f)), 'the new site used the account');
@@ -193,9 +195,11 @@ test('links opened at the old address still work: a day\'s results and an invite
     if (used) await saveOn(ctx, OLD, { es_sb: fake.sessionFor(me.id), es_myVotes: JSON.stringify({ [yday]: { choice: 0, country: 'US' } }) });
     await p.goto(link);
     await p.waitForURL(u => u.href.startsWith(NEW) && !/moved\.html/.test(u.href), { timeout: 15000 }); await live(p);
-    await p.waitForFunction(() => !document.getElementById('dayview').hidden, null, { timeout: 10000 });   // yesterday's results open
+    await p.waitForURL(u => u.pathname === '/archive' && u.searchParams.get('d') === yday, { timeout: 10000 });   // yesterday's results open
+    await p.waitForSelector('.page-head h1');
     const s = await savedOn(ctx, NEW);
-    assert.equal(JSON.parse(s.es_nicks || '{}')[friend.code], 'Sam cousin', 'the invite was taken (a name keeps letters, digits and spaces)');
+    const inv = JSON.parse(s.es_invite || '{}');
+    assert.deepEqual([inv.code, inv.name], [friend.code, 'Sam cousin'], 'the invite was taken (a name keeps letters and spaces)');
     assert.equal(carries(mark), used ? 1 : 0, used ? 'its saved data came over' : 'a new visitor goes straight through');
     if (used) assert.equal(fake.userOf(JSON.parse(s.es_sb).at), me.id);
     else assert.equal(s.es_sb, undefined, 'a new visitor has no sign-in until their first answer');
