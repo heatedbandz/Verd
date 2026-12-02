@@ -147,7 +147,8 @@ test('a vote with no signal waits in the outbox and is counted once', async () =
 });
 
 test('Debates and Friends stay out of sight while their flags are off, and show when on', async () => {
-  const off = await open('/');
+  // Both are on by default now (their checks passed); ?flags=-name turns one off outside production.
+  const off = await open('/?flags=-debates,-friends');
   const nav = await off.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav));
   assert.deepEqual(nav, ['today', 'me']);
   for (const path of ['/debates', '/friends']){

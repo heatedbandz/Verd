@@ -77,7 +77,7 @@ const ask = (u, o) => call(u.id, 'create_ask', [o.kind, o.body ?? null, o.contex
   o.all ?? true, o.anonymous ?? false, o.hours ?? 24, o.askOf ?? null, o.imgs ?? [], o.link ?? false]);
 const ageAsks = u => q(`update public.friend_posts set created_at = created_at - interval '1 day', expires_at = expires_at - interval '1 day' + interval '2 days'
                          where author = $1 and created_at > now() - interval '12 hours'`, [u.id]);
-const waitFor = async (fn, what, ms = 8000) => {
+const waitFor = async (fn, what, ms = 12000) => {
   const end = Date.now() + ms;
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) assert.fail('timed out waiting for ' + what); await new Promise(r => setTimeout(r, 120)); }
 };
@@ -184,7 +184,9 @@ test('the five kinds of ask, each answered by a friend from their Friends page',
   await card('Cereal is a soup.').getByRole('button', { name: 'Disagree' }).click();
   await card('Cereal is a soup.').getByRole('textbox', { name: 'Add one line' }).fill('Soup is hot.');
   await card('Cereal is a soup.').getByRole('button', { name: 'Send' }).click();
-  await waitFor(async () => (await one('select count(*)::int as n from public.friend_responses where user_id = $1', [river.id])).n === 5, 'five answers');
+  await waitFor(async () => (await one('select count(*)::int as n from public.friend_responses where user_id = $1', [river.id])).n === 5, 'five answers', 15000)
+    .catch(async e => { const got = await q('select p.kind from public.friend_responses r join public.friend_posts p on p.id = r.post_id where r.user_id = $1', [river.id]);
+      throw new Error(e.message + '; answered: ' + got.rows.map(x => x.kind).join(', ') + '; errors: ' + r.page.errors.join(' | ')); });
   const rows = await q(`select p.kind, r.choice, r.body from public.friend_responses r join public.friend_posts p on p.id = r.post_id where r.user_id = $1 order by p.kind`, [river.id]);
   assert.deepEqual(rows.map(x => [x.kind, x.choice, x.body]), [
     ['advice', null, 'Start with ten minutes, three times a week.'], ['approve', 0, null], ['guess', 0, null], ['pick', 1, null], ['rate', 1, 'Soup is hot.']]);

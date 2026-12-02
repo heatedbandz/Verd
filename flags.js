@@ -6,7 +6,8 @@
 // A build turns a flag on with the host's environment variable of the same name with VITE_ in front (on Vercel:
 // Settings > Environment Variables, per environment): VITE_FEATURE_DEBATES=1. Builds that aren't production also take
 // ?flags=debates,friends in the address (kept on that browser; ?flags= with nothing after it clears it), so a preview
-// can be tried with a flag on. The production build ignores that.
+// can be tried with a flag on, and ?flags=-friends tries it with one off. The production build ignores that.
+// VITE_FEATURE_FRIENDS=0 turns a flag off for a whole build, production too: the switch if one ever has to go dark.
 //
 // While a flag is off its nav item, its + entries, its desktop rail and its tour card don't show, its route shows the
 // not-found screen, and its code is never downloaded (see router.js).
@@ -35,8 +36,12 @@ let asked = null;
 // Is this flag on? Unknown names are off.
 export function flag(name){
   if (!(name in FLAGS)) return false;
-  if (ENV["VITE_" + name] === "1" || ENV["VITE_" + name] === "true") return true;
-  return (asked ||= overrides()).has(short(name)) || FLAGS[name];
+  const env = ENV["VITE_" + name];
+  if (env === "1" || env === "true") return true;
+  if (env === "0" || env === "false") return false;
+  asked ||= overrides();
+  if (asked.has("-" + short(name))) return false;
+  return asked.has(short(name)) || FLAGS[name];
 }
 
 // Every flag and whether it's on, for the changelog's checks and the About sheet's build line.

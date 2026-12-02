@@ -18,7 +18,9 @@ const live = () => ctx && ctx.backend && ctx.backend.mode === "live";
 // The look as this phone has it (look-sync.js keeps it; read raw here so Today's first download stays small).
 const localLook = () => store.get("look", null) || {};
 const calmMode = () => document.documentElement.classList.contains("calm");   // Settings > Display (Thread 1)
+// A failed download (no signal) is quiet here: each caller below has nothing to show without it, and tries again next time.
 const predictJs = () => import("./predict.js");
+const quiet = p => p.catch(() => null);
 const meJs = () => import("./me-rewards.js");
 const settingsJs = () => import("./settings-look.js");
 
@@ -32,12 +34,12 @@ registerStart(async c => {
   watchPage();
   idle(addBackInvited);
   if (!on()) return;
-  import("./look-sync.js").then(m => m.syncLook(c));
+  quiet(import("./look-sync.js")).then(m => m && m.syncLook(c));
   installPrompt();
   idle(async () => {
     if (!live() || !c.backend.signedIn()) return;
-    predictJs();   // so Predict opens at once on the first tap
-    if (!calmMode()) (await predictJs()).xpChip(c);
+    const m = await quiet(predictJs());   // so Predict opens at once on the first tap
+    if (m && !calmMode()) m.xpChip(c);
     // Opening Verd counts as opening its notifications (they stop after 3 days of not being opened).
     c.backend.rpc("my_notifications", {}, true).catch(() => {});
     friendsWaiting();
@@ -55,18 +57,19 @@ addEventListener("verd:look", e => {
   const slot = document.getElementById("xpSlot");
   if (!slot) return;
   if (calmMode()) slot.replaceChildren();
-  else if (live() && ctx.backend.signedIn() && !slot.childNodes.length) predictJs().then(m => m.xpChip(ctx));
+  else if (live() && ctx.backend.signedIn() && !slot.childNodes.length) quiet(predictJs()).then(m => m && m.xpChip(ctx));
 });
 
 // ---------- Today: Predict the split, then the verdict's texture ----------
 registerBeforeReveal(async (slot, info) => {
   if (!on() || !live() || localLook().predict === false) return;
-  const m = await predictJs();
-  return m.runPredict(slot, info, ctx);
+  const m = await quiet(predictJs());
+  return m && m.runPredict(slot, info, ctx);
 });
 document.addEventListener("verd:verdict", e => {
   if (!on()) return;
-  predictJs().then(m => {
+  quiet(predictJs()).then(m => {
+    if (!m) return;
     m.texture(e.detail || {});
     if (!calmMode()) setTimeout(() => m.xpChip(ctx, { after: true }), 900);
     maybeInstall();

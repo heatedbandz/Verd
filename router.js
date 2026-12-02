@@ -56,7 +56,9 @@ export function routeFor(pathname){
 export function prefetch(name){
   const r = routes.find(x => x.name === name);
   if (!r || !r.load || !on(r) || loaded.has(name)) return;
-  loaded.set(name, r.load().catch(e => { loaded.delete(name); throw e; }));
+  const p = r.load().catch(e => { loaded.delete(name); throw e; });
+  p.catch(() => {});   // a prefetch with no signal fails quietly; opening the route tries again and says so
+  loaded.set(name, p);
 }
 // Prefetch the likely next route while the browser is idle (Me, the most opened after Today).
 export function prefetchIdle(names){
