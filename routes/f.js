@@ -13,10 +13,11 @@ import { createOutbox } from "../outbox.js";
 import { metric } from "../metrics.js";
 
 const styled = loadCss(new URL("../friends.css", import.meta.url).href);
-let root = null, ctx = null, F = null, view = null, tok = "", off = null, busy = false;
+let root = null, ctx = null, F = null, view = null, tok = "", off = null, busy = false, early = null;
 
 export default {
-  async mount(r, c){ await styled; root = r; ctx = c; tok = ((c.params && c.params[0]) || "").toLowerCase(); noindex(true); await start(); },
+  // The ask is asked for while friends.css downloads, not after.
+  async mount(r, c){ root = r; ctx = c; tok = ((c.params && c.params[0]) || "").toLowerCase(); noindex(true); early = askEarly(); await styled; await start(); },
   async update(r, c){ const t = ((c.params && c.params[0]) || "").toLowerCase(); ctx = c; if (t !== tok){ tok = t; await start(); } },
   unmount(){ if (off) off(); off = null; noindex(false); root = null; }
 };
@@ -31,12 +32,19 @@ const card = (...kids) => { const c = el("section", "fx-card"); c.append(...kids
 const btn = (label, cls, run) => { const b = el("button", "btn " + (cls || "btn-ghost"), label); b.type = "button"; if (run) b.onclick = run; return b; };
 const home = () => { const a = el("a", "btn btn-primary", "See today's question"); a.href = "/"; a.dataset.route = ""; return a; };
 
+const usable = () => /^[a-z0-9]{6,40}$/.test(tok) && ctx.backend && ctx.backend.mode === "live";
+function askEarly(){
+  if (!usable()) return null;
+  F = friendsData(ctx.backend, createOutbox);
+  const p = F.linkAsk(tok); p.catch(() => {});   // load() reports a failure
+  return p;
+}
 async function start(){
   if (!root) return;
   page(card(el("div", "fx-skel"), el("div", "fx-skel")));
   if (!/^[a-z0-9]{6,40}$/.test(tok)) return closed("This link isn't complete", "Ask your friend to send it again.");
   if (!ctx.backend || ctx.backend.mode !== "live") return closed("This needs the live Verd", "Open the link on verd-nine.vercel.app.");
-  F = friendsData(ctx.backend, createOutbox);
+  if (!early) F = friendsData(ctx.backend, createOutbox);
   if (off) off();
   off = F.on(ev => {
     if (!ev.item || ev.item.key !== "link:" + tok) return;
@@ -46,7 +54,8 @@ async function start(){
   await load();
 }
 async function load(){
-  try{ view = await F.linkAsk(tok); }
+  const asked = early; early = null;
+  try{ view = await (asked || F.linkAsk(tok)); }
   catch{ return closed("Couldn't open this ask", "Check your connection, then try again.", btn("Try again", "btn-primary", start)); }
   if (!view) return closed("This ask is closed", "It ran out of time, or your friend turned its link off.");
   const waiting = (await F.outbox.list()).some(x => x.key === "link:" + tok);

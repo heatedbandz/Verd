@@ -39,7 +39,7 @@ const onScreen = (node, fn, frames = 120) => {
   if (node.isConnected || frames <= 0) requestAnimationFrame(() => setTimeout(fn, 0));
   else requestAnimationFrame(() => onScreen(node, fn, frames - 1));
 };
-// Opened straight at Me or Settings, the page's own content has the connection to itself until it settles; arriving
+// Opened straight at Settings, its own sections have the connection to themselves until the page settles; arriving
 // from another page, the extras load as soon as they're on screen.
 const whenShown = (node, fn) => performance.now() < 5000 ? settled(fn, 600) : onScreen(node, fn);
 
@@ -58,7 +58,7 @@ registerStart(async c => {
     const m = await quiet(predictJs());   // so Predict opens at once on the first tap
     if (m && !calmMode()) m.xpChip(c);
     // Opening Verd counts as opening its notifications (they stop after 3 days of not being opened).
-    c.backend.rpc("my_notifications", {}, true).catch(() => {});
+    c.backend.rpc("my_notifications", {}, true).then(n => store.set("inboxUnread", ((n && n.items) || []).filter(x => !x.read).length)).catch(() => {});
     friendsWaiting();
   });
 });
@@ -143,9 +143,10 @@ const lazy = (load, name, opts = {}) => (root, c) => {
       el("p", "", "Badges, your stats and your opinion type show here as you earn them."));
     return;
   }
-  if (opts.quietUntilLoaded){ root.hidden = true; root.append(el("span")); }   // the inbox: shows only if something's unread
+  // The inbox holds a place only when it had something unread last time, so it doesn't push the page down as it lands.
+  if (opts.quietUntilLoaded && !store.get("inboxUnread", 0)){ root.hidden = true; root.append(el("span")); }
   else { const sk = el("section", "rw-card"); sk.append(el("div", "rw-skel")); sk.setAttribute("aria-busy", "true"); root.replaceChildren(sk); }
-  whenShown(root, () => load().then(m => m[name](root, c)).catch(() => root.replaceChildren()));
+  load().then(m => m[name](root, c)).catch(() => root.replaceChildren());
 };
 registerMeSection({ id: "inbox", order: 44, flag: ON, render: lazy(meJs, "renderInbox", { quietUntilLoaded: true }) });
 registerMeSection({ id: "level", order: 45, flag: ON, render: lazy(meJs, "renderLevel", { calmNote: true, guest: true }) });

@@ -266,11 +266,13 @@ if (LH) {
       tbt_ms: Math.round(a["total-blocking-time"].numericValue), cls: Math.round(a["cumulative-layout-shift"].numericValue * 1000) / 1000,
       transfer_kb: Math.round(a["total-byte-weight"].numericValue / 1024),
       accessibility_issues: Object.values(a).filter(x => x.score === 0 && r.categories.accessibility.auditRefs.some(ref => ref.id === x.id))
-        .map(x => x.id + " (" + ((x.details && x.details.items) || []).map(i => i.node && i.node.selector).filter(Boolean).slice(0, 3).join("; ") + ")")
+        .map(x => x.id + " (" + ((x.details && x.details.items) || []).map(i => i.node && i.node.selector).filter(Boolean).slice(0, 3).join("; ") + ")"),
+      best_practices_issues: Object.values(a).filter(x => x.score === 0 && r.categories["best-practices"].auditRefs.some(ref => ref.id === x.id && ref.weight > 0))
+        .map(x => x.id + " (" + ((x.details && x.details.items) || []).map(i => i.description || i.source || i.url || "").filter(Boolean).slice(0, 3).join("; ").slice(0, 300) + ")")
     };
     const x = results[name];
     if (x.performance < BUDGET.performance || x.accessibility < BUDGET.accessibility) ok = false;
-    console.log(`${name.padEnd(14)} performance ${x.performance}  accessibility ${x.accessibility}  LCP ${x.lcp_ms} ms  TBT ${x.tbt_ms} ms  CLS ${x.cls}${x.accessibility_issues.length ? "  issues: " + x.accessibility_issues.join(", ") : ""}`);
+    console.log(`${name.padEnd(14)} performance ${x.performance}  accessibility ${x.accessibility}  LCP ${x.lcp_ms} ms  TBT ${x.tbt_ms} ms  CLS ${x.cls}${x.accessibility_issues.length ? "  issues: " + x.accessibility_issues.join(", ") : ""}${x.best_practices_issues.length ? "  best practices: " + x.best_practices_issues.join(", ") : ""}`);
   }
   await ctx.close();
   rmSync(dir, { recursive: true, force: true }); rmSync(profile, { recursive: true, force: true });

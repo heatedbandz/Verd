@@ -114,6 +114,7 @@ export async function renderInbox(root, ctx){
     const it = { ...x, n: 1 }; seen.set(x.text, it); items.push(it);
   }
   items.splice(6);
+  store.set("inboxUnread", items.length);
   if (!items.length){ root.replaceChildren(); root.hidden = true; return; }
   const card = el("section", "rw-card"), list = el("ul", "rw-inbox");
   const when = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; };
@@ -122,7 +123,7 @@ export async function renderInbox(root, ctx){
     li.append(a, el("small", "", when(it.t) + " ago")); list.append(li);
   }
   const done = el("button", "btn btn-ghost", "Mark all read"); done.type = "button";
-  done.onclick = async () => { done.disabled = true; try{ await ctx.backend.rpc("notifications_read", {}, true); }catch{} root.replaceChildren(); root.hidden = true; };
+  done.onclick = async () => { done.disabled = true; try{ await ctx.backend.rpc("notifications_read", {}, true); }catch{} store.set("inboxUnread", 0); root.replaceChildren(); root.hidden = true; };
   card.append(el("h2", "rw-h", "For you"), list, done);
   root.replaceChildren(card); root.hidden = false;
 }
