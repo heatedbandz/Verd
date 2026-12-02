@@ -4434,6 +4434,3614 @@ grant execute on function public.send_contact(text, text, text) to authenticated
 grant execute on function public.contact_inbox() to authenticated;
 grant execute on function public.close_contact(bigint) to authenticated;
 
+-- ---------- supabase/migrations/20261202100000_debates.sql ----------
+-- Debates: the public arena. Three kinds share one feed: a Debate (a claim with For and Against), a Fix-it (a
+-- problem people propose solutions to) and a Versus (a fast A-or-B matchup with a short debate underneath).
+-- Every debate is open 24 hours, then closes into its verdict. Rankings refresh every 5 minutes; the day closes at
+-- midnight Pacific (the same clock as the daily question, verd_private.today()).
+--
+-- Like every other table here: row-level security on with no policies and no privileges for the browser roles,
+-- so the only way in is the functions at the bottom. Nothing from Friends is read or shown by anything in this file.
+-- Safe to run twice.
+
+insert into public.app_config (key, value) values
+  ('debates_on', 1),                -- 0 hides the arena server-side (the app also has FEATURE_DEBATES)
+  ('debate_hours', 24),             -- how long a debate stays open
+  ('debate_hide_at', 3),            -- reports that hide a debate, argument or solution until a moderator looks
+  ('args_per_hour', 10),            -- arguments and solutions per person per hour
+  ('args_per_hour_new', 3),         -- the same for accounts under a day old
+  ('args_per_hour_network', 60),    -- and per network (a hash of the address, never the address itself)
+  ('debates_per_day', 3),           -- new debates a person can start in a day
+  ('debates_per_day_new', 1),
+  ('pile_new_accounts', 5),         -- the pile-on guard: this many new accounts on one side...
+  ('pile_minutes', 10),             -- ...within this many minutes...
+  ('pile_slow_seconds', 120),       -- ...makes everyone wait this long between arguments in that debate
+  ('burst_new_votes', 20),          -- new-account votes in 5 minutes that get held for the anti-gaming check
+  ('crown_min_voters', 5),          -- Debate of the Day needs at least this many people
+  ('respect_per_day', 5)            -- upvotes to the other side that count toward Respect each day
+on conflict (key) do nothing;
+
+-- ---------- Tables ----------
+
+create table if not exists public.debates (
+  id           bigint generated always as identity primary key,
+  kind         text not null check (kind in ('debate', 'fixit', 'versus')),
+  title        text not null check (char_length(title) between 8 and 120),
+  side_a       text check (side_a is null or char_length(side_a) between 1 and 40),   -- null for Fix-it
+  side_b       text check (side_b is null or char_length(side_b) between 1 and 40),
+  topic        text not null default 'takes' check (topic ~ '^[a-z]{2,12}$'),
+  author_id    uuid references auth.users (id) on delete set null,                   -- null: written by Verd
+  status       text not null default 'open' check (status in ('scheduled', 'review', 'open', 'closed', 'rejected', 'removed')),
+  why          text,                                                                   -- what screening or a moderator said
+  scope        text not null default 'world' check (scope = 'world'),                  -- the arena is public; never friends
+  opens_at     timestamptz not null default now(),
+  closes_at    timestamptz not null default now() + interval '24 hours',
+  score        real not null default 0,
+  rank_now     int,
+  rank_prev    int,
+  rank_snapshot jsonb,                 -- the last few ranks and scores, for the sparkline
+  heat         boolean not null default false,
+  reports      int not null default 0,
+  kept_at      timestamptz,
+  verdict      jsonb,                  -- filled once, when it closes
+  best_solution bigint,                -- Fix-it: the crowned solution
+  crowned_on   date unique,            -- Debate of the Day
+  from_post    bigint unique,          -- moved over from an old feed post
+  seed_key     text unique,            -- written by scripts/seed-debates.mjs
+  created_at   timestamptz not null default now(),
+  check ((kind = 'fixit') = (side_a is null and side_b is null))
+);
+create index if not exists debates_by_status  on public.debates (status, closes_at);
+create index if not exists debates_by_created on public.debates (created_at);
+create index if not exists debates_by_score   on public.debates (status, score desc);
+create index if not exists debates_by_scope   on public.debates (scope, status);
+create index if not exists debates_by_author  on public.debates (author_id, created_at);
+
+-- One side per person per debate. weight is the account's weight when it voted; held votes are kept but not
+-- counted until the anti-gaming check clears them.
+create table if not exists public.debate_votes (
+  debate_id  bigint   not null references public.debates (id) on delete cascade,
+  user_id    uuid     not null references auth.users (id) on delete cascade,
+  side       smallint not null check (side in (0, 1)),
+  first_side smallint not null check (first_side in (0, 1)),
+  weight     real     not null default 1,
+  held       boolean  not null default false,
+  net        text,
+  created_at timestamptz not null default now(),
+  primary key (debate_id, user_id)
+);
+create index if not exists debate_votes_by_time on public.debate_votes (debate_id, created_at);
+create index if not exists debate_votes_by_user on public.debate_votes (user_id, created_at);
+create index if not exists debate_votes_held    on public.debate_votes (held) where held;
+
+create table if not exists public.arguments (
+  id            bigint generated always as identity primary key,
+  debate_id     bigint   not null references public.debates (id) on delete cascade,
+  user_id       uuid     not null references auth.users (id) on delete cascade,
+  side          smallint not null check (side in (0, 1)),
+  body          text     not null check (char_length(body) between 2 and 280),
+  votes         int      not null default 0,
+  votes_other   int      not null default 0,   -- upvotes from people on the other side
+  minds_changed int      not null default 0,
+  status        text     not null default 'live' check (status in ('live', 'review', 'removed')),
+  reports       int      not null default 0,
+  kept_at       timestamptz,
+  net           text,
+  created_at    timestamptz not null default now(),
+  edited_at     timestamptz,
+  unique (debate_id, user_id)                  -- one argument per person per debate
+);
+create index if not exists arguments_by_debate on public.arguments (debate_id, status, votes desc);
+create index if not exists arguments_by_user   on public.arguments (user_id, created_at);
+create index if not exists arguments_by_time   on public.arguments (created_at);
+
+create table if not exists public.argument_votes (
+  argument_id bigint  not null references public.arguments (id) on delete cascade,
+  user_id     uuid    not null references auth.users (id) on delete cascade,
+  other       boolean not null,                -- the voter was on the other side: counts toward their Respect
+  created_at  timestamptz not null default now(),
+  primary key (argument_id, user_id)
+);
+create index if not exists argument_votes_by_user on public.argument_votes (user_id, created_at);
+
+-- "Changed my mind": one per person per debate. Undo deletes it and puts the side back.
+create table if not exists public.mind_changes (
+  debate_id   bigint   not null references public.debates (id) on delete cascade,
+  user_id     uuid     not null references auth.users (id) on delete cascade,
+  argument_id bigint   not null references public.arguments (id) on delete cascade,
+  from_side   smallint not null check (from_side in (0, 1)),
+  created_at  timestamptz not null default now(),
+  primary key (debate_id, user_id)
+);
+create index if not exists mind_changes_by_argument on public.mind_changes (argument_id);
+create index if not exists mind_changes_by_time     on public.mind_changes (created_at);
+
+create table if not exists public.solutions (
+  id          bigint generated always as identity primary key,
+  debate_id   bigint not null references public.debates (id) on delete cascade,
+  user_id     uuid   not null references auth.users (id) on delete cascade,
+  body        text   not null check (char_length(body) between 4 and 140),
+  votes       int    not null default 0,
+  merged_into bigint references public.solutions (id) on delete set null,
+  notes       text   check (notes is null or char_length(notes) <= 500),   -- implementation notes, for the winner
+  status      text   not null default 'live' check (status in ('live', 'review', 'removed')),
+  reports     int    not null default 0,
+  kept_at     timestamptz,
+  created_at  timestamptz not null default now()
+);
+create index if not exists solutions_by_debate on public.solutions (debate_id, status, votes desc);
+create index if not exists solutions_by_user   on public.solutions (user_id, created_at);
+
+create table if not exists public.solution_votes (
+  solution_id bigint not null references public.solutions (id) on delete cascade,
+  user_id     uuid   not null references auth.users (id) on delete cascade,
+  weight      real   not null default 1,
+  created_at  timestamptz not null default now(),
+  primary key (solution_id, user_id)
+);
+
+-- Reports on debates, arguments and solutions (posts and comments keep public.reports).
+create table if not exists public.debate_reports (
+  kind       text   not null check (kind in ('debate', 'argument', 'solution')),
+  item_id    bigint not null,
+  user_id    uuid   not null references auth.users (id) on delete cascade,
+  reason     text   check (reason is null or char_length(reason) <= 60),
+  created_at timestamptz not null default now(),
+  primary key (kind, item_id, user_id)
+);
+create index if not exists debate_reports_by_user on public.debate_reports (user_id, created_at);
+
+-- Blocks already exist (public.blocks, both ways). Mutes are one way: you stop seeing someone, they don't know.
+create table if not exists public.mutes (
+  muter      uuid not null references auth.users (id) on delete cascade,
+  muted      uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (muter, muted),
+  check (muter <> muted)
+);
+
+-- One share counted per person per debate: a small, capped bonus in the ranking.
+create table if not exists public.debate_shares (
+  debate_id  bigint not null references public.debates (id) on delete cascade,
+  user_id    uuid   not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (debate_id, user_id)
+);
+
+-- Boards at day close (and weekly): board, period, rank, the item or the person, score.
+create table if not exists public.leaderboard_snapshots (
+  board       text   not null check (board in ('debates', 'questions', 'debaters', 'oracles')),
+  period      text   not null,          -- a day (2026-12-02) or a week (2026-W49)
+  rank        int    not null check (rank between 1 and 100),
+  item_id     bigint,
+  user_id     uuid   references auth.users (id) on delete set null,
+  score       real   not null,
+  detail      jsonb,
+  captured_at timestamptz not null default now(),
+  primary key (board, period, rank)
+);
+create index if not exists leaderboard_snapshots_by_time on public.leaderboard_snapshots (captured_at);
+create index if not exists leaderboard_snapshots_by_user on public.leaderboard_snapshots (user_id);
+
+-- Whether your @name can come up in Debates search. Off until you turn it on.
+alter table public.profiles add column if not exists searchable boolean not null default false;
+
+-- Reward events go in the foundation's public.events (20261202000100_events.sql) through its
+-- verd_private.emit_event. Debates add four types to its list: debate_closed_mvp, debate_closed, top10_entered and
+-- question_of_day. Any check on type that lists names gets replaced by one with these added; a pattern check
+-- (a later migration may use one) is left alone.
+do $$
+declare c record; def text;
+begin
+  for c in select conname, pg_get_constraintdef(oid) as d from pg_constraint
+            where conrelid = 'public.events'::regclass and contype = 'c' and pg_get_constraintdef(oid) ~ 'type' and pg_get_constraintdef(oid) ~ 'ARRAY' loop
+    if c.d !~ 'debate_closed_mvp' then
+      def := regexp_replace(c.d, '\]\)\)+\s*$', '');
+      def := regexp_replace(def, '^CHECK\s*\(+', '');
+      execute format('alter table public.events drop constraint %I', c.conname);
+      execute format('alter table public.events add constraint %I check (%s, %L::text, %L::text, %L::text, %L::text]))',
+        c.conname, def, 'debate_closed_mvp', 'debate_closed', 'top10_entered', 'question_of_day');
+    end if;
+  end loop;
+end $$;
+
+-- question_of_day: the queue (20261202000200_queue.sql) promoting someone's question to a day tells its asker,
+-- once per day (the events key), without changing the queue's own function. Payload {day, author_id, item_id, key}.
+create or replace function verd_private.queue_promoted_event() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'promoted' and old.status is distinct from 'promoted' and new.promoted_for is not null then
+    perform verd_private.emit_event(new.user_id, 'question_of_day', jsonb_build_object('day', new.promoted_for,
+      'author_id', new.user_id, 'item_id', new.id, 'key', 'qotd:' || new.promoted_for));
+  end if;
+  return null;
+end $$;
+do $$
+begin
+  if to_regclass('public.queue_items') is not null then
+    drop trigger if exists queue_promoted_event on public.queue_items;
+    create trigger queue_promoted_event after update of status on public.queue_items
+      for each row execute function verd_private.queue_promoted_event();
+  end if;
+end $$;
+
+-- Scheduled jobs: one row per job per period, so running one twice changes nothing.
+create table if not exists verd_private.job_runs (
+  job     text not null,
+  period  text not null,
+  ran_at  timestamptz not null default now(),
+  result  jsonb,
+  primary key (job, period)
+);
+create table if not exists verd_private.job_log (
+  id     bigint generated always as identity primary key,
+  job    text not null,
+  ran_at timestamptz not null default now(),
+  ms     int,
+  result jsonb
+);
+create index if not exists job_log_by_time on verd_private.job_log (ran_at);
+-- Boards that are costly to work out (Top Debaters this week), kept for five minutes: the ranking job refreshes
+-- them, and a board older than that is refreshed by the next person who opens it.
+-- Everyone's place on this week's Top Debaters, from the same refresh, so "you're #N" costs one lookup.
+create table if not exists verd_private.debater_standings (
+  user_id uuid primary key,
+  place   int not null,
+  pts     int not null,
+  minds   int not null,
+  respect int not null
+);
+create table if not exists verd_private.board_cache (
+  board       text primary key,
+  period      text not null,
+  qualifying  int not null,
+  items       jsonb not null,
+  computed_at timestamptz not null default now()
+);
+
+alter table public.debates               enable row level security;
+alter table public.debate_votes          enable row level security;
+alter table public.arguments             enable row level security;
+alter table public.argument_votes        enable row level security;
+alter table public.mind_changes          enable row level security;
+alter table public.solutions             enable row level security;
+alter table public.solution_votes        enable row level security;
+alter table public.debate_reports        enable row level security;
+alter table public.mutes                 enable row level security;
+alter table public.debate_shares         enable row level security;
+alter table public.leaderboard_snapshots enable row level security;
+revoke all on public.debates, public.debate_votes, public.arguments, public.argument_votes, public.mind_changes,
+  public.solutions, public.solution_votes, public.debate_reports, public.mutes, public.debate_shares,
+  public.leaderboard_snapshots from public, anon, authenticated;
+revoke all on verd_private.job_runs, verd_private.job_log, verd_private.board_cache, verd_private.debater_standings from public, anon, authenticated;
+revoke all on sequence public.debates_id_seq, public.arguments_id_seq, public.solutions_id_seq, verd_private.job_log_id_seq
+  from public, anon, authenticated;
+
+-- ---------- Private helpers ----------
+
+-- The ranking formula. debates-core.js rankScore is the same, number for number (tests/db-debates.test.mjs).
+create or replace function verd_private.debate_score(weighted real, a real, b real, votes int, voters int, minds int,
+                                                     args int, reports int, age_hours real, shares int)
+returns real language sql immutable as $$
+  with p as (
+    select case when a + b > 0 then round((1 - 2 * abs(a / (a + b) - 0.5))::numeric, 4) else 0 end as split,
+           round((1 + 0.15 * case when votes > 0 then least(3, minds * 100.0 / votes) else 0 end
+                    + 0.1 * case when voters > 0 then least(1, args::numeric / voters) else 0 end
+                    - case when votes > 0 then least(0.5, 2.0 * reports / votes) when reports > 0 then 0.5 else 0 end)::numeric, 4) as quality,
+           round(power(0.5, greatest(0, age_hours) / 8.0)::numeric, 4) as decay,
+           round((1 + least(0.1, 0.01 * greatest(0, shares)))::numeric, 4) as bonus
+  )
+  select round((log(1 + greatest(0, weighted)::numeric) * (0.6 + 0.4 * split) * quality * decay * bonus)::numeric, 4)::real from p
+$$;
+
+-- How much one account's vote counts: 0.3 under a day old, 1.0 normally, up to 1.2 after 60 clean days. The clean
+-- days restart at a ban or at anything of theirs a moderator removed.
+create or replace function verd_private.vote_weight(uid uuid) returns real
+language sql stable security definer set search_path = public as $$
+  with u as (
+    select extract(epoch from now() - au.created_at) / 3600 as age_h,
+           extract(epoch from now() - greatest(au.created_at,
+             coalesce((select max(b.created_at) from public.bans b where b.user_id = uid), '-infinity'),
+             coalesce((select max(p.reviewed_at) from public.posts p where p.user_id = uid and p.status = 'removed'), '-infinity'),
+             coalesce((select max(x.created_at) from public.arguments x where x.user_id = uid and x.status = 'removed'), '-infinity'))) / 86400 as clean_d
+      from auth.users au where au.id = uid
+  )
+  select coalesce((select case when age_h < 24 then 0.3
+                               else round((1 + 0.2 * greatest(0, least(1, (clean_d - 7) / 53.0)))::numeric, 4) end from u), 0.3)::real
+$$;
+
+create or replace function verd_private.age_hours(uid uuid) returns real
+language sql stable security definer set search_path = public as $$
+  select coalesce((select extract(epoch from now() - u.created_at) / 3600 from auth.users u where u.id = uid), 0)::real
+$$;
+
+-- A hash of the network a request came from, for per-network limits. The address itself is never kept.
+create or replace function verd_private.net_key() returns text
+language sql stable as $$
+  -- '' when the request names no address, so callers without one never share a network's limit.
+  select case when ip = '' then '' else left(md5('verd-net:' || ip), 16) end
+    from (select btrim(coalesce(split_part(
+      coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb ->> 'x-forwarded-for', ',', 1), '')) as ip) x
+$$;
+
+-- Screening for topics, arguments and solutions. 'ok', 'review' (a moderator looks first) or 'block:<reason>'.
+-- Slurs, contact info, links and the rest of blocked_terms come from verd_private.blocked; the extra lists are
+-- the same as debates-core.js screen().
+create or replace function verd_private.screen_text(t text, kind text) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare
+  u text := verd_private.unleet(t);
+  letters text := regexp_replace(coalesce(t, ''), '[^A-Za-z]', '', 'g');
+  w text; n int;
+begin
+  if verd_private.blocked(t) then return 'block:blocked_terms'; end if;
+  if t ~* '\m(kill|hurt|cut|harm)\s*(my|your)\s*sel(f|ves)\M' or t ~* '\msuicid' or t ~* '\mend (it|my life) all\M'
+     or t ~* '\mwant(s|ed)? to die\M' or t ~* '\mself[\s-]?harm' then return 'block:self_harm'; end if;
+  if t ~* '\m(i(''| a)?m|i will|ima|gonna)\s+(going to\s+)?(kill|shoot|stab|beat|hurt|find)\s+(you|u|him|her|them)\M'
+     or t ~* '\myou(''re| are)? (dead|going to die)\M' or t ~* '\mbomb\M' or u ~* '\mbomb\M' then return 'block:threat'; end if;
+  if t ~* '\m(sex|sexy|naked|nude|boobs?|dick|pussy|cock|cum|blowjob|horny|porn)\M'
+     or u ~* '\m(sex|sexy|naked|nude|boobs?|dick|pussy|cock|cum|blowjob|horny|porn)\M' then return 'block:sexual'; end if;
+  if t ~* '\m\d{1,5}\s+\w+\s+(st|street|ave|avenue|rd|road|blvd|lane|ln|dr|drive|ct|court)\M'
+     or t ~ '\m\d{3}[-.\s]?\d{2}[-.\s]?\d{4}\M' or t ~* '[a-z0-9.+-]+@[a-z0-9-]+\.[a-z]{2,}' then return 'block:doxxing'; end if;
+  if (char_length(letters) >= 12 and letters = upper(letters)) or t ~ '(.)\1{7,}' then return 'block:spam'; end if;
+  for w, n in select x, count(*) from regexp_split_to_table(lower(coalesce(t, '')), '[^a-z'']+') x where char_length(x) > 2 group by x loop
+    if n >= 5 then return 'block:spam'; end if;
+  end loop;
+  -- A private person (debates-core.js privatePerson): the clear cases are refused, the maybes wait for a moderator.
+  if kind = 'topic' then
+    if exists (select 1 from regexp_matches(t, '\m(?:my|our|his|her|their)\s+(?:teacher|coach|boss|ex|neighbou?r|classmate|cousin|sister|brother|mom|mum|dad|step\w*|friend|bf|gf|boyfriend|girlfriend|crush|roommate|principal|manager)\s+(?:mrs?\.?\s+|ms\.?\s+|miss\s+)?([a-z]+)', 'gi') m
+                where m[1] ~ '^[A-Z][a-z]+$')
+       or exists (select 1 from regexp_matches(t, '(^|.)\m([a-z]+)\s+(?:from|in|at)\s+(?:my|our)\s+(?:class|school|grade|team|work|office|street|building|church)\M', 'gi') m
+                   where m[2] ~ '^[A-Z][a-z]+$' and m[1] <> '') then return 'block:private_person'; end if;
+    if exists (select 1 from regexp_matches(t, '(^|.)\m([a-z]+)\s+(?:from|in|at)\s+(?:my|our)\s+(?:class|school|grade|team|work|office|street|building|church)\M', 'gi') m
+                where m[2] ~ '^[A-Z][a-z]+$')
+       or exists (select 1 from regexp_matches(t, '\m(?:is|are)\s+([a-z]+)\s+(?:ugly|fat|dumb|stupid|a loser|a slut|annoying|weird)\M', 'gi') m
+                   where m[1] ~ '^[A-Z][a-z]+$') then return 'review'; end if;
+  end if;
+  if t ~* '\m(hate|stupid|idiots?|dumb|trash|garbage|losers?)\M' or t ~* '\m(all|every)\s+(men|women|boys|girls)\s+(are|is)\M' then return 'review'; end if;
+  return 'ok';
+end $$;
+
+create or replace function verd_private.handle(uid uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select p.username from public.profiles p where p.id = uid and verd_private.real(uid)
+$$;
+
+-- You don't see people you blocked or who blocked you, or people you muted.
+create or replace function verd_private.unseen(viewer uuid, author uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select viewer is not null and author is not null and viewer <> author and (
+    verd_private.blocked_either(viewer, author)
+    or exists (select 1 from public.mutes m where m.muter = viewer and m.muted = author))
+$$;
+
+create or replace function verd_private.debates_open() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(verd_private.cfg('debates_on'), 0) = 1
+$$;
+
+create or replace function verd_private.debate_hidden(d public.debates) returns boolean
+language sql stable as $$
+  select d.reports >= coalesce(verd_private.cfg('debate_hide_at'), 3) and d.kept_at is null
+$$;
+
+-- How many arguments and solutions someone wrote in the last hour, and from their network.
+create or replace function verd_private.writes_last_hour(uid uuid, nk text) returns table (mine int, network int)
+language sql stable security definer set search_path = public as $$
+  select ((select count(*) from public.arguments a where a.user_id = uid and a.created_at > now() - interval '1 hour')
+        + (select count(*) from public.solutions s where s.user_id = uid and s.created_at > now() - interval '1 hour'))::int,
+         ((select count(*) from public.arguments a where a.net = nk and nk <> '' and a.created_at > now() - interval '1 hour'))::int
+$$;
+
+-- The pile-on guard: at least pile_new_accounts accounts under a day old wrote arguments on one side of this
+-- debate in the last pile_minutes.
+create or replace function verd_private.piling(did bigint) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select max(n) from (
+    select count(*) as n from public.arguments a join auth.users u on u.id = a.user_id
+     where a.debate_id = did and a.created_at > now() - make_interval(mins => verd_private.cfg('pile_minutes'))
+       and u.created_at > now() - interval '24 hours'
+     group by a.side) s), 0) >= verd_private.cfg('pile_new_accounts')
+$$;
+
+-- One argument in JSON, for whoever is looking.
+create or replace function verd_private.arg_json(a public.arguments, viewer uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', a.id, 'side', a.side, 'body', a.body, 'votes', a.votes, 'votes_other', a.votes_other,
+    'votes_same', a.votes - a.votes_other, 'minds_changed', a.minds_changed, 'by', verd_private.handle(a.user_id),
+    'mine', a.user_id = viewer, 'status', a.status, 'created_at', verd_private.ms(a.created_at),
+    'edited', a.edited_at is not null,
+    'upvoted', viewer is not null and exists (select 1 from public.argument_votes v where v.argument_id = a.id and v.user_id = viewer),
+    'changed_me', viewer is not null and exists (select 1 from public.mind_changes m where m.argument_id = a.id and m.user_id = viewer))
+$$;
+
+-- A debate's live numbers: unique accounts on each side (held votes left out), arguments, minds changed.
+create or replace function verd_private.debate_counts(did bigint) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'a', v.a, 'b', v.b,
+    'args', (select count(*) from public.arguments x where x.debate_id = did and x.status = 'live'
+               and (x.reports < verd_private.cfg('debate_hide_at') or x.kept_at is not null)),
+    'solutions', (select count(*) from public.solutions s where s.debate_id = did and s.status = 'live' and s.merged_into is null),
+    'minds', (select count(*) from public.mind_changes m where m.debate_id = did),
+    'recent', v.recent)
+  from (select count(*) filter (where x.side = 0) as a, count(*) filter (where x.side = 1) as b,
+               count(*) filter (where x.created_at > now() - interval '10 minutes') as recent
+          from public.debate_votes x where x.debate_id = did and not x.held) v
+$$;
+
+create or replace function verd_private.debate_card(d public.debates, viewer uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', d.id, 'kind', d.kind, 'title', d.title, 'side_a', d.side_a, 'side_b', d.side_b,
+    'topic', d.topic, 'status', d.status, 'by', case when d.author_id is not null then verd_private.handle(d.author_id) end, 'verd', d.author_id is null,
+    'mine', d.author_id = viewer, 'opens_at', verd_private.ms(d.opens_at), 'closes_at', verd_private.ms(d.closes_at),
+    'rank', d.rank_now, 'rank_prev', d.rank_prev, 'spark', coalesce(d.rank_snapshot, '[]'::jsonb), 'heat', d.heat,
+    'crowned_on', d.crowned_on, 'counts', verd_private.debate_counts(d.id),
+    'my_side', (select v.side from public.debate_votes v where v.debate_id = d.id and v.user_id = viewer),
+    'verdict', d.verdict)
+$$;
+
+-- Debates anyone may see: open or closed, not hidden by reports, not from someone you can't see. Your own
+-- debate waiting for review shows to you.
+create or replace function verd_private.debate_visible(d public.debates, viewer uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select (d.status in ('open', 'closed') and not verd_private.debate_hidden(d) and not verd_private.unseen(viewer, d.author_id))
+      or (d.status = 'review' and d.author_id = viewer)
+$$;
+
+-- ---------- Scheduled jobs ----------
+-- Each is safe to run any number of times. verd_private.tick runs whichever are due; pg_cron calls it every
+-- minute where pg_cron is installed, and the feed calls it too (at most once a minute), so the jobs keep running
+-- even on a database without pg_cron.
+
+-- Rankings: every open debate's score from the formula, then ranks, movement and the sparkline.
+-- Top Debaters this week (Monday to Sunday, Pacific): 3 points per mind changed plus Respect, as debater_points.
+create or replace function verd_private.refresh_debaters_board() returns void
+language plpgsql security definer set search_path = public as $$
+declare wk_start timestamptz := (date_trunc('week', (now() at time zone 'America/Los_Angeles'))) at time zone 'America/Los_Angeles';
+begin
+  if not pg_try_advisory_xact_lock(hashtext('verd debaters board')) then return; end if;
+  -- Places count only people with an @name (the ones the board can show).
+  delete from verd_private.debater_standings;
+  insert into verd_private.debater_standings (user_id, place, pts, minds, respect)
+  select x.uid, row_number() over (order by x.pts desc, x.minds desc, x.uid), x.pts, x.minds, x.respect
+    from verd_private.debater_points(wk_start, now()) x where x.pts > 0 and verd_private.handle(x.uid) is not null;
+  insert into verd_private.board_cache (board, period, qualifying, items, computed_at)
+  select 'debaters', to_char(verd_private.today(), 'IYYY-"W"IW'), (select count(*) from verd_private.debater_standings),
+    coalesce((select jsonb_agg(jsonb_build_object('rank', st.place, 'uid', st.user_id, 'minds', st.minds, 'respect', st.respect, 'points', st.pts) order by st.place)
+                from verd_private.debater_standings st where st.place <= 10), '[]'::jsonb), now()
+  on conflict (board) do update set period = excluded.period, qualifying = excluded.qualifying, items = excluded.items, computed_at = excluded.computed_at;
+end $$;
+
+create or replace function verd_private.job_refresh_ranks() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  t0 timestamptz := clock_timestamp();
+  day_start timestamptz := verd_private.next_day_at(now()) - interval '24 hours';
+  n int := 0; qb jsonb;
+begin
+  with agg as (
+    select d.id,
+      coalesce((select sum(v.weight) from public.debate_votes v where v.debate_id = d.id and not v.held and v.user_id is distinct from d.author_id), 0)::real as weighted,
+      coalesce((select sum(v.weight) from public.debate_votes v where v.debate_id = d.id and not v.held and v.side = 0 and v.user_id is distinct from d.author_id), 0)::real as a,
+      coalesce((select sum(v.weight) from public.debate_votes v where v.debate_id = d.id and not v.held and v.side = 1 and v.user_id is distinct from d.author_id), 0)::real as b,
+      (select count(*) from public.debate_votes v where v.debate_id = d.id and not v.held and v.user_id is distinct from d.author_id)::int as votes,
+      (select count(*) from public.mind_changes m where m.debate_id = d.id)::int as minds,
+      ((select count(*) from public.arguments x where x.debate_id = d.id and x.status = 'live')
+       + (select count(*) from public.solutions s where s.debate_id = d.id and s.status = 'live'))::int as args,
+      (select count(*) from public.debate_reports r where r.item_id = d.id and r.kind = 'debate')::int as reports,
+      (extract(epoch from now() - greatest(d.opens_at, day_start)) / 3600)::real as age_h,
+      (select count(*) from public.debate_shares s where s.debate_id = d.id)::int as shares
+    from public.debates d where d.status = 'open' and d.kind <> 'fixit' and not verd_private.debate_hidden(d)
+  ), fix as (
+    -- Fix-it threads: people vote on solutions, so the "sides" are the two leading solutions.
+    select d.id,
+      coalesce((select sum(w) from (select max(sv.weight) w from public.solution_votes sv join public.solutions s on s.id = sv.solution_id
+                 where s.debate_id = d.id and s.status = 'live' and sv.user_id is distinct from d.author_id group by sv.user_id) x), 0)::real as weighted,
+      coalesce((select s.votes from public.solutions s where s.debate_id = d.id and s.status = 'live' and s.merged_into is null order by s.votes desc, s.id limit 1), 0)::real as a,
+      coalesce((select s.votes from public.solutions s where s.debate_id = d.id and s.status = 'live' and s.merged_into is null order by s.votes desc, s.id offset 1 limit 1), 0)::real as b,
+      (select count(distinct sv.user_id) from public.solution_votes sv join public.solutions s on s.id = sv.solution_id where s.debate_id = d.id)::int as votes,
+      0 as minds,
+      (select count(*) from public.solutions s where s.debate_id = d.id and s.status = 'live')::int as args,
+      (select count(*) from public.debate_reports r where r.item_id = d.id and r.kind = 'debate')::int as reports,
+      (extract(epoch from now() - greatest(d.opens_at, day_start)) / 3600)::real as age_h,
+      (select count(*) from public.debate_shares s where s.debate_id = d.id)::int as shares
+    from public.debates d where d.status = 'open' and d.kind = 'fixit' and not verd_private.debate_hidden(d)
+  ), scored as (
+    select x.id, x.votes, verd_private.debate_score(x.weighted, x.a, x.b, x.votes, x.votes, x.minds, x.args, x.reports, x.age_h, x.shares) as s
+      from (select * from agg union all select * from fix) x
+  ), ranked as (
+    select s.id, s.s, case when s.votes > 0 then row_number() over (order by (s.votes > 0) desc, s.s desc, d.opens_at, d.id) end as r
+      from scored s join public.debates d on d.id = s.id
+  )
+  update public.debates d set score = r.s, rank_prev = d.rank_now, rank_now = r.r,
+    rank_snapshot = (select coalesce(jsonb_agg(e), '[]'::jsonb) from (
+        select e from jsonb_array_elements(coalesce(d.rank_snapshot, '[]'::jsonb)) e
+        union all select jsonb_build_object('r', r.r, 's', r.s, 't', verd_private.ms(now()))
+        offset greatest(0, jsonb_array_length(coalesce(d.rank_snapshot, '[]'::jsonb)) + 1 - 12)) z),
+    heat = (select (c ->> 'recent')::int >= 8
+              and (c ->> 'recent')::int >= 3 * greatest(1, ((c ->> 'a')::int + (c ->> 'b')::int - (c ->> 'recent')::int)
+                    / greatest(1, extract(epoch from now() - d.opens_at) / 600 - 1))
+             from verd_private.debate_counts(d.id) c)
+    from ranked r where r.id = d.id;
+  get diagnostics n = row_count;
+  -- Entering the Top 10 (once the board is real: 10 ranked debates) tells the author, once per debate.
+  if (select count(*) from public.debates where status = 'open' and rank_now is not null) >= 10 then
+    perform verd_private.emit_event(d.author_id, 'top10_entered', jsonb_build_object('kind', 'debate', 'item_id', d.id, 'author_id', d.author_id, 'rank', d.rank_now, 'key', 'top10:debate:' || d.id))
+       from public.debates d where d.status = 'open' and d.rank_now <= 10 and (d.rank_prev is null or d.rank_prev > 10) and d.author_id is not null;
+  end if;
+  -- Debates that left the open list keep their last rank in their verdict; clear the live numbers.
+  update public.debates set rank_now = null, heat = false where status <> 'open' and rank_now is not null;
+  -- The same for the Top 10 Questions (the queue): "Your question just entered the Top 10", once per question.
+  qb := verd_private.questions_board(null);
+  if (qb ->> 'ready')::boolean then
+    perform verd_private.emit_event(q.user_id, 'top10_entered', jsonb_build_object('kind', 'question', 'item_id', q.id, 'author_id', q.user_id,
+        'rank', (x ->> 'rank')::int, 'key', 'top10:question:' || q.id))
+       from jsonb_array_elements(qb -> 'items') x join public.queue_items q on q.id = (x ->> 'id')::bigint;
+  end if;
+  perform verd_private.refresh_debaters_board();
+  insert into verd_private.job_log (job, ms, result) values ('refresh_ranks', extract(epoch from clock_timestamp() - t0) * 1000, jsonb_build_object('ranked', n));
+  return jsonb_build_object('ranked', n);
+end $$;
+
+-- The verdict of one debate, computed once when it closes: split, minds changed, top 3 arguments, MVP. The same
+-- rules as debates-core.js verdictOf.
+create or replace function verd_private.compute_verdict(did bigint) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  d public.debates;
+  a int; b int; total int; minds int;
+  top jsonb := '[]'::jsonb; picked bigint[] := '{}'; per int[] := array[0, 0];
+  x record; mvp record; best jsonb;
+begin
+  select * into d from public.debates where id = did;
+  select count(*) filter (where side = 0 and not held), count(*) filter (where side = 1 and not held) into a, b from public.debate_votes where debate_id = did;
+  total := a + b;
+  select count(*) into minds from public.mind_changes where debate_id = did;
+  for x in select * from public.arguments where debate_id = did and status = 'live' and (reports < verd_private.cfg('debate_hide_at') or kept_at is not null)
+             order by votes desc, minds_changed desc, created_at loop
+    exit when cardinality(picked) = 3;
+    if per[x.side + 1] = 2 and exists (select 1 from public.arguments y where y.debate_id = did and y.status = 'live' and y.side <> x.side and not (y.id = any (picked))) then continue; end if;
+    picked := picked || x.id; per[x.side + 1] := per[x.side + 1] + 1;
+  end loop;
+  for x in select * from public.arguments where debate_id = did and status = 'live' and not (id = any (picked)) order by votes desc, minds_changed desc, created_at loop
+    exit when cardinality(picked) = 3; picked := picked || x.id;
+  end loop;
+  select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'side', g.side, 'body', g.body, 'votes', g.votes, 'minds_changed', g.minds_changed, 'by', verd_private.handle(g.user_id))
+         order by array_position(picked, g.id)), '[]'::jsonb) into top from public.arguments g where g.id = any (picked);
+  select user_id, sum(minds_changed) as m, sum(votes) as v, min(created_at) as f into mvp from public.arguments
+   where debate_id = did and status = 'live' group by user_id order by 2 desc, 3 desc, 4 limit 1;
+  if d.kind = 'fixit' then
+    select jsonb_build_object('id', s.id, 'body', s.body, 'votes', s.votes, 'by', verd_private.handle(s.user_id), 'notes', s.notes) into best
+      from public.solutions s where s.debate_id = did and s.status = 'live' and s.merged_into is null and s.votes > 0 order by s.votes desc, s.created_at limit 1;
+  end if;
+  return jsonb_build_object('a', a, 'b', b, 'total', total,
+    'pa', case when total > 0 then round(a * 100.0 / total) else 0 end, 'pb', case when total > 0 then 100 - round(a * 100.0 / total) else 0 end,
+    'winner', case when total = 0 then null when a = b then 'tie' when a > b then '0' else '1' end,
+    'minds', minds, 'top', top, 'rank', d.rank_now,
+    'mvp', case when mvp.user_id is not null and (mvp.m > 0 or mvp.v > 0) then jsonb_build_object('by', verd_private.handle(mvp.user_id), 'minds', mvp.m, 'votes', mvp.v) end,
+    'mvp_user', mvp.user_id,
+    'best', best);
+end $$;
+
+-- Closes every debate whose 24 hours are up: verdict, Best fix crown, the MVP's event, one recap event.
+create or replace function verd_private.job_close_debates() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  t0 timestamptz := clock_timestamp(); d record; v jsonb; n int := 0;
+begin
+  for d in select id from public.debates where status = 'open' and closes_at <= now() order by closes_at for update skip locked loop
+    v := verd_private.compute_verdict(d.id);
+    update public.debates set status = 'closed', verdict = v - 'mvp_user',
+      best_solution = nullif(v -> 'best' ->> 'id', '')::bigint where id = d.id and status = 'open';
+    if v ->> 'mvp_user' is not null then
+      perform verd_private.emit_event((v ->> 'mvp_user')::uuid, 'debate_closed_mvp',
+        jsonb_build_object('debate_id', d.id, 'user_id', v ->> 'mvp_user', 'minds', (v -> 'mvp' ->> 'minds')::int, 'votes', (v -> 'mvp' ->> 'votes')::int, 'crowned', false));
+    end if;
+    -- The recap: one event for the debate's author (the rewards side sends recaps to whoever took part).
+    perform verd_private.emit_event((select x.author_id from public.debates x where x.id = d.id), 'debate_closed',
+      jsonb_build_object('debate_id', d.id, 'total', (v ->> 'total')::int, 'minds', (v ->> 'minds')::int));
+    n := n + 1;
+  end loop;
+  insert into verd_private.job_log (job, ms, result) values ('close_debates', extract(epoch from clock_timestamp() - t0) * 1000, jsonb_build_object('closed', n));
+  return jsonb_build_object('closed', n);
+end $$;
+
+-- Day close for day dd: crown the Debate of the Day (the #1 of the day's last ranking, with enough people),
+-- snapshot the Top 10 boards. Once per day: a second run returns what the first did.
+create or replace function verd_private.job_day_close(dd date) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  t0 timestamptz := clock_timestamp(); done jsonb; crown bigint; mvp jsonb; r jsonb; n int := 0;
+  day_end timestamptz := verd_private.next_day_at((dd::timestamp + interval '12 hours') at time zone 'America/Los_Angeles');
+begin
+  select result into done from verd_private.job_runs where job = 'day_close' and period = dd::text;
+  if found then return done; end if;
+  perform pg_advisory_xact_lock(hashtext('verd day close'), hashtext(dd::text));
+  select result into done from verd_private.job_runs where job = 'day_close' and period = dd::text;
+  if found then return done; end if;
+  -- The day's last ranking: debates open at some point that day, by the best score they had.
+  insert into public.leaderboard_snapshots (board, period, rank, item_id, user_id, score, detail)
+  select 'debates', dd::text, row_number() over (order by d.score desc, d.opens_at, d.id), d.id, d.author_id, d.score,
+         jsonb_build_object('title', d.title, 'kind', d.kind)
+    from public.debates d
+   where d.opens_at < day_end and d.closes_at > day_end - interval '24 hours' and d.status in ('open', 'closed')
+     and not verd_private.debate_hidden(d) and d.score > 0
+   order by d.score desc, d.opens_at, d.id limit 10
+  on conflict do nothing;
+  get diagnostics n = row_count;
+  select s.item_id into crown from public.leaderboard_snapshots s join public.debates d on d.id = s.item_id
+   where s.board = 'debates' and s.period = dd::text and s.rank = 1 and d.crowned_on is null
+     and (select count(*) from public.debate_votes v where v.debate_id = d.id and not v.held)
+       + (select count(distinct sv.user_id) from public.solution_votes sv join public.solutions so on so.id = sv.solution_id where so.debate_id = d.id)
+       >= verd_private.cfg('crown_min_voters');
+  if crown is not null then
+    update public.debates set crowned_on = dd where id = crown and crowned_on is null;
+    mvp := verd_private.compute_verdict(crown);
+    if mvp ->> 'mvp_user' is not null then
+      perform verd_private.emit_event((mvp ->> 'mvp_user')::uuid, 'debate_closed_mvp',
+        jsonb_build_object('debate_id', crown, 'user_id', mvp ->> 'mvp_user', 'minds', (mvp -> 'mvp' ->> 'minds')::int, 'votes', (mvp -> 'mvp' ->> 'votes')::int, 'crowned', true, 'day', dd));
+    end if;
+  end if;
+  r := jsonb_build_object('day', dd, 'snapshot', n, 'crowned', crown);
+  insert into verd_private.job_runs (job, period, result) values ('day_close', dd::text, r);
+  insert into verd_private.job_log (job, ms, result) values ('day_close', extract(epoch from clock_timestamp() - t0) * 1000, r);
+  return r;
+end $$;
+
+-- Top Debaters of week wk (an ISO week, '2026-W49'), by minds changed and Respect, never raw votes. Once per week.
+create or replace function verd_private.job_weekly(wk text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  t0 timestamptz := clock_timestamp(); done jsonb; r jsonb; n int;
+  w_start timestamptz := (to_date(wk, 'IYYY-"W"IW')::timestamp) at time zone 'America/Los_Angeles';
+  w_end timestamptz := w_start + interval '7 days';
+begin
+  select result into done from verd_private.job_runs where job = 'weekly' and period = wk;
+  if found then return done; end if;
+  perform pg_advisory_xact_lock(hashtext('verd weekly'), hashtext(wk));
+  select result into done from verd_private.job_runs where job = 'weekly' and period = wk;
+  if found then return done; end if;
+  insert into public.leaderboard_snapshots (board, period, rank, user_id, score, detail)
+  select 'debaters', wk, row_number() over (order by p.pts desc, p.minds desc, p.uid), p.uid, p.pts,
+         jsonb_build_object('minds', p.minds, 'respect', p.respect)
+    from verd_private.debater_points(w_start, w_end) p where p.pts > 0
+   order by p.pts desc, p.minds desc, p.uid limit 10
+  on conflict do nothing;
+  get diagnostics n = row_count;
+  r := jsonb_build_object('week', wk, 'snapshot', n);
+  insert into verd_private.job_runs (job, period, result) values ('weekly', wk, r);
+  insert into verd_private.job_log (job, ms, result) values ('weekly', extract(epoch from clock_timestamp() - t0) * 1000, r);
+  return r;
+end $$;
+
+-- Minds changed (by your arguments) and Respect (upvotes you gave the other side, at most respect_per_day a day)
+-- in a window. points = 3 × minds + respect, the same as debates-core.js tierPoints.
+create or replace function verd_private.debater_points(t_from timestamptz, t_to timestamptz)
+returns table (uid uuid, minds int, respect int, pts int)
+language sql stable security definer set search_path = public as $$
+  with m as (
+    select a.user_id as uid, count(*)::int as minds from public.mind_changes mc join public.arguments a on a.id = mc.argument_id
+     where mc.created_at >= t_from and mc.created_at < t_to and a.status = 'live' group by a.user_id
+  ), r as (
+    select user_id as uid, sum(least(n, verd_private.cfg('respect_per_day')))::int as respect from (
+      select v.user_id, verd_private.day_of(v.created_at) d, count(*) n from public.argument_votes v
+       where v.other and v.created_at >= t_from and v.created_at < t_to group by 1, 2) x group by user_id
+  )
+  select coalesce(m.uid, r.uid), coalesce(m.minds, 0), coalesce(r.respect, 0), 3 * coalesce(m.minds, 0) + coalesce(r.respect, 0)
+    from m full join r on r.uid = m.uid
+   where not verd_private.banned(coalesce(m.uid, r.uid))
+$$;
+
+-- The same for one person, using their own rows only (the "my debater" card).
+create or replace function verd_private.debater_points_of(who uuid, t_from timestamptz, t_to timestamptz)
+returns table (minds int, respect int, pts int)
+language sql stable security definer set search_path = public as $$
+  with m as (select count(*)::int as n from public.arguments a join public.mind_changes mc on mc.argument_id = a.id
+              where a.user_id = who and a.status = 'live' and mc.created_at >= t_from and mc.created_at < t_to),
+       r as (select coalesce(sum(least(x.n, verd_private.cfg('respect_per_day'))), 0)::int as n from (
+              select verd_private.day_of(v.created_at), count(*) as n from public.argument_votes v
+               where v.user_id = who and v.other and v.created_at >= t_from and v.created_at < t_to group by 1) x)
+  select m.n, r.n, 3 * m.n + r.n from m, r where not verd_private.banned(who)
+$$;
+
+-- Anti-gaming: votes held in a burst are counted once their accounts are a day old and not banned. Arguments by
+-- banned accounts leave the rankings. Nothing is deleted: suspicious items are flagged for a moderator.
+create or replace function verd_private.job_antigaming() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare t0 timestamptz := clock_timestamp(); released int; r jsonb;
+begin
+  update public.debate_votes v set held = false, weight = verd_private.vote_weight(v.user_id)
+   where v.held and exists (select 1 from auth.users u where u.id = v.user_id and u.created_at < now() - interval '24 hours')
+     and not verd_private.banned(v.user_id);
+  get diagnostics released = row_count;
+  r := jsonb_build_object('released', released, 'still_held', (select count(*) from public.debate_votes where held));
+  insert into verd_private.job_log (job, ms, result) values ('antigaming', extract(epoch from clock_timestamp() - t0) * 1000, r);
+  return r;
+end $$;
+
+-- Runs whatever is due. Rankings every 5 minutes, closing and anti-gaming every minute, day close once the
+-- Pacific day has turned, the weekly board once the week has. Any number of callers at once: one does the work.
+create or replace function verd_private.tick() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare out jsonb := '{}'::jsonb; last timestamptz; yday date := verd_private.today() - 1; wk text;
+begin
+  if not pg_try_advisory_xact_lock(hashtext('verd tick')) then return '{"busy":true}'; end if;
+  out := out || jsonb_build_object('close', verd_private.job_close_debates(), 'antigaming', verd_private.job_antigaming());
+  -- Scheduled debates (the seeds) open when their time comes.
+  update public.debates set status = 'open' where status = 'scheduled' and opens_at <= now();
+  select max(ran_at) into last from verd_private.job_log where job = 'refresh_ranks';
+  if last is null or last < now() - interval '5 minutes' then out := out || jsonb_build_object('ranks', verd_private.job_refresh_ranks()); end if;
+  out := out || jsonb_build_object('day_close', verd_private.job_day_close(yday));
+  wk := to_char(verd_private.today() - 7, 'IYYY-"W"IW');   -- last week, once it's over
+  out := out || jsonb_build_object('weekly', verd_private.job_weekly(wk));
+  delete from verd_private.job_log where ran_at < now() - interval '14 days';
+  return out;
+end $$;
+
+-- The app's calls run the jobs when they're due, at most once a minute, so nothing waits on pg_cron.
+create or replace function verd_private.maybe_tick() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from verd_private.job_log where job = 'close_debates' and ran_at > now() - interval '1 minute') then
+    perform verd_private.tick();
+  end if;
+end $$;
+
+-- pg_cron, where the database has it (Supabase: Database > Extensions > pg_cron). Without it the app's own calls
+-- keep the jobs going.
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    begin
+      create extension if not exists pg_cron;
+      perform cron.unschedule(jobid) from cron.job where jobname = 'verd-debates-tick';
+      perform cron.schedule('verd-debates-tick', '* * * * *', 'select verd_private.tick()');
+    exception when others then
+      raise notice 'pg_cron not scheduled (%): the app''s own calls will run the debate jobs', sqlerrm;
+    end;
+  end if;
+end $$;
+
+-- ---------- Moving old feed posts over ----------
+-- Public posts that weren't turned down become debates, with every vote kept: a post with its own two answers
+-- (a would-you-rather) becomes a Versus, a yes/no one becomes a Debate (Yes is For). Friends posts never move:
+-- they're private. The posts themselves stay where they are. "USA is the best Country" becomes a neutral question.
+-- They come in closed if they're older than a day, with their verdict.
+insert into public.debates (kind, title, side_a, side_b, topic, author_id, status, opens_at, closes_at, from_post, created_at)
+select case when p.opt_a is not null then 'versus' else 'debate' end,
+       case when p.body ~* '^\s*(the\s+)?(usa|us|united states|america)\s+is\s+the\s+best\s+country' then 'Is the USA the best country to live in?'
+            else left(case when char_length(btrim(p.body)) < 8 then btrim(p.body) || ' — yes or no?' else btrim(p.body) end, 120) end,
+       coalesce(left(p.opt_a, 40), 'For'), coalesce(left(p.opt_b, 40), 'Against'), 'takes', p.user_id,
+       case when p.created_at < now() - interval '24 hours' then 'closed' else 'open' end,
+       p.created_at, p.created_at + interval '24 hours', p.id, p.created_at
+  from public.posts p
+ where p.scope <> 'friends' and p.status = 'approved' and p.photos = 0
+   and not verd_private.hidden('post', p.id, p.kept_at)
+on conflict (from_post) do nothing;
+
+insert into public.debate_votes (debate_id, user_id, side, first_side, weight, created_at)
+select d.id, v.user_id, case when v.v = 1 then 0 else 1 end, case when v.v = 1 then 0 else 1 end, 1, v.created_at
+  from public.post_votes v join public.debates d on d.from_post = v.post_id
+on conflict (debate_id, user_id) do nothing;
+
+update public.debates d set verdict = verd_private.compute_verdict(d.id) - 'mvp_user'
+ where d.from_post is not null and d.status = 'closed' and d.verdict is null;
+
+-- ---------- What the app may call ----------
+
+-- The feed. f: hot (by score), new, top (ranked today), rising (climbed most since the last refresh), fixit,
+-- versus, closed. Returns up to lim cards.
+create or replace function public.debates_feed(f text default 'hot', lim int default 30)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare viewer uuid := auth.uid(); out jsonb; hide int := coalesce(verd_private.cfg('debate_hide_at'), 3);
+begin
+  if not verd_private.debates_open() then return jsonb_build_object('off', true, 'items', '[]'::jsonb); end if;
+  perform verd_private.maybe_tick();
+  lim := least(greatest(coalesce(lim, 30), 1), 60);
+  -- The page is picked first (ordered, limited), then only those cards are built.
+  select coalesce(jsonb_agg(verd_private.debate_card(p.d, viewer) order by p.n), '[]'::jsonb) into out from (
+  select d, row_number() over (order by o.k1 desc, o.k2 desc, o.k3 desc) as n
+    from public.debates d
+    cross join lateral (select
+      case f when 'new' then extract(epoch from d.opens_at)
+             when 'top' then -coalesce(d.rank_now, 100000)
+             when 'rising' then coalesce(d.rank_prev, 100) - coalesce(d.rank_now, 100)
+             when 'closed' then extract(epoch from d.closes_at)
+             else d.score end as k1,
+      -- Ties break the way the ranks do (older first, then lower id), so the feed and the #s agree.
+      case f when 'rising' then d.score when 'new' then extract(epoch from d.opens_at) when 'closed' then extract(epoch from d.opens_at)
+             else -extract(epoch from d.opens_at) end as k2,
+      case when f in ('new', 'closed') then d.id else -d.id end as k3) o
+   -- debate_visible, written out so it's cheap on every row.
+   where ((d.status in ('open', 'closed') and (d.reports < hide or d.kept_at is not null)
+           and (viewer is null or d.author_id is null or not verd_private.unseen(viewer, d.author_id)))
+          or (d.status = 'review' and d.author_id = viewer))
+     and case f when 'closed' then d.status = 'closed'
+                when 'fixit' then d.kind = 'fixit' and d.status in ('open', 'review')
+                when 'versus' then d.kind = 'versus' and d.status in ('open', 'review')
+                when 'top' then d.status = 'open' and d.rank_now is not null
+                when 'rising' then d.status = 'open' and d.rank_now is not null and d.rank_prev is not null and d.rank_prev > d.rank_now
+                else d.status in ('open', 'review') end
+   order by o.k1 desc, o.k2 desc, o.k3 desc
+   limit lim) p;
+  return jsonb_build_object('items', out, 'open', (select count(*) from public.debates d where d.status = 'open' and not verd_private.debate_hidden(d)),
+    'ranked', (select count(*) from public.debates d where d.status = 'open' and d.rank_now is not null),
+    'board_ready', (select count(*) from public.debates d where d.status = 'open' and d.rank_now is not null) >= 10);
+end $$;
+
+-- One debate with its arguments (both sides), solutions, your side and what you did.
+create or replace function public.get_debate(did bigint)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare viewer uuid := auth.uid(); d public.debates; out jsonb; hide int := verd_private.cfg('debate_hide_at');
+begin
+  perform verd_private.maybe_tick();
+  select * into d from public.debates where id = did;
+  if not found or not verd_private.debate_visible(d, viewer) then return null; end if;
+  out := verd_private.debate_card(d, viewer);
+  out := out || jsonb_build_object(
+    'arguments', (select coalesce(jsonb_agg(verd_private.arg_json(a, viewer) order by a.votes desc, a.minds_changed desc, a.created_at), '[]'::jsonb)
+                    from public.arguments a where a.debate_id = did
+                     and ((a.status = 'live' and (a.reports < hide or a.kept_at is not null)) or a.user_id = viewer)
+                     and not verd_private.unseen(viewer, a.user_id)),
+    'solutions', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'body', s.body, 'votes', s.votes, 'by', verd_private.handle(s.user_id),
+                     'mine', s.user_id = viewer, 'status', s.status, 'notes', s.notes, 'best', s.id = d.best_solution,
+                     'voted', viewer is not null and exists (select 1 from public.solution_votes v where v.solution_id = s.id and v.user_id = viewer),
+                     'merged', (select count(*) from public.solutions m where m.merged_into = s.id))
+                     order by (s.id = d.best_solution) desc, s.votes desc, s.created_at), '[]'::jsonb)
+                    from public.solutions s where s.debate_id = did and s.merged_into is null
+                     and ((s.status = 'live' and (s.reports < hide or s.kept_at is not null)) or s.user_id = viewer)
+                     and not verd_private.unseen(viewer, s.user_id)),
+    'my_change', (select jsonb_build_object('argument_id', m.argument_id, 'from_side', m.from_side) from public.mind_changes m where m.debate_id = did and m.user_id = viewer),
+    'slow', d.status = 'open' and verd_private.piling(did),
+    'can_merge', viewer is not null and (d.author_id = viewer or verd_private.is_mod(viewer)),
+    'is_mod', viewer is not null and verd_private.is_mod(viewer));
+  return out;
+end $$;
+
+-- The same for a page anyone can open without an account (share pages, the verdict page): no "mine", nothing
+-- waiting for review, nothing private.
+create or replace function public.get_debate_public(did bigint)
+returns jsonb
+language sql security definer set search_path = public as $$
+  select case when d.status in ('open', 'closed') and not verd_private.debate_hidden(d) then
+    jsonb_build_object('id', d.id, 'kind', d.kind, 'title', d.title, 'side_a', d.side_a, 'side_b', d.side_b, 'status', d.status,
+      'by', verd_private.handle(d.author_id), 'closes_at', verd_private.ms(d.closes_at), 'rank', d.rank_now, 'crowned_on', d.crowned_on,
+      'counts', verd_private.debate_counts(d.id), 'verdict', d.verdict,
+      'top', (select coalesce(jsonb_agg(jsonb_build_object('side', a.side, 'body', a.body, 'votes', a.votes, 'minds_changed', a.minds_changed) order by a.votes desc, a.created_at), '[]'::jsonb)
+                from (select * from public.arguments a where a.debate_id = d.id and a.status = 'live' and (a.reports < verd_private.cfg('debate_hide_at') or a.kept_at is not null)
+                       order by a.votes desc, a.created_at limit 3) a))
+  end from public.debates d where d.id = did
+$$;
+
+-- Start a debate, a Fix-it or a Versus. Screened first: blocked text is refused with the reason, borderline text
+-- waits for a moderator, and topics about a private person are refused.
+create or replace function public.start_debate(kind text, title text, side_a text default null, side_b text default null, topic text default 'takes')
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid(); why text := verd_private.cannot_write(auth.uid());
+  t text := btrim(regexp_replace(coalesce(title, ''), '\s+', ' ', 'g'));
+  a text := nullif(btrim(regexp_replace(coalesce(side_a, ''), '\s+', ' ', 'g')), '');
+  b text := nullif(btrim(regexp_replace(coalesce(side_b, ''), '\s+', ' ', 'g')), '');
+  s text; st text := 'open'; today_n int; new_id bigint;
+begin
+  if not verd_private.debates_open() then raise exception 'debates are closed' using errcode = '42501'; end if;
+  if why is not null then raise exception '%', why using errcode = '42501'; end if;
+  if kind not in ('debate', 'fixit', 'versus') then raise exception 'bad kind' using errcode = '22023'; end if;
+  if char_length(t) < 8 or char_length(t) > 120 then raise exception 'titles are 8 to 120 characters' using errcode = '22023'; end if;
+  if kind = 'debate' then a := coalesce(a, 'For'); b := coalesce(b, 'Against'); end if;
+  if kind = 'fixit' then a := null; b := null;
+  elsif a is null or b is null or lower(a) = lower(b) or char_length(a) > 40 or char_length(b) > 40 then
+    raise exception 'give two different sides, up to 40 characters each' using errcode = '22023';
+  end if;
+  if topic is null or topic !~ '^[a-z]{2,12}$' then topic := 'takes'; end if;
+  perform pg_advisory_xact_lock(hashtext('verd debates'), hashtext(uid::text));
+  select count(*) into today_n from public.debates x where x.author_id = uid and x.created_at > now() - interval '24 hours';
+  if today_n >= (case when verd_private.age_hours(uid) < 24 then verd_private.cfg('debates_per_day_new') else verd_private.cfg('debates_per_day') end) then
+    raise exception 'that''s your limit of new debates for today' using errcode = '22023';
+  end if;
+  s := verd_private.screen_text(t || ' ' || coalesce(a, '') || ' ' || coalesce(b, ''), 'topic');
+  if s like 'block:%' then
+    insert into public.debates (kind, title, side_a, side_b, topic, author_id, status, why) values (kind, t, a, b, topic, uid, 'rejected', substr(s, 7));
+    return jsonb_build_object('status', 'rejected', 'why', substr(s, 7));
+  end if;
+  if s = 'review' then st := 'review'; end if;
+  insert into public.debates (kind, title, side_a, side_b, topic, author_id, status, why, opens_at, closes_at)
+  values (kind, t, a, b, topic, uid, st, case when st = 'review' then 'borderline' end, now(), now() + make_interval(hours => verd_private.cfg('debate_hours')))
+  returning id into new_id;
+  return jsonb_build_object('id', new_id, 'status', st);
+end $$;
+
+-- Pick a side (or switch it before you've written an argument). The account's weight is kept with the vote;
+-- in a burst of new accounts it's held for the anti-gaming check.
+create or replace function public.pick_side(did bigint, side smallint)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); d public.debates; w real; burst boolean; nk text := verd_private.net_key();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  if side not in (0, 1) then raise exception 'bad side' using errcode = '22023'; end if;
+  select * into d from public.debates where id = did;
+  if not found or d.status <> 'open' or d.kind = 'fixit' or verd_private.debate_hidden(d) then raise exception 'this debate isn''t open' using errcode = '22023'; end if;
+  if exists (select 1 from public.arguments a where a.debate_id = did and a.user_id = uid and a.side <> pick_side.side) then
+    raise exception 'you argued the other side' using errcode = '22023';
+  end if;
+  w := case when d.author_id = uid then 0 else verd_private.vote_weight(uid) end;   -- no self-boosting
+  burst := verd_private.age_hours(uid) < 24 and (select count(*) from public.debate_votes v join auth.users u on u.id = v.user_id
+                         where v.debate_id = did and v.created_at > now() - interval '5 minutes' and u.created_at > now() - interval '24 hours')
+                       >= verd_private.cfg('burst_new_votes') - 1
+         and (select count(*) filter (where u.created_at > now() - interval '24 hours') * 2 > count(*) from public.debate_votes v join auth.users u on u.id = v.user_id
+               where v.debate_id = did and v.created_at > now() - interval '5 minutes');
+  insert into public.debate_votes (debate_id, user_id, side, first_side, weight, held, net)
+  values (did, uid, side, side, w, coalesce(burst, false), nk)
+  on conflict (debate_id, user_id) do update set side = excluded.side
+    where not exists (select 1 from public.mind_changes m where m.debate_id = did and m.user_id = uid);
+  if burst then
+    -- The whole burst is held together, so the votes that started it don't count either.
+    update public.debate_votes v set held = true from auth.users u
+     where v.debate_id = did and u.id = v.user_id and u.created_at > now() - interval '24 hours' and v.created_at > now() - interval '5 minutes';
+  end if;
+  return verd_private.debate_counts(did) || jsonb_build_object('my_side', (select v.side from public.debate_votes v where v.debate_id = did and v.user_id = uid));
+end $$;
+
+-- One argument per person per debate, on the side you picked, 280 characters, screened, rate limited.
+create or replace function public.post_argument(did bigint, body text)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid(); why text := verd_private.cannot_write(auth.uid());
+  t text := btrim(regexp_replace(coalesce(body, ''), '\s+', ' ', 'g'));
+  d public.debates; my_side smallint; s text; st text := 'live'; lim int; w record; nk text := verd_private.net_key();
+  last timestamptz; new_id bigint; new_acct boolean := verd_private.age_hours(auth.uid()) < 24;
+begin
+  if why is not null then raise exception '%', why using errcode = '42501'; end if;
+  select * into d from public.debates where id = did;
+  if not found or d.status <> 'open' or d.kind = 'fixit' or verd_private.debate_hidden(d) then raise exception 'this debate isn''t open' using errcode = '22023'; end if;
+  if char_length(t) < 2 or char_length(t) > 280 then raise exception 'arguments are up to 280 characters' using errcode = '22023'; end if;
+  select v.side into my_side from public.debate_votes v where v.debate_id = did and v.user_id = uid;
+  if my_side is null then raise exception 'pick a side first' using errcode = '22023'; end if;
+  perform pg_advisory_xact_lock(hashtext('verd args'), hashtext(uid::text));
+  if exists (select 1 from public.arguments a where a.debate_id = did and a.user_id = uid) then
+    raise exception 'one argument per debate: edit yours instead' using errcode = '22023';
+  end if;
+  select * into w from verd_private.writes_last_hour(uid, nk);
+  lim := case when new_acct then verd_private.cfg('args_per_hour_new') else verd_private.cfg('args_per_hour') end;
+  if w.mine >= lim or w.network >= verd_private.cfg('args_per_hour_network') then
+    raise exception 'slow down: % arguments an hour', lim using errcode = '22023';
+  end if;
+  if verd_private.piling(did) then
+    select max(a.created_at) into last from public.arguments a where a.debate_id = did;
+    if last > now() - make_interval(secs => verd_private.cfg('pile_slow_seconds')) then
+      raise exception 'slow:%', ceil(extract(epoch from last + make_interval(secs => verd_private.cfg('pile_slow_seconds')) - now()))::int using errcode = '22023';
+    end if;
+    if new_acct then st := 'review'; end if;
+  end if;
+  s := verd_private.screen_text(t, 'argument');
+  if s like 'block:%' then raise exception 'blocked:%', substr(s, 7) using errcode = '22023'; end if;
+  if s = 'review' then st := 'review'; end if;
+  insert into public.arguments (debate_id, user_id, side, body, status, net) values (did, uid, my_side, t, st, nk) returning id into new_id;
+  perform verd_private.emit_event(uid, 'argument_posted', jsonb_build_object('debate_id', did, 'argument_id', new_id, 'side', my_side, 'kind', d.kind, 'held', st = 'review'));
+  return jsonb_build_object('id', new_id, 'status', st);
+end $$;
+
+-- Edit your argument within 5 minutes of writing it.
+create or replace function public.edit_argument(aid bigint, body text)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); t text := btrim(regexp_replace(coalesce(body, ''), '\s+', ' ', 'g')); a public.arguments; s text;
+begin
+  select * into a from public.arguments where id = aid and user_id = uid;
+  if not found then raise exception 'not yours' using errcode = '42501'; end if;
+  if a.created_at < now() - interval '5 minutes' then raise exception 'arguments can be edited for 5 minutes' using errcode = '22023'; end if;
+  if char_length(t) < 2 or char_length(t) > 280 then raise exception 'arguments are up to 280 characters' using errcode = '22023'; end if;
+  s := verd_private.screen_text(t, 'argument');
+  if s like 'block:%' then raise exception 'blocked:%', substr(s, 7) using errcode = '22023'; end if;
+  update public.arguments set body = t, edited_at = now(), status = case when s = 'review' then 'review' else status end where id = aid;
+  return jsonb_build_object('id', aid, 'status', case when s = 'review' then 'review' else a.status end);
+end $$;
+
+-- Upvote (on = true) or take back an upvote on any argument, either side. Not your own.
+create or replace function public.upvote_argument(aid bigint, on_ boolean default true)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); a public.arguments; my_side smallint; other boolean; n int;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  select * into a from public.arguments where id = aid and status = 'live';
+  if not found then raise exception 'not found' using errcode = '22023'; end if;
+  if a.user_id = uid then raise exception 'not your own' using errcode = '22023'; end if;
+  if (select status from public.debates where id = a.debate_id) <> 'open' then raise exception 'this debate is closed' using errcode = '22023'; end if;
+  select v.side into my_side from public.debate_votes v where v.debate_id = a.debate_id and v.user_id = uid;
+  other := my_side is not null and my_side <> a.side;
+  if on_ then
+    insert into public.argument_votes (argument_id, user_id, other) values (aid, uid, other) on conflict do nothing;
+    get diagnostics n = row_count;
+    if n = 1 then
+      update public.arguments set votes = votes + 1, votes_other = votes_other + other::int where id = aid;
+      perform verd_private.emit_event(uid, 'argument_upvoted', jsonb_build_object('debate_id', a.debate_id, 'argument_id', aid, 'author_id', a.user_id, 'opposing', other));
+    end if;
+  else
+    delete from public.argument_votes v where v.argument_id = aid and v.user_id = uid returning v.other into other;
+    if found then update public.arguments set votes = votes - 1, votes_other = votes_other - other::int where id = aid; end if;
+  end if;
+  return (select jsonb_build_object('votes', votes, 'votes_other', votes_other) from public.arguments where id = aid);
+end $$;
+
+-- "Changed my mind": an argument on the other side moved you. Your side switches to it, the argument and its
+-- writer get the credit. One per debate; undo_mind puts it back.
+create or replace function public.change_mind(aid bigint)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); a public.arguments; my_side smallint;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  select * into a from public.arguments where id = aid and status = 'live';
+  if not found then raise exception 'not found' using errcode = '22023'; end if;
+  if a.user_id = uid then raise exception 'not your own' using errcode = '22023'; end if;
+  if (select status from public.debates where id = a.debate_id) <> 'open' then raise exception 'this debate is closed' using errcode = '22023'; end if;
+  select v.side into my_side from public.debate_votes v where v.debate_id = a.debate_id and v.user_id = uid for update;
+  if my_side is null then raise exception 'pick a side first' using errcode = '22023'; end if;
+  if my_side = a.side then raise exception 'you''re already on that side' using errcode = '22023'; end if;
+  if exists (select 1 from public.arguments x where x.debate_id = a.debate_id and x.user_id = uid) then
+    raise exception 'you argued the other side' using errcode = '22023';
+  end if;
+  insert into public.mind_changes (debate_id, user_id, argument_id, from_side) values (a.debate_id, uid, aid, my_side);
+  update public.debate_votes set side = a.side where debate_id = a.debate_id and user_id = uid;
+  update public.arguments set minds_changed = minds_changed + 1 where id = aid;
+  perform verd_private.emit_event(uid, 'mind_changed', jsonb_build_object('debate_id', a.debate_id, 'argument_id', aid, 'author_id', a.user_id, 'from_side', my_side, 'to_side', a.side));
+  return verd_private.debate_counts(a.debate_id) || jsonb_build_object('my_side', a.side, 'minds_changed', a.minds_changed + 1);
+end $$;
+
+create or replace function public.undo_mind(did bigint)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); m public.mind_changes;
+begin
+  delete from public.mind_changes where debate_id = did and user_id = uid returning * into m;
+  if not found then raise exception 'nothing to undo' using errcode = '22023'; end if;
+  if (select status from public.debates where id = did) <> 'open' then raise exception 'this debate is closed' using errcode = '22023'; end if;
+  update public.debate_votes set side = m.from_side where debate_id = did and user_id = uid;
+  update public.arguments set minds_changed = greatest(0, minds_changed - 1) where id = m.argument_id;
+  return verd_private.debate_counts(did) || jsonb_build_object('my_side', m.from_side);
+end $$;
+
+-- Fix-it: propose a solution (140 characters), vote on solutions, merge duplicates, notes on the winner.
+create or replace function public.post_solution(did bigint, body text)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid(); why text := verd_private.cannot_write(auth.uid());
+  t text := btrim(regexp_replace(coalesce(body, ''), '\s+', ' ', 'g')); d public.debates; s text; w record; lim int; new_id bigint;
+begin
+  if why is not null then raise exception '%', why using errcode = '42501'; end if;
+  select * into d from public.debates where id = did;
+  if not found or d.status <> 'open' or d.kind <> 'fixit' or verd_private.debate_hidden(d) then raise exception 'this isn''t an open Fix-it' using errcode = '22023'; end if;
+  if char_length(t) < 4 or char_length(t) > 140 then raise exception 'solutions are 4 to 140 characters' using errcode = '22023'; end if;
+  perform pg_advisory_xact_lock(hashtext('verd args'), hashtext(uid::text));
+  if (select count(*) from public.solutions x where x.debate_id = did and x.user_id = uid) >= 3 then
+    raise exception 'three solutions each per Fix-it' using errcode = '22023';
+  end if;
+  select * into w from verd_private.writes_last_hour(uid, verd_private.net_key());
+  lim := case when verd_private.age_hours(uid) < 24 then verd_private.cfg('args_per_hour_new') else verd_private.cfg('args_per_hour') end;
+  if w.mine >= lim then raise exception 'slow down: % an hour', lim using errcode = '22023'; end if;
+  s := verd_private.screen_text(t, 'solution');
+  if s like 'block:%' then raise exception 'blocked:%', substr(s, 7) using errcode = '22023'; end if;
+  insert into public.solutions (debate_id, user_id, body, status) values (did, uid, t, case when s = 'review' then 'review' else 'live' end) returning id into new_id;
+  perform verd_private.emit_event(uid, 'argument_posted', jsonb_build_object('debate_id', did, 'solution_id', new_id, 'kind', 'fixit', 'held', s = 'review'));
+  return jsonb_build_object('id', new_id, 'status', case when s = 'review' then 'review' else 'live' end);
+end $$;
+
+create or replace function public.vote_solution(sid bigint, on_ boolean default true)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); s public.solutions; n int;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  select * into s from public.solutions where id = sid and status = 'live' and merged_into is null;
+  if not found then raise exception 'not found' using errcode = '22023'; end if;
+  if s.user_id = uid then raise exception 'not your own' using errcode = '22023'; end if;
+  if (select status from public.debates where id = s.debate_id) <> 'open' then raise exception 'this Fix-it is closed' using errcode = '22023'; end if;
+  if on_ then
+    insert into public.solution_votes (solution_id, user_id, weight) values (sid, uid, verd_private.vote_weight(uid)) on conflict do nothing;
+    get diagnostics n = row_count;
+    if n = 1 then update public.solutions set votes = votes + 1 where id = sid; end if;
+  else
+    delete from public.solution_votes where solution_id = sid and user_id = uid;
+    get diagnostics n = row_count;
+    if n = 1 then update public.solutions set votes = votes - 1 where id = sid; end if;
+  end if;
+  return jsonb_build_object('votes', (select votes from public.solutions where id = sid));
+end $$;
+
+-- The Fix-it's author or a moderator folds a duplicate into another solution. Its voters move over (once each).
+create or replace function public.merge_solution(from_id bigint, into_id bigint)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); f public.solutions; i public.solutions; d public.debates;
+begin
+  select * into f from public.solutions where id = from_id and merged_into is null;
+  select * into i from public.solutions where id = into_id and merged_into is null;
+  if f.id is null or i.id is null or f.debate_id <> i.debate_id or f.id = i.id then raise exception 'pick two solutions in the same Fix-it' using errcode = '22023'; end if;
+  select * into d from public.debates where id = f.debate_id;
+  if not (d.author_id = uid or verd_private.is_mod(uid)) then raise exception 'only the Fix-it''s author or a moderator can merge' using errcode = '42501'; end if;
+  insert into public.solution_votes (solution_id, user_id, weight, created_at)
+  select into_id, v.user_id, v.weight, v.created_at from public.solution_votes v where v.solution_id = from_id and v.user_id <> i.user_id
+  on conflict do nothing;
+  update public.solutions set merged_into = into_id where id = from_id;
+  update public.solutions set merged_into = into_id where merged_into = from_id;
+  update public.solutions set votes = (select count(*) from public.solution_votes v where v.solution_id = into_id) where id = into_id;
+  return jsonb_build_object('into', into_id, 'votes', (select votes from public.solutions where id = into_id));
+end $$;
+
+-- Implementation notes on the Best fix: its writer or the Fix-it's author, once it's crowned.
+create or replace function public.set_fix_notes(sid bigint, notes text)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); s public.solutions; d public.debates; t text := nullif(btrim(coalesce(notes, '')), ''); c text;
+begin
+  select * into s from public.solutions where id = sid;
+  select * into d from public.debates where id = s.debate_id;
+  if d.best_solution is distinct from sid then raise exception 'notes go on the Best fix' using errcode = '22023'; end if;
+  if not (s.user_id = uid or d.author_id = uid) then raise exception 'not yours' using errcode = '42501'; end if;
+  if char_length(t) > 500 then raise exception 'notes are up to 500 characters' using errcode = '22023'; end if;
+  c := verd_private.screen_text(t, 'argument');
+  if t is not null and c like 'block:%' then raise exception 'blocked:%', substr(c, 7) using errcode = '22023'; end if;
+  update public.solutions set notes = t where id = sid;
+  update public.debates set verdict = jsonb_set(verdict, '{best,notes}', to_jsonb(t)) where id = d.id and verdict ? 'best' and verdict -> 'best' <> 'null'::jsonb;
+end $$;
+
+-- Report a debate, an argument or a solution. At debate_hide_at reports it hides for everyone until a moderator
+-- looks. It hides for the reporter at once (the app does that).
+create or replace function public.report_debate_item(kind text, iid bigint, reason text default null)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); n int;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '42501'; end if;
+  if kind not in ('debate', 'argument', 'solution') then raise exception 'bad kind' using errcode = '22023'; end if;
+  if (select count(*) from public.debate_reports r where r.user_id = uid and r.created_at > now() - interval '24 hours') >= 30 then
+    raise exception 'that''s a lot of reports today' using errcode = '22023';
+  end if;
+  insert into public.debate_reports (kind, item_id, user_id, reason) values (kind, iid, uid, left(nullif(btrim(reason), ''), 60)) on conflict do nothing;
+  get diagnostics n = row_count;
+  if n = 0 then return; end if;
+  if kind = 'debate' then update public.debates set reports = reports + 1 where id = iid;
+  elsif kind = 'argument' then update public.arguments set reports = reports + 1 where id = iid;
+  else update public.solutions set reports = reports + 1 where id = iid; end if;
+end $$;
+
+create or replace function public.mute_user(c text, on_ boolean default true)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); other uuid := verd_private.by_code(c);
+begin
+  if uid is null or other is null or other = uid then raise exception 'not found' using errcode = '22023'; end if;
+  if on_ then insert into public.mutes (muter, muted) values (uid, other) on conflict do nothing;
+  else delete from public.mutes where muter = uid and muted = other; end if;
+end $$;
+
+-- Mute or block by @name from inside a debate (the app has handles there, not friend codes).
+create or replace function public.mute_handle(h text, on_ boolean default true)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); other uuid := (select p.id from public.profiles p where p.username = lower(ltrim(h, '@')));
+begin
+  if uid is null or other is null or other = uid then raise exception 'not found' using errcode = '22023'; end if;
+  if on_ then insert into public.mutes (muter, muted) values (uid, other) on conflict do nothing;
+  else delete from public.mutes where muter = uid and muted = other; end if;
+end $$;
+
+create or replace function public.share_debate(did bigint)
+returns void
+language sql security definer set search_path = public as $$
+  insert into public.debate_shares (debate_id, user_id) select did, auth.uid() where auth.uid() is not null
+     and exists (select 1 from public.debates d where d.id = did and d.status in ('open', 'closed'))
+  on conflict do nothing
+$$;
+
+create or replace function public.set_searchable(on_ boolean)
+returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if not verd_private.real(auth.uid()) then raise exception 'sign in first' using errcode = '42501'; end if;
+  perform verd_private.ensure_profile(auth.uid());
+  update public.profiles set searchable = coalesce(on_, false) where id = auth.uid();
+  return coalesce(on_, false);
+end $$;
+
+-- Boards: 'debates' (Top 10 Debates Today), 'questions' (Top 10 Questions Today, from the queue), 'debaters'
+-- (Top Debaters This Week), 'oracles' (Top Oracles This Week). Each says whether it's ready (10 qualifying items;
+-- before that the app shows the list without numbers).
+create or replace function public.debates_board(board text)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare viewer uuid := auth.uid(); items jsonb; n int; c verd_private.board_cache;
+begin
+  perform verd_private.maybe_tick();
+  if board = 'debates' then
+    select count(*) into n from public.debates d where d.status = 'open' and d.rank_now is not null and not verd_private.unseen(viewer, d.author_id);
+    select coalesce(jsonb_agg(verd_private.debate_card(d, viewer) order by d.rank_now), '[]'::jsonb) into items
+      from (select * from public.debates d where d.status = 'open' and not verd_private.debate_hidden(d) and not verd_private.unseen(viewer, d.author_id)
+             order by d.rank_now nulls last, d.opens_at desc limit 10) d;
+    return jsonb_build_object('board', board, 'ready', n >= 10, 'qualifying', n, 'items', items);
+  elsif board = 'questions' then
+    return verd_private.questions_board(viewer);
+  elsif board = 'debaters' then
+    select * into c from verd_private.board_cache where board_cache.board = 'debaters';
+    if not found or c.computed_at < now() - interval '5 minutes' or c.period <> to_char(verd_private.today(), 'IYYY-"W"IW') then
+      perform verd_private.refresh_debaters_board();
+      select * into c from verd_private.board_cache where board_cache.board = 'debaters';
+    end if;
+    select coalesce(jsonb_agg((x - 'uid') || jsonb_build_object('by', verd_private.handle((x ->> 'uid')::uuid), 'me', (x ->> 'uid')::uuid = viewer)
+             order by (x ->> 'rank')::int), '[]'::jsonb) into items
+      from jsonb_array_elements(coalesce(c.items, '[]'::jsonb)) x;
+    return jsonb_build_object('board', board, 'ready', coalesce(c.qualifying, 0) >= 10, 'qualifying', coalesce(c.qualifying, 0), 'items', items);
+  elsif board = 'oracles' then
+    return verd_private.oracles_board(viewer);
+  end if;
+  raise exception 'bad board' using errcode = '22023';
+end $$;
+
+-- Top 10 Questions Today ranks the question queue (the foundation's public.queue_items and queue_votes) with the
+-- same formula. Queue items have upvotes but no sides, so their split counts as even (the 0.6 + 0.4 part is 1 for
+-- every item and drops out); account weights, no self-votes and the 8-hour decay all apply. Read through
+-- to_regclass so this works before the queue migration is installed (the board is then honestly empty).
+create or replace function verd_private.questions_board(viewer uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare items jsonb := '[]'::jsonb; n int := 0;
+begin
+  if to_regclass('public.queue_items') is not null and to_regclass('public.queue_votes') is not null then
+    execute $q$
+      with s as (
+        select q.id, q.text, q.user_id, q.created_at, count(v.user_id) filter (where v.user_id <> q.user_id) as votes,
+          coalesce(sum(verd_private.vote_weight(v.user_id)) filter (where v.user_id <> q.user_id), 0)::real as w
+          from public.queue_items q left join public.queue_votes v on v.item_id = q.id
+         where q.status = 'queued' and not verd_private.unseen($1, q.user_id) and not verd_private.flagged('queue', q.id, q.kept_at)
+         group by q.id),
+      r as (
+        select s.*, verd_private.debate_score(s.w, 1, 1, s.votes::int, s.votes::int, 0, 0, 0,
+                 (extract(epoch from now() - greatest(s.created_at, verd_private.next_day_at(now()) - interval '24 hours')) / 3600)::real, 0) as score
+          from s where s.votes > 0)
+      select count(*)::int,
+             coalesce((select jsonb_agg(jsonb_build_object('id', id, 'text', text, 'by', verd_private.handle(user_id), 'votes', votes, 'score', score, 'rank', rk) order by rk)
+                         from (select r.*, row_number() over (order by r.score desc, r.created_at, r.id) rk from r) z where rk <= 10), '[]'::jsonb)
+        from r $q$ into n, items using viewer;
+  end if;
+  return jsonb_build_object('board', 'questions', 'ready', n >= 10, 'qualifying', n, 'items', items, 'source', to_regclass('public.queue_items') is not null);
+end $$;
+
+-- Top Oracles: prediction accuracy this week, at least 5 scored predictions. Predictions are Thread 3's
+-- (public.predictions, "Predict the split"; off = points away from the real split). Accuracy is 100 minus the average
+-- miss, the same number Me shows. Until that table exists the board is honestly empty.
+create or replace function verd_private.oracles_board(viewer uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare items jsonb := '[]'::jsonb; n int := 0;
+begin
+  if to_regclass('public.predictions') is not null then
+    execute $q$
+      select count(*), coalesce(jsonb_agg(jsonb_build_object('rank', r, 'by', verd_private.handle(user_id), 'accuracy', acc, 'made', made, 'me', user_id = $1) order by r) filter (where r <= 10), '[]')
+        from (select user_id, made, acc, row_number() over (order by acc desc, made desc, user_id) r from (
+                select p.user_id, count(*) made, greatest(0, round(100 - avg(p.off)))::int acc
+                  from public.predictions p where p.created_at > date_trunc('week', now()) and p.off is not null
+                 group by p.user_id having count(*) >= 5) a where verd_private.handle(user_id) is not null) b $q$
+      into n, items using viewer;
+  end if;
+  return jsonb_build_object('board', 'oracles', 'ready', n >= 10, 'qualifying', n, 'items', items, 'source', to_regclass('public.predictions') is not null);
+end $$;
+
+-- Hall of Fame: every Debate of the Day, the Question of the Day authors, and the top debaters of each week.
+create or replace function public.hall_of_fame()
+returns jsonb
+language sql security definer set search_path = public as $$
+  select jsonb_build_object(
+    'debates', (select coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'day', d.crowned_on, 'title', d.title, 'by', verd_private.handle(d.author_id), 'verdict', d.verdict) order by d.crowned_on desc), '[]'::jsonb)
+                  from (select * from public.debates d where d.crowned_on is not null and not verd_private.debate_hidden(d) order by d.crowned_on desc limit 60) d),
+    'questions', (select coalesce(jsonb_agg(jsonb_build_object('day', q.active_date, 'text', q.text, 'by', verd_private.handle(q.created_by)) order by q.active_date desc), '[]'::jsonb)
+                  from (select * from public.questions q where q.active_date <= verd_private.today() and verd_private.handle(q.created_by) is not null
+                         and not verd_private.is_mod(q.created_by) and not verd_private.is_editor(q.created_by) order by q.active_date desc limit 60) q),
+    'debaters', (select coalesce(jsonb_agg(jsonb_build_object('week', s.period, 'rank', s.rank, 'by', verd_private.handle(s.user_id), 'detail', s.detail) order by s.period desc, s.rank), '[]'::jsonb)
+                  from (select * from public.leaderboard_snapshots s where s.board = 'debaters' and s.rank <= 3 and verd_private.handle(s.user_id) is not null
+                         order by s.period desc, s.rank limit 36) s))
+$$;
+
+-- Search in the Debates header: topics, debates, and @names of people who chose to be searchable.
+create or replace function public.debates_search(q text)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare viewer uuid := auth.uid(); t text := lower(btrim(coalesce(q, ''))); pat text;
+begin
+  if char_length(t) < 2 then return jsonb_build_object('debates', '[]'::jsonb, 'people', '[]'::jsonb, 'topics', '[]'::jsonb); end if;
+  pat := '%' || replace(replace(replace(left(t, 60), '\', '\\'), '%', '\%'), '_', '\_') || '%';
+  return jsonb_build_object(
+    'debates', (select coalesce(jsonb_agg(verd_private.debate_card(d, viewer) order by (d.status = 'open') desc, d.score desc, d.id desc), '[]'::jsonb)
+                  from (select * from public.debates d where (lower(d.title) like pat or lower(coalesce(d.side_a, '')) like pat or lower(coalesce(d.side_b, '')) like pat)
+                         and verd_private.debate_visible(d, viewer) order by (d.status = 'open') desc, d.score desc limit 20) d),
+    'topics', (select coalesce(jsonb_agg(jsonb_build_object('topic', topic, 'open', n) order by n desc), '[]'::jsonb)
+                 from (select d.topic, count(*) n from public.debates d where d.status = 'open' and d.topic like pat group by d.topic) x),
+    'people', (select coalesce(jsonb_agg(jsonb_build_object('by', p.username)), '[]'::jsonb)
+                 from (select p.username from public.profiles p where p.searchable and p.username is not null and p.username like ltrim(pat, '@')
+                        and verd_private.real(p.id) and not verd_private.unseen(viewer, p.id) order by p.username limit 10) p));
+end $$;
+
+-- Your debater card: minds changed, Respect, tier, this week's challenge and your place on the week's board.
+create or replace function public.my_debater()
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare uid uuid := auth.uid(); all_t record; wk record; wk_start timestamptz; place int;
+begin
+  if uid is null then return null; end if;
+  wk_start := (date_trunc('week', (now() at time zone 'America/Los_Angeles'))) at time zone 'America/Los_Angeles';
+  select * into all_t from verd_private.debater_points_of(uid, '-infinity', 'infinity');
+  select * into wk from verd_private.debater_points_of(uid, wk_start, now());
+  -- Your place as of the last refresh (every five minutes, with the board).
+  if not exists (select 1 from verd_private.board_cache c where c.board = 'debaters' and c.computed_at > now() - interval '10 minutes') then
+    perform verd_private.refresh_debaters_board();
+  end if;
+  select st.place into place from verd_private.debater_standings st where st.user_id = uid;
+  return jsonb_build_object('minds', coalesce(all_t.minds, 0), 'respect', coalesce(all_t.respect, 0),
+    'week', jsonb_build_object('minds', coalesce(wk.minds, 0), 'respect', coalesce(wk.respect, 0), 'place', place),
+    'challenge', jsonb_build_object('name', 'Change 3 minds this week', 'goal', 3, 'done', least(3, coalesce(wk.minds, 0))),
+    'searchable', coalesce((select searchable from public.profiles where id = uid), false),
+    'handle', verd_private.handle(uid), 'can_write', verd_private.cannot_write(uid) is null);
+end $$;
+
+-- Moderators: everything waiting (screened as borderline, auto-hidden by reports, held by the pile-on guard) and
+-- held vote bursts, with a decision for each.
+create or replace function public.debate_mod_queue()
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare hide int := verd_private.cfg('debate_hide_at');
+begin
+  if not verd_private.is_mod(auth.uid()) then raise exception 'moderators only' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'debates', (select coalesce(jsonb_agg(jsonb_build_object('kind', 'debate', 'id', d.id, 'text', d.title, 'why', coalesce(d.why, 'reported'), 'reports', d.reports, 'by', verd_private.handle(d.author_id))), '[]'::jsonb)
+                  from public.debates d where d.status = 'review' or (d.status in ('open', 'closed') and d.reports >= hide and d.kept_at is null)),
+    'arguments', (select coalesce(jsonb_agg(jsonb_build_object('kind', 'argument', 'id', a.id, 'debate_id', a.debate_id, 'text', a.body, 'why', case when a.status = 'review' then 'held' else 'reported' end, 'reports', a.reports, 'by', verd_private.handle(a.user_id))), '[]'::jsonb)
+                  from public.arguments a where a.status = 'review' or (a.status = 'live' and a.reports >= hide and a.kept_at is null)),
+    'solutions', (select coalesce(jsonb_agg(jsonb_build_object('kind', 'solution', 'id', s.id, 'debate_id', s.debate_id, 'text', s.body, 'why', case when s.status = 'review' then 'held' else 'reported' end, 'reports', s.reports, 'by', verd_private.handle(s.user_id))), '[]'::jsonb)
+                  from public.solutions s where s.status = 'review' or (s.status = 'live' and s.reports >= hide and s.kept_at is null)),
+    'held_votes', (select count(*) from public.debate_votes where held));
+end $$;
+
+-- keep: it goes (back) live and reports so far are set aside. remove: it's gone for everyone, and the writer's
+-- clean history restarts.
+create or replace function public.debate_mod_decide(kind text, iid bigint, decision text)
+returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not verd_private.is_mod(auth.uid()) then raise exception 'moderators only' using errcode = '42501'; end if;
+  if decision not in ('keep', 'remove') then raise exception 'keep or remove' using errcode = '22023'; end if;
+  if kind = 'debate' then
+    update public.debates set status = case when decision = 'remove' then 'removed' when status = 'review' then 'open' else status end,
+      kept_at = case when decision = 'keep' then now() else kept_at end,
+      opens_at = case when decision = 'keep' and status = 'review' then now() else opens_at end,
+      closes_at = case when decision = 'keep' and status = 'review' then now() + make_interval(hours => verd_private.cfg('debate_hours')) else closes_at end
+     where id = iid;
+  elsif kind = 'argument' then
+    update public.arguments set status = case when decision = 'remove' then 'removed' else 'live' end, kept_at = case when decision = 'keep' then now() else kept_at end where id = iid;
+  elsif kind = 'solution' then
+    update public.solutions set status = case when decision = 'remove' then 'removed' else 'live' end, kept_at = case when decision = 'keep' then now() else kept_at end where id = iid;
+  else raise exception 'bad kind' using errcode = '22023';
+  end if;
+end $$;
+
+-- A moderator can count a held burst after checking it (or leave it held).
+create or replace function public.release_held_votes(did bigint)
+returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not verd_private.is_mod(auth.uid()) then raise exception 'moderators only' using errcode = '42501'; end if;
+  update public.debate_votes set held = false where debate_id = did and held;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+-- ---------- Who may call what ----------
+revoke all on function public.debates_feed(text, int), public.get_debate(bigint), public.get_debate_public(bigint),
+  public.start_debate(text, text, text, text, text), public.pick_side(bigint, smallint), public.post_argument(bigint, text),
+  public.edit_argument(bigint, text), public.upvote_argument(bigint, boolean), public.change_mind(bigint), public.undo_mind(bigint),
+  public.post_solution(bigint, text), public.vote_solution(bigint, boolean), public.merge_solution(bigint, bigint),
+  public.set_fix_notes(bigint, text), public.report_debate_item(text, bigint, text), public.mute_user(text, boolean),
+  public.mute_handle(text, boolean), public.share_debate(bigint), public.set_searchable(boolean), public.debates_board(text),
+  public.hall_of_fame(), public.debates_search(text), public.my_debater(), public.debate_mod_queue(),
+  public.debate_mod_decide(text, bigint, text), public.release_held_votes(bigint)
+  from public, anon, authenticated;
+-- Reading the arena needs no account.
+grant execute on function public.debates_feed(text, int), public.get_debate(bigint), public.get_debate_public(bigint),
+  public.debates_board(text), public.hall_of_fame(), public.debates_search(text) to anon, authenticated;
+grant execute on function public.start_debate(text, text, text, text, text), public.pick_side(bigint, smallint),
+  public.post_argument(bigint, text), public.edit_argument(bigint, text), public.upvote_argument(bigint, boolean),
+  public.change_mind(bigint), public.undo_mind(bigint), public.post_solution(bigint, text), public.vote_solution(bigint, boolean),
+  public.merge_solution(bigint, bigint), public.set_fix_notes(bigint, text), public.report_debate_item(text, bigint, text),
+  public.mute_user(text, boolean), public.mute_handle(text, boolean), public.share_debate(bigint), public.set_searchable(boolean),
+  public.my_debater(), public.debate_mod_queue(), public.debate_mod_decide(text, bigint, text), public.release_held_votes(bigint)
+  to authenticated;
+-- Every private helper stays out of reach.
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+
+-- ---------- supabase/migrations/20261202300100_reward_engine.sql ----------
+-- The reward engine (Thread 3): reads public.events (Thread 1) and turns what people did into XP, levels, streaks,
+-- freezes, stats and badges. The rules are the ones in rewards.js; tests/db-rewards.test.mjs checks the two agree.
+--
+-- Idempotent by construction: every award is a row in verd_private.xp_ledger keyed by (person, event, kind), so an
+-- event processed twice awards nothing twice, and every stat is counted again from its sources (votes, predictions,
+-- events, the ledger) rather than added to. It runs on write (a trigger on public.events) and in a catch-up pass
+-- (verd_private.reward_catch_up, from the scheduled jobs and lazily from my_stats). Events from features that aren't
+-- live yet simply never arrive, and nothing tells anyone about them.
+
+-- Thread 2 needs debate_closed_mvp, and Predict needs predict_scored and guess_right: event types are a name, and
+-- the engine ignores types it has no rule for. Only the database's own functions can write events (emit_event).
+alter table public.events drop constraint if exists events_type_check;
+alter table public.events drop constraint if exists events_type_name;
+alter table public.events add constraint events_type_name check (type ~ '^[a-z0-9_]{2,40}$');
+
+-- ---------- The rules (the same as rewards.js XP and DAILY_CAP) ----------
+create table if not exists verd_private.reward_rules (
+  kind  text primary key,
+  xp    int  not null check (xp >= 0),
+  grp   text not null,
+  who   text not null check (who in ('actor', 'author'))
+);
+create table if not exists verd_private.reward_caps (
+  grp text primary key,
+  cap int not null check (cap >= 0)
+);
+insert into verd_private.reward_rules (kind, xp, grp, who) values
+  ('vote', 10, 'votes', 'actor'), ('first_of_day', 5, 'votes', 'actor'), ('ask_answered', 10, 'votes', 'actor'),
+  ('debate_vote', 10, 'votes', 'actor'), ('predict_close', 10, 'predict', 'actor'), ('predict_mind', 25, 'predict', 'actor'),
+  ('guess_right', 5, 'guess', 'actor'),
+  ('respect_received', 4, 'upvotes', 'author'), ('upvote_received', 1, 'upvotes', 'author'), ('mind_changed', 10, 'minds', 'author'),
+  ('helpful_marked', 8, 'helpful', 'author'), ('top10_entered', 30, 'top', 'author'), ('question_of_day', 100, 'top', 'author')
+on conflict (kind) do update set xp = excluded.xp, grp = excluded.grp, who = excluded.who;
+insert into verd_private.reward_caps (grp, cap) values
+  ('votes', 60), ('predict', 25), ('guess', 20), ('upvotes', 40), ('minds', 100), ('helpful', 40), ('top', 130)
+on conflict (grp) do update set cap = excluded.cap;
+
+-- ---------- What the engine keeps ----------
+create table if not exists verd_private.xp_ledger (
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  event_id   uuid not null,
+  kind       text not null,
+  xp         int  not null check (xp >= 0),
+  day        date not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, event_id, kind)
+);
+create index if not exists xp_ledger_by_day on verd_private.xp_ledger (user_id, day);
+create index if not exists xp_ledger_by_time on verd_private.xp_ledger (created_at);
+
+create table if not exists verd_private.events_done (
+  event_id     uuid primary key,
+  processed_at timestamptz not null default now()
+);
+
+-- Predict the split: one guess a day, before the reveal. It's scored against the day's final split once the day
+-- closes (so nobody can read the live count and game it), and the score becomes a predict_scored event.
+create table if not exists public.predictions (
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  day        date not null,
+  guess      smallint not null check (guess between 0 and 100),
+  choice     smallint check (choice between 0 and 3),
+  off        smallint check (off between 0 and 100),
+  created_at timestamptz not null default now(),
+  scored_at  timestamptz,
+  primary key (user_id, day)
+);
+-- A hit is within 10 points, the line that earns XP. Debates' Top Oracles board reads it.
+alter table public.predictions add column if not exists correct boolean generated always as (off <= 10) stored;
+create index if not exists predictions_unscored on public.predictions (day) where scored_at is null;
+create index if not exists predictions_by_time on public.predictions (created_at);
+
+create table if not exists public.user_stats (
+  user_id         uuid primary key references auth.users (id) on delete cascade,
+  xp              int  not null default 0,
+  level           int  not null default 1,
+  streak          int  not null default 0,
+  longest_streak  int  not null default 0,
+  freezes         int  not null default 1,
+  last_day        date,
+  respect         int  not null default 0,     -- upvotes you gave to the other side of a debate
+  minds_changed   int  not null default 0,     -- minds your arguments changed
+  oracle_accuracy int,                         -- 100 minus your average miss in Predict, null before the first
+  oracle_n        int  not null default 0,
+  oracle3         int  not null default 0,     -- predictions within 3 points
+  advisor_score   int  not null default 0,     -- your replies marked most helpful
+  minority        int  not null default 0,     -- days you sided with under half the world
+  first50         int  not null default 0,     -- days you were among the first 50 votes
+  top10           int  not null default 0,
+  qotd            int  not null default 0,
+  mvp             int  not null default 0,
+  answered        int  not null default 0,
+  tier            text not null default 'Newcomer',
+  opinion_type    text,
+  opinion_at      date,
+  updated_at      timestamptz not null default now()
+);
+create index if not exists user_stats_by_xp on public.user_stats (xp desc);
+create index if not exists user_stats_by_time on public.user_stats (updated_at);
+
+create table if not exists public.badges (
+  id     text primary key,
+  family text not null,
+  name   text not null,
+  step   int  not null,
+  how    text not null
+);
+insert into public.badges (id, family, name, step, how) values
+  ('streak_3', 'streak', 'Streak', 3, '3-day streak'), ('streak_7', 'streak', 'Streak', 7, '7-day streak'),
+  ('streak_30', 'streak', 'Streak', 30, '30-day streak'), ('streak_100', 'streak', 'Streak', 100, '100-day streak'),
+  ('rare_5', 'rare', 'Rare Take', 5, 'Side with the minority 5 times'),
+  ('oracle_5', 'oracle', 'Oracle', 5, 'Predict within 3% 5 times'),
+  ('peacemaker_1', 'peacemaker', 'Peacemaker', 1, 'Change 3 minds, or give 25 Respect upvotes'),
+  ('advisor_5', 'advisor', 'Advisor', 5, '5 most-helpful replies'),
+  ('first50_1', 'first50', 'First 50', 1, 'Vote within the first 50 on a question'),
+  ('top10_1', 'top10', 'Top 10', 1, 'Write a question or start a debate that makes a Top 10'),
+  ('qotd_1', 'qotd', 'Question of the Day', 1, 'Write the Question of the Day')
+on conflict (id) do update set family = excluded.family, name = excluded.name, step = excluded.step, how = excluded.how;
+
+create table if not exists public.user_badges (
+  user_id   uuid not null references auth.users (id) on delete cascade,
+  badge_id  text not null references public.badges (id) on delete cascade,
+  earned_at timestamptz not null default now(),
+  seen      boolean not null default false,
+  primary key (user_id, badge_id)
+);
+create index if not exists user_badges_by_time on public.user_badges (earned_at);
+
+alter table public.predictions enable row level security;
+alter table public.user_stats  enable row level security;
+alter table public.badges      enable row level security;
+alter table public.user_badges enable row level security;
+revoke all on public.predictions, public.user_stats, public.badges, public.user_badges from public, anon, authenticated;
+revoke all on all tables in schema verd_private from public, anon, authenticated;
+
+-- ---------- Levels (rewards.js levelStart) ----------
+create or replace function verd_private.level_start(l int) returns int
+language sql immutable as $$
+  select case when l <= 1 then 0 else (round(40 * power(l - 1, 1.7) / 5) * 5)::int end
+$$;
+create or replace function verd_private.level_for(xp int) returns int
+language sql immutable as $$
+  select coalesce(max(l), 1) from generate_series(1, 30) l where verd_private.level_start(l) <= greatest(xp, 0)
+$$;
+create or replace function verd_private.tier_for(l int) returns text
+language sql immutable as $$
+  select case when l >= 30 then 'Icon' when l >= 25 then 'Legend' when l >= 15 then 'Sage' when l >= 10 then 'Veteran' when l >= 4 then 'Regular' else 'Newcomer' end
+$$;
+
+-- ---------- Streaks (rewards.js streakFrom) ----------
+-- Replayed from the person's daily answers: everyone starts with one freeze and earns another every 7 days
+-- answered, holding up to 2. A freeze covers a missed day by itself. With weekend mode, Saturdays and Sundays never
+-- count as missed. Only answers cast while their question was open count, so nothing imported can make one.
+create or replace function verd_private.streak_state(uid uuid, weekend boolean default null)
+returns table (streak int, longest int, freezes int, last_day date, answered int, current int)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  t    date := verd_private.today();
+  wk   boolean := coalesce(weekend, (select s.weekend from public.user_settings s where s.user_id = uid), false);
+  d    date;
+  lst  date;
+  s    int := 0;
+  best int := 0;
+  fz   int := 1;
+  n    int := 0;
+  miss int;
+begin
+  for d in select v.day from public.votes v
+            where v.user_id = uid and v.day <= t and verd_private.day_of(v.created_at) <= v.day + 1
+            order by v.day loop
+    n := n + 1;
+    if lst is not null then
+      select count(*)::int into miss from generate_series(lst + 1, d - 1, interval '1 day') g(x)
+       where not (wk and extract(isodow from g.x) in (6, 7));
+    end if;
+    if lst is not null and s > 0 and miss <= fz then
+      fz := fz - miss; s := s + 1;
+    else
+      s := 1;
+    end if;
+    if n % 7 = 0 and fz < 2 then fz := fz + 1; end if;
+    best := greatest(best, s);
+    lst := d;
+  end loop;
+  if lst is null then
+    return query select 0, 0, 1, null::date, 0, 0; return;
+  end if;
+  select count(*)::int into miss from generate_series(lst + 1, t - 1, interval '1 day') g(x)
+   where not (wk and extract(isodow from g.x) in (6, 7));
+  return query select s, best, fz, lst, n, case when lst = t or miss <= fz then s else 0 end;
+end $$;
+
+-- The post-wait streak (verd_private.streak, used for public post limits) follows the same freeze rules.
+create or replace function verd_private.streak(uid uuid) returns int
+language sql stable security definer set search_path = public as $$
+  select s.current from verd_private.streak_state(uid) s
+$$;
+
+-- ---------- Turning one event into awards ----------
+-- Who an award goes to: whoever acted, or the author the payload names. Awards another person gives (upvotes,
+-- changed minds, Most helpful) never count when they land on yourself; awards the app gives (Top 10, Question of
+-- the Day) count whichever of user_id or author_id the event carries.
+create or replace function verd_private.award(e public.events, rule_kind text) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  r     verd_private.reward_rules;
+  target uuid;
+  d     date := verd_private.day_of(e.created_at);
+  given int;
+  cap   int;
+  amt   int;
+begin
+  select * into r from verd_private.reward_rules where kind = rule_kind;
+  if not found then return; end if;
+  if r.who = 'actor' then target := e.user_id;
+  else
+    begin target := (e.payload ->> 'author_id')::uuid; exception when others then target := null; end;
+    if r.kind in ('top10_entered', 'question_of_day') then target := coalesce(target, e.user_id);
+    elsif target is null or target = e.user_id then return; end if;
+  end if;
+  if not exists (select 1 from auth.users u where u.id = target) then return; end if;
+  -- Two events for one person at once can't both slip under a cap.
+  perform pg_advisory_xact_lock(hashtextextended('verd-xp:' || target::text, 0));
+  if exists (select 1 from verd_private.xp_ledger l where l.user_id = target and l.event_id = e.id and l.kind = r.kind) then return; end if;
+  select coalesce(sum(l.xp), 0)::int into given
+    from verd_private.xp_ledger l join verd_private.reward_rules rr on rr.kind = l.kind
+   where l.user_id = target and l.day = d and rr.grp = r.grp;
+  select c.cap into cap from verd_private.reward_caps c where c.grp = r.grp;
+  amt := greatest(0, least(r.xp, coalesce(cap, r.xp) - given));
+  insert into verd_private.xp_ledger (user_id, event_id, kind, xp, day) values (target, e.id, r.kind, amt, d)
+  on conflict do nothing;
+end $$;
+
+-- The people an event's stats belong to.
+create or replace function verd_private.event_people(e public.events) returns uuid[]
+language plpgsql immutable as $$
+declare
+  a uuid;
+begin
+  begin a := (e.payload ->> 'author_id')::uuid; exception when others then a := null; end;
+  return array_remove(array[e.user_id, a], null);
+end $$;
+
+create or replace function verd_private.apply_event(e public.events) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  off int;
+  p   uuid;
+begin
+  if exists (select 1 from verd_private.events_done d where d.event_id = e.id) then return; end if;
+  case e.type
+    when 'vote' then
+      perform verd_private.award(e, case coalesce(e.payload ->> 'kind', 'daily') when 'daily' then 'vote' when 'debate' then 'debate_vote' else '' end);
+    when 'first_vote_of_day' then perform verd_private.award(e, 'first_of_day');
+    when 'friend_answer' then perform verd_private.award(e, 'ask_answered');
+    when 'predict_scored' then
+      off := (e.payload ->> 'off')::int;
+      if off <= 3 then perform verd_private.award(e, 'predict_mind'); elsif off <= 10 then perform verd_private.award(e, 'predict_close'); end if;
+    when 'guess_right' then perform verd_private.award(e, 'guess_right');
+    when 'argument_upvoted' then
+      perform verd_private.award(e, case when (e.payload ->> 'opposing')::boolean then 'respect_received' else 'upvote_received' end);
+    when 'mind_changed' then perform verd_private.award(e, 'mind_changed');
+    when 'helpful_marked' then perform verd_private.award(e, 'helpful_marked');
+    when 'top10_entered' then perform verd_private.award(e, 'top10_entered');
+    when 'question_of_day' then perform verd_private.award(e, 'question_of_day');
+    else null;   -- share, invite_created, queue_*, argument_posted, debate_closed_mvp, friend_ask_created: counted, no XP
+  end case;
+  insert into verd_private.events_done (event_id) values (e.id) on conflict do nothing;
+  foreach p in array verd_private.event_people(e) loop
+    perform verd_private.refresh_stats(p);
+  end loop;
+end $$;
+
+-- Every stat counted again from its sources, then the badges it opens. Running it twice changes nothing.
+-- Opinion type (entertainment only, and labelled so): from your answer's share of everyone on each closed day with
+-- a verdict, once there are 5. Same rule as opinionType() in rewards.js.
+create or replace function verd_private.opinion_of(uid uuid) returns text
+language sql stable security definer set search_path = public as $$
+  with sh as (
+    select 100.0 * c.mine / c.tot as s
+      from public.votes v
+      cross join lateral (select count(*) as tot, count(*) filter (where w.choice = v.choice) as mine
+                            from public.votes w where w.day = v.day) c
+     where v.user_id = uid and v.day < verd_private.today() and c.tot >= coalesce(verd_private.cfg('min_world'), 10)
+  ), agg as (
+    select count(*) as n, avg(s) as a, coalesce(stddev_pop(s), 0) as sd,
+           count(*) filter (where s < 35)::numeric / greatest(count(*), 1) as rare,
+           count(*) filter (where s >= 65)::numeric / greatest(count(*), 1) as big
+      from sh)
+  select case when n < 5 then null
+              when rare >= .25 and big >= .25 and sd >= 20 then 'wildcard'
+              when a < 45 then 'contrarian'
+              when a >= 60 then 'crowd'
+              else 'moderate' end
+    from agg
+$$;
+
+create or replace function verd_private.refresh_stats(uid uuid) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  t     date := verd_private.today();
+  st    record;
+  x     int;
+  minw  int := coalesce(verd_private.cfg('min_world'), 10);
+  s     public.user_stats;
+  ot    text;
+  oat   date;
+begin
+  if uid is null or not exists (select 1 from auth.users u where u.id = uid) then return; end if;
+  select * into st from verd_private.streak_state(uid);
+  -- The opinion type holds for 14 days, then it's worked out again, so it moves as you do.
+  select u.opinion_type, u.opinion_at into ot, oat from public.user_stats u where u.user_id = uid;
+  if ot is null or oat is null or t - oat >= 14 then
+    ot := verd_private.opinion_of(uid);
+    oat := case when ot is not null then t end;
+  end if;
+  select coalesce(sum(l.xp), 0)::int into x from verd_private.xp_ledger l where l.user_id = uid;
+  insert into public.user_stats (user_id) values (uid) on conflict do nothing;
+  update public.user_stats u set
+    xp = x, level = verd_private.level_for(x), tier = verd_private.tier_for(verd_private.level_for(x)),
+    streak = st.current, longest_streak = st.longest, freezes = st.freezes, last_day = st.last_day, answered = st.answered,
+    respect = (select count(*)::int from public.events e where e.type = 'argument_upvoted' and e.user_id = uid and (e.payload ->> 'opposing')::boolean),
+    minds_changed = (select count(*)::int from public.events e where e.type = 'mind_changed' and e.payload ->> 'author_id' = uid::text),
+    advisor_score = (select count(*)::int from public.events e where e.type = 'helpful_marked' and e.payload ->> 'author_id' = uid::text),
+    top10 = (select count(*)::int from public.events e where e.type = 'top10_entered' and (e.payload ->> 'author_id' = uid::text or (e.user_id = uid and not e.payload ? 'author_id'))),
+    qotd = (select count(*)::int from public.events e where e.type = 'question_of_day' and (e.payload ->> 'author_id' = uid::text or (e.user_id = uid and not e.payload ? 'author_id'))),
+    mvp = (select count(*)::int from public.events e where e.type = 'debate_closed_mvp' and e.user_id = uid),
+    oracle_n = (select count(*)::int from public.predictions p where p.user_id = uid and p.off is not null),
+    oracle3 = (select count(*)::int from public.predictions p where p.user_id = uid and p.off <= 3),
+    oracle_accuracy = (select greatest(0, round(100 - avg(p.off)))::int from public.predictions p where p.user_id = uid and p.off is not null),
+    -- A closed day you sided with under half of everyone, once enough people answered for a verdict.
+    minority = (select count(*)::int from public.votes v
+                  cross join lateral (select count(*) as tot, count(*) filter (where w.choice = v.choice) as mine
+                                        from public.votes w where w.day = v.day) c
+                 where v.user_id = uid and v.day < t and c.tot >= minw and c.mine * 2 < c.tot),
+    opinion_type = ot, opinion_at = oat,
+    first50 = (select count(*)::int from public.votes v
+                where v.user_id = uid and (select count(*) from public.votes w where w.day = v.day and w.created_at < v.created_at) < 50),
+    updated_at = now()
+  where u.user_id = uid
+  returning * into s;
+  insert into public.user_badges (user_id, badge_id)
+  select uid, b.id from public.badges b
+   where case b.family
+           when 'streak' then s.longest_streak >= b.step
+           when 'rare' then s.minority >= b.step
+           when 'oracle' then s.oracle3 >= b.step
+           when 'peacemaker' then s.minds_changed >= 3 or s.respect >= 25
+           when 'advisor' then s.advisor_score >= b.step
+           when 'first50' then s.first50 >= b.step
+           when 'top10' then s.top10 >= b.step
+           when 'qotd' then s.qotd >= b.step
+           else false end
+  on conflict do nothing;
+end $$;
+
+-- On write: every new event is applied as it lands.
+create or replace function verd_private.on_event() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform verd_private.apply_event(new);
+  return new;
+end $$;
+drop trigger if exists events_apply on public.events;
+create trigger events_apply after insert on public.events for each row execute function verd_private.on_event();
+
+-- Predictions on closed days get their score, against the day's final split, as a predict_scored event (kept once
+-- per person and day by its key).
+create or replace function verd_private.score_predictions(lim int default 500) returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  p   record;
+  n   int := 0;
+  tot int;
+  mine int;
+  share int;
+begin
+  for p in select * from public.predictions q where q.scored_at is null and q.day < verd_private.today() order by q.day, q.created_at limit lim loop
+    select count(*)::int, count(*) filter (where v.choice = coalesce(p.choice, (select m.choice from public.votes m where m.user_id = p.user_id and m.day = p.day)))::int
+      into tot, mine from public.votes v where v.day = p.day;
+    if tot = 0 or not exists (select 1 from public.votes m where m.user_id = p.user_id and m.day = p.day) then
+      update public.predictions q set scored_at = now() where q.user_id = p.user_id and q.day = p.day;   -- nothing to score against
+      continue;
+    end if;
+    share := round(mine * 100.0 / tot);
+    update public.predictions q set off = abs(q.guess - share), scored_at = now() where q.user_id = p.user_id and q.day = p.day;
+    perform verd_private.emit_event(p.user_id, 'predict_scored',
+      jsonb_build_object('day', p.day, 'guess', p.guess, 'share', share, 'off', abs(p.guess - share), 'key', 'predict:' || p.day));
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- The catch-up pass: events the trigger missed (none, unless one failed), then predictions on closed days.
+create or replace function verd_private.reward_catch_up(lim int default 1000) returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  e public.events;
+  n int := 0;
+begin
+  perform verd_private.score_predictions(lim);
+  for e in select * from public.events x where not exists (select 1 from verd_private.events_done d where d.event_id = x.id)
+            order by x.created_at limit lim loop
+    perform verd_private.apply_event(e);
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- ---------- From the page ----------
+-- One guess a day, made at the reveal: before your answer is in, or within two minutes of it. It can't be changed.
+create or replace function public.set_prediction(d date, g smallint, c smallint default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  v    public.votes;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if d is null or d <> verd_private.today() then raise exception 'that question is closed' using errcode = '22023'; end if;
+  if g is null or g < 0 or g > 100 then raise exception 'bad guess' using errcode = '22023'; end if;
+  select * into v from public.votes x where x.user_id = uid and x.day = d;
+  if found and v.created_at < now() - interval '2 minutes' then
+    raise exception 'too late to predict today' using errcode = '22023';
+  end if;
+  insert into public.predictions (user_id, day, guess, choice) values (uid, d, g, coalesce(v.choice, c))
+  on conflict (user_id, day) do nothing;
+  return jsonb_build_object('day', d, 'guess', (select p.guess from public.predictions p where p.user_id = uid and p.day = d));
+end $$;
+
+-- Your level, XP, streak, stats and badges (every badge, earned or not, so the locked ones can show what earns them),
+-- your prediction yesterday once it's scored, and the friends board for Best oracle this month. Applies anything
+-- still waiting for you first.
+create or replace function public.my_stats()
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  e    public.events;
+  s    public.user_stats;
+  y    public.predictions;
+  m0   date := date_trunc('month', verd_private.today())::date;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  perform verd_private.score_predictions(50);
+  for e in select * from public.events x where x.user_id = uid
+             and not exists (select 1 from verd_private.events_done d where d.event_id = x.id) order by x.created_at limit 200 loop
+    perform verd_private.apply_event(e);
+  end loop;
+  perform verd_private.refresh_stats(uid);
+  select * into s from public.user_stats u where u.user_id = uid;
+  select * into y from public.predictions p where p.user_id = uid and p.off is not null order by p.day desc limit 1;
+  return jsonb_build_object(
+    'xp', s.xp, 'level', s.level, 'tier', s.tier, 'level_start', verd_private.level_start(s.level),
+    'next_level', case when s.level < 30 then verd_private.level_start(s.level + 1) end,
+    'streak', s.streak, 'longest', s.longest_streak, 'freezes', s.freezes, 'last_day', s.last_day, 'answered', s.answered,
+    'respect', s.respect, 'minds_changed', s.minds_changed, 'advisor', s.advisor_score, 'minority', s.minority,
+    'first50', s.first50, 'top10', s.top10, 'qotd', s.qotd, 'oracle_accuracy', s.oracle_accuracy, 'oracle_n', s.oracle_n, 'oracle3', s.oracle3,
+    'mvp', s.mvp, 'opinion_type', s.opinion_type, 'opinion_at', s.opinion_at,
+    'today_xp', (select coalesce(sum(l.xp), 0)::int from verd_private.xp_ledger l where l.user_id = uid and l.day = verd_private.today()),
+    'recent', coalesce((select jsonb_agg(jsonb_build_object('kind', l.kind, 'xp', l.xp, 't', verd_private.ms(l.created_at)) order by l.created_at desc)
+                          from (select * from verd_private.xp_ledger l where l.user_id = uid and l.xp > 0 order by l.created_at desc limit 10) l), '[]'::jsonb),
+    'badges', coalesce((select jsonb_agg(jsonb_build_object('id', b.id, 'family', b.family, 'name', b.name, 'step', b.step, 'how', b.how,
+                                         'earned', ub.earned_at is not null, 't', verd_private.ms(ub.earned_at), 'fresh', ub.earned_at is not null and not ub.seen)
+                                         order by b.family, b.step)
+                          from public.badges b left join public.user_badges ub on ub.badge_id = b.id and ub.user_id = uid), '[]'::jsonb),
+    'prediction', case when y.day is not null then jsonb_build_object('day', y.day, 'guess', y.guess, 'off', y.off) end,
+    'today_prediction', (select jsonb_build_object('guess', p.guess) from public.predictions p where p.user_id = uid and p.day = verd_private.today()),
+    'oracles', coalesce((select jsonb_agg(jsonb_build_object('code', x.code, 'name', x.name, 'username', x.username, 'avatar', x.avatar,
+                                          'me', x.id = uid, 'n', x.n, 'accuracy', x.acc) order by x.avg_off, x.n desc)
+                           from (select p.id, p.code, p.name, p.username, p.avatar, count(*)::int as n, avg(q.off) as avg_off,
+                                        greatest(0, round(100 - avg(q.off)))::int as acc
+                                   from public.profiles p join public.predictions q on q.user_id = p.id
+                                  where (p.id = uid or p.id in (select verd_private.friends_of(uid)))
+                                    and q.off is not null and q.day >= m0
+                                  group by p.id, p.code, p.name, p.username, p.avatar
+                                 having count(*) >= 5) x), '[]'::jsonb));
+end $$;
+
+-- Badges you've now seen on Me (so a new one pops only once).
+create or replace function public.badges_seen()
+returns void
+language sql volatile security definer set search_path = public as $$
+  update public.user_badges b set seen = true where b.user_id = auth.uid() and not b.seen
+$$;
+
+revoke all on function public.set_prediction(date, smallint, smallint) from public, anon;
+grant execute on function public.set_prediction(date, smallint, smallint) to authenticated;
+revoke all on function public.my_stats() from public, anon;
+grant execute on function public.my_stats() to authenticated;
+revoke all on function public.badges_seen() from public, anon;
+grant execute on function public.badges_seen() to authenticated;
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+
+-- Identity columns come with sequences, which the browser roles never need.
+revoke all on all sequences in schema public from public, anon, authenticated;
+
+-- ---------- supabase/migrations/20261202300200_settings_and_notifications.sql ----------
+-- Your settings (the look, your avatar, pinned badges and profile accent, home layout, feel, notifications) and the
+-- notification outbox (Thread 3). Your bio and title live on the profile (Thread 1's set_profile); this adds the
+-- titles you earn to the ones anyone can pick. Settings follow the account; a guest keeps them on the phone (theme.js) until there is one.
+--
+-- Notifications obey the same rules as notify.js, here in the database so no bug on a phone can nag anyone:
+-- nothing is pushed until you turn pushes on; one push a day unless you choose up to 5; only the categories you
+-- leave on; nothing in your quiet hours; several things become one push; a muted friend never reaches you; calm
+-- mode keeps only what friends ask you; after 3 days of pushes you didn't open, nothing more until you come back.
+
+create table if not exists public.user_settings (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  look       jsonb not null default '{}'::jsonb check (jsonb_typeof(look) = 'object' and pg_column_size(look) <= 4096),
+  avatar     jsonb not null default '{}'::jsonb check (jsonb_typeof(avatar) = 'object' and pg_column_size(avatar) <= 1024),
+  notify     jsonb not null default '{}'::jsonb check (jsonb_typeof(notify) = 'object' and pg_column_size(notify) <= 8192),
+  pinned     text[] not null default '{}' check (cardinality(pinned) <= 3),
+  accent     text check (accent is null or accent ~ '^[a-z]{2,12}$'),     -- the profile's own accent, seen by friends
+  tz         text check (tz is null or char_length(tz) between 1 and 60),  -- for quiet hours and the daily hour
+  calm       boolean not null default false,
+  weekend    boolean not null default false,
+  landing    text not null default 'today' check (landing in ('today', 'debates', 'friends')),
+  opened_at  timestamptz,                                                  -- the last time Verd was opened
+  updated_at timestamptz not null default now()
+);
+create index if not exists user_settings_by_time on public.user_settings (updated_at);
+
+create table if not exists public.notifications_outbox (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  cat        text not null check (cat in ('daily', 'friends', 'debates', 'ranks', 'recap')),
+  kind       text not null check (kind ~ '^[a-z_]{2,30}$'),
+  from_user  uuid references auth.users (id) on delete cascade,
+  text       text not null check (char_length(text) between 1 and 140),
+  link       text check (link is null or link ~ '^/[A-Za-z0-9/_?=&-]{0,80}$'),
+  key        text check (key is null or char_length(key) <= 80),
+  status     text not null default 'pending' check (status in ('pending', 'sent', 'dropped')),
+  created_at timestamptz not null default now(),
+  pushed_at  timestamptz,
+  read_at    timestamptz
+);
+create unique index if not exists outbox_key_once on public.notifications_outbox (user_id, key) where key is not null;
+create index if not exists outbox_by_user on public.notifications_outbox (user_id, created_at desc);
+create index if not exists outbox_by_status on public.notifications_outbox (status, created_at);
+
+-- Where pushes go: one row per browser that said yes. Only the push sender (api/push.js, with the service key)
+-- ever reads these.
+create table if not exists public.push_subscriptions (
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  endpoint   text not null check (endpoint ~ '^https://' and char_length(endpoint) <= 600),
+  p256dh     text not null check (char_length(p256dh) between 20 and 200),
+  auth       text not null check (char_length(auth) between 10 and 100),
+  created_at timestamptz not null default now(),
+  primary key (user_id, endpoint)
+);
+create index if not exists push_subscriptions_by_time on public.push_subscriptions (created_at);
+
+-- Muting a friend: no nudges, no notifications from them, and their asks wait at the bottom. Shared with Thread 2
+-- (which creates the same table for debates); whichever runs first makes it.
+create table if not exists public.mutes (
+  muter      uuid not null references auth.users (id) on delete cascade,
+  muted      uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (muter, muted),
+  check (muter <> muted)
+);
+create index if not exists mutes_by_muted on public.mutes (muted);
+
+alter table public.user_settings        enable row level security;
+alter table public.notifications_outbox enable row level security;
+alter table public.push_subscriptions   enable row level security;
+alter table public.mutes                enable row level security;
+revoke all on public.user_settings, public.notifications_outbox, public.push_subscriptions, public.mutes from public, anon, authenticated;
+
+-- ---------- Notification rules (notify.js) ----------
+create or replace function verd_private.notify_prefs(uid uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('push', false, 'cap', 1, 'hour', 9, 'nudges', true,
+           'categories', jsonb_build_object('daily', true, 'friends', true, 'debates', true, 'ranks', false, 'recap', true),
+           'quiet', jsonb_build_object('from', 22, 'to', 8))
+         || coalesce((select s.notify - 'categories' - 'quiet' from public.user_settings s where s.user_id = uid), '{}'::jsonb)
+         || jsonb_build_object(
+              'categories', jsonb_build_object('daily', true, 'friends', true, 'debates', true, 'ranks', false, 'recap', true)
+                            || coalesce((select s.notify -> 'categories' from public.user_settings s where s.user_id = uid and jsonb_typeof(s.notify -> 'categories') = 'object'), '{}'::jsonb),
+              'quiet', jsonb_build_object('from', 22, 'to', 8)
+                       || coalesce((select s.notify -> 'quiet' from public.user_settings s where s.user_id = uid and jsonb_typeof(s.notify -> 'quiet') = 'object'), '{}'::jsonb))
+$$;
+
+-- Queues one thing to tell someone. It always lands in their in-app list unless it's from someone they muted, a
+-- kind they switched off, or calm mode keeps it back; pushes are planned separately (push_due), within the cap.
+-- key: the same thing told twice is kept once.
+create or replace function verd_private.notify(uid uuid, c text, k text, from_uid uuid, msg text, lnk text default null, ky text default null)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  p    jsonb := verd_private.notify_prefs(uid);
+  calm boolean := coalesce((select s.calm from public.user_settings s where s.user_id = uid), false);
+  ok   boolean;
+begin
+  if uid is null or uid = from_uid then return; end if;
+  ok := coalesce((p -> 'categories' ->> c)::boolean, false)
+        and not (from_uid is not null and exists (select 1 from public.mutes m where m.muter = uid and m.muted = from_uid))
+        and not (from_uid is not null and verd_private.blocked_either(uid, from_uid))
+        and not (k = 'nudge' and (not coalesce((p ->> 'nudges')::boolean, true) or calm))
+        and not (calm and c <> 'friends');
+  insert into public.notifications_outbox (user_id, cat, kind, from_user, text, link, key, status)
+  values (uid, c, k, from_uid, left(msg, 140), lnk, ky, case when ok then 'pending' else 'dropped' end)
+  on conflict do nothing;
+end $$;
+
+-- The local hour for someone, by the time zone their phone gave (Los Angeles until then, like the question).
+create or replace function verd_private.local_hour(uid uuid, at timestamptz default now()) returns int
+language plpgsql stable security definer set search_path = public as $$
+declare
+  z text := coalesce((select s.tz from public.user_settings s where s.user_id = uid), 'America/Los_Angeles');
+begin
+  return extract(hour from at at time zone z)::int;
+exception when others then
+  return extract(hour from at at time zone 'America/Los_Angeles')::int;
+end $$;
+
+-- What to push to one person right now, if anything: one grouped message, and its items marked sent. The same
+-- plan as notify.js plan(). Days are the person's own (their time zone).
+create or replace function verd_private.push_due(uid uuid, at timestamptz default now())
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  p       jsonb := verd_private.notify_prefs(uid);
+  hr      int := verd_private.local_hour(uid, at);
+  z       text := coalesce((select s.tz from public.user_settings s where s.user_id = uid), 'America/Los_Angeles');
+  opened  timestamptz := (select s.opened_at from public.user_settings s where s.user_id = uid);
+  qf      int := coalesce((p -> 'quiet' ->> 'from')::int, 22);
+  qt      int := coalesce((p -> 'quiet' ->> 'to')::int, 8);
+  cap     int := least(5, greatest(0, coalesce((p ->> 'cap')::int, 1)));
+  sent    int;
+  ignored int;
+  ids     bigint[];
+  texts   text[];
+  n       int;
+  body    text;
+begin
+  if not coalesce((p ->> 'push')::boolean, false) then return null; end if;
+  -- Three days with pushes since the last time Verd was opened: stop, don't escalate.
+  select count(distinct (o.pushed_at at time zone z)::date) into ignored
+    from public.notifications_outbox o where o.user_id = uid and o.status = 'sent' and o.pushed_at > coalesce(opened, '-infinity');
+  if ignored >= 3 then return null; end if;
+  if qf <> qt and ((qf < qt and hr >= qf and hr < qt) or (qf > qt and (hr >= qf or hr < qt))) then return null; end if;
+  select count(distinct o.pushed_at) into sent from public.notifications_outbox o
+   where o.user_id = uid and o.status = 'sent' and (o.pushed_at at time zone z)::date = (at at time zone z)::date;
+  if sent >= cap then return null; end if;
+  select array_agg(o.id order by o.created_at), array_agg(o.text order by o.created_at) into ids, texts
+    from public.notifications_outbox o
+   where o.user_id = uid and o.status = 'pending' and o.created_at > at - interval '2 days'
+     and (o.cat <> 'daily' or hr >= coalesce((p ->> 'hour')::int, 9));
+  n := coalesce(cardinality(ids), 0);
+  if n = 0 then return null; end if;
+  update public.notifications_outbox o set status = 'sent', pushed_at = at where o.id = any (ids);
+  body := case when n = 1 then texts[1] else texts[1] || ' · ' || texts[2] || case when n > 2 then ' · +' || (n - 2) || ' more' else '' end end;
+  return jsonb_build_object('title', case when n = 1 then 'Verd' else n || ' things on Verd' end, 'body', left(body, 180), 'n', n);
+end $$;
+
+-- ---------- From the page ----------
+-- Titles you earn (slugs; the page has their names): your level's tier, your opinion type and some badges.
+create or replace function verd_private.earned_titles(uid uuid) returns text[]
+language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(t order by t), '{}') from (
+    select unnest(array[case when s.level >= 4 then 'regular' end, case when s.level >= 10 then 'veteran' end,
+                        case when s.level >= 15 then 'sage' end, case when s.level >= 25 then 'legend' end, case when s.level >= 30 then 'icon' end,
+                        case s.opinion_type when 'crowd' then 'crowd_pleaser' else s.opinion_type end]) as t
+      from public.user_stats s where s.user_id = uid
+    union
+    select case b.family when 'oracle' then 'oracle' when 'peacemaker' then 'peacemaker' when 'advisor' then 'advisor'
+                         when 'rare' then 'rare_take' when 'first50' then 'first_50' when 'top10' then 'top10_author'
+                         when 'qotd' then 'question_writer' end
+      from public.user_badges u join public.badges b on b.id = u.badge_id where u.user_id = uid
+  ) x where t is not null
+$$;
+
+-- Whether a title can go on this person's profile: one of the titles anyone can pick (Thread 1) or one they've
+-- earned. Thread 1's set_profile asks this, so earning a title is all it takes for it to show up as a choice.
+create or replace function verd_private.title_ok(uid uuid, t text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select t = any (array['night_owl', 'early_bird', 'hot_takes', 'fence_sitter', 'devils_advocate', 'optimist', 'realist',
+                        'question_asker'])
+      or t = any (verd_private.earned_titles(uid))
+$$;
+
+create or replace function public.my_settings()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  s   public.user_settings;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  select * into s from public.user_settings u where u.user_id = uid;
+  return jsonb_build_object('look', coalesce(s.look, '{}'::jsonb), 'avatar', coalesce(s.avatar, '{}'::jsonb),
+    'notify', verd_private.notify_prefs(uid), 'pinned', coalesce(to_jsonb(s.pinned), '[]'::jsonb),
+    'accent', s.accent, 'calm', coalesce(s.calm, false), 'weekend', coalesce(s.weekend, false), 'landing', coalesce(s.landing, 'today'),
+    'titles', to_jsonb(verd_private.earned_titles(uid)),
+    'muted', coalesce((select jsonb_agg(p.code order by p.code) from public.mutes m join public.profiles p on p.id = m.muted where m.muter = uid), '[]'::jsonb));
+end $$;
+
+-- Saves the keys given (anything left out stays). Pinned badges have to be ones you have.
+create or replace function public.save_settings(s jsonb)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if s is null or jsonb_typeof(s) <> 'object' then raise exception 'bad settings' using errcode = '22023'; end if;
+  if s ? 'pinned' and (jsonb_typeof(s -> 'pinned') <> 'array' or jsonb_array_length(s -> 'pinned') > 3
+      or exists (select 1 from jsonb_array_elements_text(s -> 'pinned') x
+                  where not exists (select 1 from public.user_badges u where u.user_id = uid and u.badge_id = x))) then
+    raise exception 'you can pin up to 3 badges you have' using errcode = '22023';
+  end if;
+  insert into public.user_settings (user_id) values (uid) on conflict do nothing;
+  update public.user_settings u set
+    look    = case when s ? 'look' and jsonb_typeof(s -> 'look') = 'object' then s -> 'look' else u.look end,
+    avatar  = case when s ? 'avatar' and jsonb_typeof(s -> 'avatar') = 'object' then s -> 'avatar' else u.avatar end,
+    notify  = case when s ? 'notify' and jsonb_typeof(s -> 'notify') = 'object' then
+                (s -> 'notify') || jsonb_build_object('cap', least(5, greatest(0, coalesce((s -> 'notify' ->> 'cap')::int, 1)))) else u.notify end,
+    pinned  = case when s ? 'pinned' then array(select jsonb_array_elements_text(s -> 'pinned')) else u.pinned end,
+    accent  = case when s ? 'accent' and (s ->> 'accent') ~ '^[a-z]{2,12}$' then s ->> 'accent' when s ? 'accent' then null else u.accent end,
+    tz      = case when s ? 'tz' then left(s ->> 'tz', 60) else u.tz end,
+    calm    = case when s ? 'calm' then coalesce((s ->> 'calm')::boolean, false) else u.calm end,
+    weekend = case when s ? 'weekend' then coalesce((s ->> 'weekend')::boolean, false) else u.weekend end,
+    landing = case when s ->> 'landing' in ('today', 'debates', 'friends') then s ->> 'landing' else u.landing end,
+    updated_at = now()
+  where u.user_id = uid;
+  if s ? 'weekend' then perform verd_private.refresh_stats(uid); end if;
+  return public.my_settings();
+end $$;
+
+-- What's waiting for you in Verd (the in-app list, newest first), and how many are unread. Opening the app counts
+-- as coming back, which lets pushes start again after a quiet spell.
+create or replace function public.my_notifications()
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  insert into public.user_settings (user_id, opened_at) values (uid, now())
+  on conflict (user_id) do update set opened_at = now();
+  -- Notes that are about you alone are made when you look (the scheduled job makes them for everyone else).
+  if exists (select 1 from public.votes v where v.user_id = uid and v.day = verd_private.today() - 1) then
+    perform verd_private.notify(uid, 'daily', 'verdict', null, 'Yesterday''s verdict dropped. See how the world answered.', '/archive',
+                                'verdict:' || (verd_private.today() - 1));
+  end if;
+  return jsonb_build_object(
+    'unread', (select count(*)::int from public.notifications_outbox o where o.user_id = uid and o.status <> 'dropped' and o.read_at is null),
+    'items', coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'cat', o.cat, 'kind', o.kind, 'text', o.text, 'link', o.link,
+                                         't', verd_private.ms(o.created_at), 'read', o.read_at is not null) order by o.created_at desc)
+                         from (select * from public.notifications_outbox o where o.user_id = uid and o.status <> 'dropped'
+                                order by o.created_at desc limit 40) o), '[]'::jsonb));
+end $$;
+
+create or replace function public.notifications_read()
+returns void
+language sql volatile security definer set search_path = public as $$
+  update public.notifications_outbox o set read_at = now() where o.user_id = auth.uid() and o.read_at is null
+$$;
+
+create or replace function public.push_subscribe(endpoint text, p256dh text, auth_key text)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if (select count(*) from public.push_subscriptions s where s.user_id = uid) >= 5 then
+    delete from public.push_subscriptions s where s.user_id = uid
+       and s.created_at = (select min(x.created_at) from public.push_subscriptions x where x.user_id = uid);
+  end if;
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values (uid, endpoint, p256dh, auth_key)
+  on conflict (user_id, endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth;
+end $$;
+
+create or replace function public.push_unsubscribe(endpoint text)
+returns void
+language sql volatile security definer set search_path = public as $$
+  delete from public.push_subscriptions s where s.user_id = auth.uid() and s.endpoint = push_unsubscribe.endpoint
+$$;
+
+-- Mute or unmute a friend by code: no nudges or notifications from them. Nobody is told.
+create or replace function public.mute_friend(c text, yes boolean default true)
+returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  them uuid := verd_private.by_code(c);
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if them is null or them = uid then raise exception 'no such person' using errcode = '22023'; end if;
+  if yes then insert into public.mutes (muter, muted) values (uid, them) on conflict do nothing;
+  else delete from public.mutes m where m.muter = uid and m.muted = them; end if;
+  return yes;
+end $$;
+
+revoke all on function public.my_settings() from public, anon;
+grant execute on function public.my_settings() to authenticated;
+revoke all on function public.save_settings(jsonb) from public, anon;
+grant execute on function public.save_settings(jsonb) to authenticated;
+revoke all on function public.my_notifications() from public, anon;
+grant execute on function public.my_notifications() to authenticated;
+revoke all on function public.notifications_read() from public, anon;
+grant execute on function public.notifications_read() to authenticated;
+revoke all on function public.push_subscribe(text, text, text) from public, anon;
+grant execute on function public.push_subscribe(text, text, text) to authenticated;
+revoke all on function public.push_unsubscribe(text) from public, anon;
+grant execute on function public.push_unsubscribe(text) to authenticated;
+revoke all on function public.mute_friend(text, boolean) from public, anon;
+grant execute on function public.mute_friend(text, boolean) to authenticated;
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+
+-- Identity columns come with sequences, which the browser roles never need.
+revoke all on all sequences in schema public from public, anon, authenticated;
+
+-- ---------- supabase/migrations/20261202300300_friends_space.sql ----------
+-- Friends (Thread 3): the private side, where people ask their friends for approval, opinions and advice.
+--
+-- Privacy is the product here. An ask is seen by its author and by the people it was sent to: mutual friends in the
+-- circles it went to (members who accepted), or every mutual friend when it went to all of them, never across a
+-- block, and only until it expires. Nothing else can read it: not search, not rankings, not share pages, not the
+-- metrics. Two locks enforce that:
+--   * row level security on every table, with policies that admit only the author and the audience
+--     (verd_rls.can_see_ask). The page may read a few content columns of friend_posts and friend_responses
+--     directly, never who wrote them, and the policies decide which rows;
+--   * every function below runs the same check before it returns anything.
+-- A link to one ask (/f/<token>) is something the author chooses to make, for friends not on Verd: whoever opens it
+-- sees that one ask and its tally, answers without an account, and nothing else. tests/db-friends.test.mjs tries to
+-- break all of this and must fail to.
+
+insert into public.app_config (key, value) values
+  ('asks_per_day', 3),              -- asks a person can make per day
+  ('ask_hours', 24),                -- an ask stays open this long by default
+  ('ask_max_hours', 72),            -- and can be extended to this
+  ('anon_circle_max', 20),          -- anonymous answers only in circles this small
+  ('reply_reports_hide', 3),        -- reports that collapse a reply
+  ('link_answers_per_hour', 30),    -- answers from links, per person per hour
+  ('circles_per_person', 20),
+  ('circle_size_max', 50),
+  ('nudges_per_friend_per_day', 1)
+on conflict (key) do nothing;
+
+-- ---------- Circles ----------
+create table if not exists public.circles (
+  id         bigint generated always as identity primary key,
+  owner      uuid not null references auth.users (id) on delete cascade,
+  name       text not null check (char_length(name) between 1 and 30),
+  color      smallint not null default 0 check (color between 0 and 7),
+  emoji      text check (emoji is null or char_length(emoji) between 1 and 8),
+  is_default boolean not null default false,
+  notify     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create index if not exists circles_by_owner on public.circles (owner, created_at);
+create unique index if not exists circles_one_default on public.circles (owner) where is_default;
+
+-- Nobody is in a circle until they accept: an invite waits as 'invited'.
+create table if not exists public.circle_members (
+  circle_id  bigint not null references public.circles (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  status     text not null default 'invited' check (status in ('invited', 'member')),
+  notify     boolean not null default true,
+  created_at timestamptz not null default now(),
+  joined_at  timestamptz,
+  primary key (circle_id, user_id)
+);
+create index if not exists circle_members_by_user on public.circle_members (user_id, status);
+create index if not exists circle_members_by_time on public.circle_members (created_at);
+
+-- ---------- Asks ----------
+create table if not exists public.friend_posts (
+  id         bigint generated always as identity primary key,
+  token      text not null unique check (token ~ '^[a-z2-9]{12}$'),   -- the ask's public name, in links: /f/<token>
+  author     uuid not null references auth.users (id) on delete cascade,
+  kind       text not null check (kind in ('approve', 'pick', 'advice', 'guess', 'rate')),
+  body       text not null check (char_length(body) between 1 and 200),
+  context    text check (context is null or char_length(context) between 1 and 300),
+  options    jsonb not null default '[]'::jsonb check (jsonb_typeof(options) = 'array' and jsonb_array_length(options) <= 4 and pg_column_size(options) <= 6000),
+  all_friends boolean not null default false,
+  anonymous  boolean not null default false,   -- answers anonymous to each other (the author still sees names)
+  link_on    boolean not null default false,   -- the author made a link for friends not on Verd
+  ask_of     uuid references auth.users (id) on delete set null,   -- advice: asked of one friend specifically
+  day        date,                              -- guess: the question day being guessed
+  status     text not null default 'open' check (status in ('open', 'removed')),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  check (expires_at > created_at and expires_at <= created_at + interval '72 hours 1 minute')
+);
+create index if not exists friend_posts_by_author on public.friend_posts (author, created_at desc);
+create index if not exists friend_posts_by_expiry on public.friend_posts (expires_at) where status = 'open';
+create index if not exists friend_posts_by_status on public.friend_posts (status, created_at);
+
+create table if not exists public.friend_post_circles (
+  post_id   bigint not null references public.friend_posts (id) on delete cascade,
+  circle_id bigint not null references public.circles (id) on delete cascade,
+  primary key (post_id, circle_id)
+);
+create index if not exists friend_post_circles_by_circle on public.friend_post_circles (circle_id);
+
+-- Pick for me: up to 4 photos, made small on the phone and stripped of everything but the picture here.
+create table if not exists public.friend_post_images (
+  post_id bigint not null references public.friend_posts (id) on delete cascade,
+  idx     smallint not null check (idx between 0 and 3),
+  jpeg    bytea not null,
+  primary key (post_id, idx)
+);
+
+create table if not exists public.friend_responses (
+  id         bigint generated always as identity primary key,
+  post_id    bigint not null references public.friend_posts (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  by_link    boolean not null default false,   -- answered from the ask's link, not as one of its audience
+  link_name  text check (link_name is null or char_length(link_name) between 1 and 24),
+  choice     smallint check (choice between 0 and 3),
+  body       text check (body is null or char_length(body) between 1 and 140),
+  hidden     boolean not null default false,   -- collapsed after enough reports
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (post_id, user_id)
+);
+create index if not exists friend_responses_by_user on public.friend_responses (user_id, created_at desc);
+create index if not exists friend_responses_by_post on public.friend_responses (post_id, created_at);
+create index if not exists friend_responses_by_time on public.friend_responses (created_at);
+
+-- Kind-only reactions, on an ask or on one reply. No downvotes, nothing mocking.
+create table if not exists public.friend_reactions (
+  post_id     bigint not null references public.friend_posts (id) on delete cascade,
+  response_id bigint references public.friend_responses (id) on delete cascade,
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  emoji       text not null check (emoji in ('👍', '❤️', '😂', '🤝', '💡')),
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists friend_reactions_once on public.friend_reactions (post_id, coalesce(response_id, 0), user_id, emoji);
+create index if not exists friend_reactions_by_time on public.friend_reactions (created_at);
+
+-- Advice: the author marks one reply Most helpful. Once, for good.
+create table if not exists public.friend_helpful_marks (
+  post_id     bigint primary key references public.friend_posts (id) on delete cascade,
+  response_id bigint not null references public.friend_responses (id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+
+-- What you've opened, for the inbox's "seen" state.
+create table if not exists public.friend_seen (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  post_id bigint not null references public.friend_posts (id) on delete cascade,
+  seen_at timestamptz not null default now(),
+  primary key (user_id, post_id)
+);
+
+create table if not exists public.nudges (
+  from_user  uuid not null references auth.users (id) on delete cascade,
+  to_user    uuid not null references auth.users (id) on delete cascade,
+  day        date not null,
+  created_at timestamptz not null default now(),
+  primary key (from_user, to_user, day),
+  check (from_user <> to_user)
+);
+create index if not exists nudges_by_to on public.nudges (to_user, created_at);
+
+-- Reports about a reply. Enough of them collapse it for everyone.
+create table if not exists public.friend_reports (
+  reporter    uuid not null references auth.users (id) on delete cascade,
+  response_id bigint not null references public.friend_responses (id) on delete cascade,
+  reason      text check (reason is null or char_length(reason) between 1 and 200),
+  created_at  timestamptz not null default now(),
+  primary key (reporter, response_id)
+);
+create index if not exists friend_reports_by_response on public.friend_reports (response_id);
+
+-- ---------- Who can see an ask ----------
+-- The author always (until it's removed); the audience while it's open: mutual friends of the author, never across
+-- a block, who are members of a circle it went to, or all of them when it went to all friends, or the one friend an
+-- advice ask was put to.
+create or replace function verd_private.in_audience(p public.friend_posts, uid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  -- Always a plain yes or no: a null here must never read as "not refused".
+  select coalesce(uid is not null and uid <> p.author and p.status = 'open' and p.expires_at > now()
+     and verd_private.mutual(p.author, uid)
+     and (p.all_friends
+          or coalesce(p.ask_of = uid, false)
+          or exists (select 1 from public.friend_post_circles pc
+                       join public.circle_members m on m.circle_id = pc.circle_id
+                      where pc.post_id = p.id and m.user_id = uid and m.status = 'member')), false)
+$$;
+create or replace function verd_private.sees_ask(p public.friend_posts, uid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(uid is not null and ((p.author = uid and p.status = 'open') or verd_private.in_audience(p, uid)), false)
+$$;
+
+-- For row level security: a schema the signed-in role can use, holding only these two yes/no checks about itself.
+create schema if not exists verd_rls;
+revoke all on schema verd_rls from public;
+grant usage on schema verd_rls to authenticated;
+create or replace function verd_rls.can_see_ask(pid bigint) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select verd_private.sees_ask(p, auth.uid()) from public.friend_posts p where p.id = pid), false)
+$$;
+create or replace function verd_rls.can_see_reply(rid bigint) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select not r.hidden and verd_rls.can_see_ask(r.post_id)
+                          and (r.user_id = auth.uid()
+                               or (select p.author from public.friend_posts p where p.id = r.post_id) = auth.uid()
+                               or exists (select 1 from public.friend_responses mine where mine.post_id = r.post_id and mine.user_id = auth.uid()))
+                     from public.friend_responses r where r.id = rid), false)
+$$;
+create or replace function verd_rls.can_see_circle(cid bigint) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.circles c where c.id = cid and c.owner = auth.uid())
+      or exists (select 1 from public.circle_members m where m.circle_id = cid and m.user_id = auth.uid())
+$$;
+revoke all on all functions in schema verd_rls from public, anon;
+grant execute on all functions in schema verd_rls to authenticated;
+
+alter table public.circles              enable row level security;
+alter table public.circle_members       enable row level security;
+alter table public.friend_posts         enable row level security;
+alter table public.friend_post_circles  enable row level security;
+alter table public.friend_post_images   enable row level security;
+alter table public.friend_responses     enable row level security;
+alter table public.friend_reactions     enable row level security;
+alter table public.friend_helpful_marks enable row level security;
+alter table public.friend_seen          enable row level security;
+alter table public.nudges               enable row level security;
+alter table public.friend_reports       enable row level security;
+revoke all on public.circles, public.circle_members, public.friend_posts, public.friend_post_circles, public.friend_post_images,
+              public.friend_responses, public.friend_reactions, public.friend_helpful_marks, public.friend_seen, public.nudges,
+              public.friend_reports from public, anon, authenticated;
+
+drop policy if exists friend_posts_audience on public.friend_posts;
+create policy friend_posts_audience on public.friend_posts for select to authenticated using (verd_rls.can_see_ask(id));
+drop policy if exists friend_responses_audience on public.friend_responses;
+create policy friend_responses_audience on public.friend_responses for select to authenticated using (verd_rls.can_see_reply(id));
+drop policy if exists circles_people on public.circles;
+create policy circles_people on public.circles for select to authenticated using (verd_rls.can_see_circle(id));
+drop policy if exists friend_post_circles_audience on public.friend_post_circles;
+create policy friend_post_circles_audience on public.friend_post_circles for select to authenticated using (verd_rls.can_see_ask(post_id));
+drop policy if exists friend_post_images_audience on public.friend_post_images;
+create policy friend_post_images_audience on public.friend_post_images for select to authenticated using (verd_rls.can_see_ask(post_id));
+drop policy if exists friend_reactions_audience on public.friend_reactions;
+create policy friend_reactions_audience on public.friend_reactions for select to authenticated using (verd_rls.can_see_ask(post_id));
+drop policy if exists friend_helpful_audience on public.friend_helpful_marks;
+create policy friend_helpful_audience on public.friend_helpful_marks for select to authenticated using (verd_rls.can_see_ask(post_id));
+drop policy if exists circle_members_own on public.circle_members;
+create policy circle_members_own on public.circle_members for select to authenticated
+  using (user_id = auth.uid() or exists (select 1 from public.circles c where c.id = circle_id and c.owner = auth.uid()));
+drop policy if exists friend_seen_own on public.friend_seen;
+create policy friend_seen_own on public.friend_seen for select to authenticated using (user_id = auth.uid());
+drop policy if exists nudges_own on public.nudges;
+create policy nudges_own on public.nudges for select to authenticated using (from_user = auth.uid() or to_user = auth.uid());
+drop policy if exists friend_reports_own on public.friend_reports;
+create policy friend_reports_own on public.friend_reports for select to authenticated using (reporter = auth.uid());
+-- The only direct reads: what an ask and a reply say, never who wrote them. The policies above pick the rows.
+grant select (token, kind, body, context, options, anonymous, created_at, expires_at) on public.friend_posts to authenticated;
+grant select (choice, body, created_at) on public.friend_responses to authenticated;
+grant select (name, color, emoji) on public.circles to authenticated;
+
+-- ---------- Helpers ----------
+create or replace function verd_private.ask_token() returns text
+language plpgsql volatile as $$
+declare
+  abc constant text := 'abcdefghjkmnpqrstuvwxyz23456789';
+  b   bytea := decode(replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''), 'hex');
+  t   text := '';
+begin
+  for i in 0..11 loop t := t || substr(abc, (get_byte(b, i) % 31) + 1, 1); end loop;
+  return replace(replace(t, 'l', 'k'), 'o', 'p');
+end $$;
+
+-- A person as their friends see them (never their account id).
+create or replace function verd_private.person(uid uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('code', p.code, 'name', p.name, 'username', p.username, 'avatar', p.avatar,
+           -- Title and bio come from the profile (Thread 1); read by name so this works before that lands.
+           'title', to_jsonb(p) ->> 'title',
+           'look', (select jsonb_build_object('avatar', s.avatar, 'accent', s.accent)
+                      from public.user_settings s where s.user_id = p.id))
+    from public.profiles p where p.id = uid
+$$;
+
+-- Words that keep anonymous replies kind. Anonymous makes people braver; these stay out of them.
+create or replace function verd_private.unkind(t text) returns boolean
+language sql immutable as $$
+  select coalesce(lower(t), '') ~ '\m(ugly|fat|stupid|dumb|idiot|loser|pathetic|worthless|disgusting|gross|cringe|shut up|nobody likes|hate you|kill yourself|kys|die|trash|lame|weirdo|freak|creep|clown)\M'
+$$;
+
+-- Who may ask: anyone 13 or older who isn't blocked from writing. Asks go to friends, so no Google account is needed.
+create or replace function verd_private.cannot_ask(uid uuid) returns text
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if uid is null then return 'sign in first'; end if;
+  if (select p.born from public.profiles p where p.id = uid) is null then return 'age needed'; end if;
+  if not verd_private.age_ok(uid) then return 'asks are for 13 and older'; end if;
+  if verd_private.banned(uid) then return 'asking is blocked for you'; end if;
+  return null;
+end $$;
+
+-- An ask as one person sees it. Names: the author sees every name; everyone else sees a reply's name only when that
+-- person is their own friend (or themselves). In an anonymous ask nobody is named, the author included: that's
+-- what makes it anonymous, and why its replies have to pass the kindness check. Tallies and replies show once you
+-- have answered, so nobody just follows the crowd.
+create or replace function verd_private.ask_view(p public.friend_posts, uid uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  with mine as (select r.* from public.friend_responses r where r.post_id = p.id and r.user_id = uid),
+       open_to_me as (select (p.author = uid) or exists (select 1 from mine) as yes)
+  select jsonb_build_object(
+    'token', p.token, 'kind', p.kind, 'body', p.body, 'context', p.context,
+    'options', (select coalesce(jsonb_agg(o - 'img' || jsonb_build_object('img', exists (select 1 from public.friend_post_images i where i.post_id = p.id and i.idx = (n - 1)::smallint)) order by n), '[]'::jsonb)
+                  from jsonb_array_elements(p.options) with ordinality x(o, n)),
+    'mine', p.author = uid, 'author', case when p.author = uid then null else verd_private.person(p.author) end,
+    'anonymous', p.anonymous, 'all_friends', case when p.author = uid then p.all_friends end,
+    'circles', case when p.author = uid then (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'color', c.color, 'emoji', c.emoji) order by c.name), '[]'::jsonb)
+                                                  from public.friend_post_circles pc join public.circles c on c.id = pc.circle_id where pc.post_id = p.id) end,
+    'link', case when p.author = uid and p.link_on then p.token end,
+    't', verd_private.ms(p.created_at), 'expires', verd_private.ms(p.expires_at), 'open', p.expires_at > now(),
+    'max_expires', verd_private.ms(p.created_at + make_interval(hours => verd_private.cfg('ask_max_hours'))),
+    'day', p.day,
+    'asked_you', p.ask_of = uid,
+    'seen', p.author = uid or exists (select 1 from public.friend_seen s where s.user_id = uid and s.post_id = p.id),
+    'my_answer', (select jsonb_build_object('choice', m.choice, 'body', m.body) from mine m),
+    'n', (select count(*)::int from public.friend_responses r where r.post_id = p.id),
+    'tally', case when (select yes from open_to_me) then
+               (select jsonb_agg((select count(*) from public.friend_responses r where r.post_id = p.id and r.choice = k)::int order by k)
+                  from generate_series(0, greatest(case p.kind when 'approve' then 1 when 'rate' then 2 else jsonb_array_length(p.options) - 1 end, 0)) k) end,
+    'asker_pick', case when p.kind = 'guess' and ((select yes from open_to_me)) then
+                    (select v.choice from public.votes v where v.user_id = p.author and v.day = p.day) end,
+    'helpful', (select h.response_id from public.friend_helpful_marks h where h.post_id = p.id),
+    'reactions', (select coalesce(jsonb_object_agg(x.emoji, x.n), '{}'::jsonb) from
+                    (select f.emoji, count(*)::int as n from public.friend_reactions f where f.post_id = p.id and f.response_id is null group by f.emoji) x),
+    'my_reactions', (select coalesce(jsonb_agg(f.emoji), '[]'::jsonb) from public.friend_reactions f where f.post_id = p.id and f.response_id is null and f.user_id = uid),
+    'replies', case when (select yes from open_to_me) then (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'id', r.id, 'choice', r.choice, 'body', case when r.hidden and p.author <> uid and r.user_id <> uid then null else r.body end,
+               'hidden', r.hidden, 'mine', r.user_id = uid, 'by_link', r.by_link, 't', verd_private.ms(r.created_at),
+               'who', case
+                        when r.user_id = uid then verd_private.person(uid)
+                        when p.anonymous then null
+                        when p.author = uid and r.by_link then jsonb_build_object('name', coalesce(r.link_name, 'Someone'), 'by_link', true)
+                        when p.author = uid then verd_private.person(r.user_id)
+                        when p.anonymous or r.by_link then null
+                        when verd_private.mutual(uid, r.user_id) then verd_private.person(r.user_id)
+                        else null end,
+               'reactions', (select coalesce(jsonb_object_agg(x.emoji, x.n), '{}'::jsonb) from
+                               (select f.emoji, count(*)::int as n from public.friend_reactions f where f.response_id = r.id group by f.emoji) x),
+               'my_reactions', (select coalesce(jsonb_agg(f.emoji), '[]'::jsonb) from public.friend_reactions f where f.response_id = r.id and f.user_id = uid),
+               'reported', exists (select 1 from public.friend_reports fr where fr.response_id = r.id and fr.reporter = uid))
+             order by (select h.response_id from public.friend_helpful_marks h where h.post_id = p.id) = r.id desc nulls last, r.created_at), '[]'::jsonb)
+        from public.friend_responses r where r.post_id = p.id) end)
+$$;
+
+-- Guess my pick: once the author answers the day's question, everyone who guessed it gets their points (once).
+create or replace function verd_private.settle_guess(p public.friend_posts) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  pick smallint;
+  r    record;
+begin
+  if p.kind <> 'guess' then return; end if;
+  select v.choice into pick from public.votes v where v.user_id = p.author and v.day = p.day;
+  if pick is null then return; end if;
+  for r in select x.user_id from public.friend_responses x where x.post_id = p.id and x.choice = pick and not x.by_link loop
+    perform verd_private.emit_event(r.user_id, 'guess_right', jsonb_build_object('post', p.token, 'key', 'guess:' || p.token));
+  end loop;
+end $$;
+
+-- ---------- Circles ----------
+-- A circle's streak: days in a row that the owner and every member answered (today counts once everyone has).
+create or replace function verd_private.circle_streak(cid bigint) returns int
+language plpgsql stable security definer set search_path = public as $$
+declare
+  t   date := verd_private.today();
+  ids uuid[];
+  d   date;
+  s   int := 0;
+begin
+  select array_agg(x) into ids from (
+    select c.owner as x from public.circles c where c.id = cid
+    union select m.user_id from public.circle_members m where m.circle_id = cid and m.status = 'member') a;
+  if coalesce(cardinality(ids), 0) < 2 then return 0; end if;
+  d := case when (select count(distinct v.user_id) from public.votes v where v.day = t and v.user_id = any (ids)) = cardinality(ids) then t else t - 1 end;
+  while (select count(distinct v.user_id) from public.votes v where v.day = d and v.user_id = any (ids)) = cardinality(ids) and s < 400 loop
+    s := s + 1; d := d - 1;
+  end loop;
+  return s;
+end $$;
+
+create or replace function verd_private.default_circle(uid uuid) returns bigint
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  cid bigint;
+begin
+  select c.id into cid from public.circles c where c.owner = uid and c.is_default;
+  if cid is null then
+    insert into public.circles (owner, name, color, emoji, is_default) values (uid, 'Close friends', 0, '💚', true)
+    on conflict do nothing returning id into cid;
+    if cid is null then select c.id into cid from public.circles c where c.owner = uid and c.is_default; end if;
+  end if;
+  return cid;
+end $$;
+
+create or replace function public.my_circles()
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  perform verd_private.ensure_profile(uid);
+  perform verd_private.default_circle(uid);
+  return jsonb_build_object(
+    'mine', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'color', c.color, 'emoji', c.emoji, 'default', c.is_default,
+               'notify', c.notify, 'streak', verd_private.circle_streak(c.id),
+               'members', coalesce((select jsonb_agg(verd_private.person(m.user_id) || jsonb_build_object('status', m.status)
+                                                     order by m.status desc, m.created_at)
+                                      from public.circle_members m where m.circle_id = c.id and not verd_private.blocked_either(uid, m.user_id)), '[]'::jsonb),
+               'count', (select count(*)::int from public.circle_members m where m.circle_id = c.id and m.status = 'member'
+                           and verd_private.mutual(uid, m.user_id)))
+             order by c.is_default desc, c.created_at)
+        from public.circles c where c.owner = uid), '[]'::jsonb),
+    'member_of', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'color', c.color, 'emoji', c.emoji, 'notify', m.notify,
+               'streak', verd_private.circle_streak(c.id),
+               'owner', verd_private.person(c.owner)) order by m.joined_at desc)
+        from public.circle_members m join public.circles c on c.id = m.circle_id
+       where m.user_id = uid and m.status = 'member' and verd_private.mutual(uid, c.owner)), '[]'::jsonb),
+    'invites', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'color', c.color, 'emoji', c.emoji,
+               'owner', verd_private.person(c.owner)) order by m.created_at desc)
+        from public.circle_members m join public.circles c on c.id = m.circle_id
+       where m.user_id = uid and m.status = 'invited' and verd_private.mutual(uid, c.owner)), '[]'::jsonb));
+end $$;
+
+-- Make a circle (cid null) or change one of yours: its name, colour and emoji.
+create or replace function public.save_circle(cid bigint, n text, col smallint default 0, emo text default null)
+returns bigint
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  nm  text := btrim(coalesce(n, ''));
+  new_id bigint;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if char_length(nm) not between 1 and 30 then raise exception 'name your circle (up to 30 letters)' using errcode = '22023'; end if;
+  if verd_private.blocked(nm) then raise exception 'blocked words' using errcode = '22023'; end if;
+  if col is null or col not between 0 and 7 then raise exception 'bad colour' using errcode = '22023'; end if;
+  emo := nullif(btrim(coalesce(emo, '')), '');
+  if emo is not null and (char_length(emo) > 8 or emo ~ '[A-Za-z0-9<>]') then raise exception 'one emoji' using errcode = '22023'; end if;
+  if cid is null then
+    if (select count(*) from public.circles c where c.owner = uid) >= verd_private.cfg('circles_per_person') then
+      raise exception 'that is as many circles as you can have' using errcode = '22023';
+    end if;
+    insert into public.circles (owner, name, color, emoji) values (uid, nm, col, emo) returning circles.id into new_id;
+    return new_id;
+  end if;
+  update public.circles c set name = nm, color = col, emoji = emo where c.id = cid and c.owner = uid returning c.id into new_id;
+  if new_id is null then raise exception 'not your circle' using errcode = '42501'; end if;
+  return new_id;
+end $$;
+
+create or replace function public.delete_circle(cid bigint)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  delete from public.circles c where c.id = cid and c.owner = auth.uid() and not c.is_default;
+  if not found then raise exception 'not a circle you can delete' using errcode = '22023'; end if;
+end $$;
+
+-- Invite friends (by code) to one of your circles. Only mutual friends; each has to accept before they're in.
+create or replace function public.circle_invite(cid bigint, codes text[])
+returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  c    public.circles;
+  them uuid;
+  k    text;
+  n    int := 0;
+  got  int;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  select * into c from public.circles x where x.id = cid and x.owner = uid;
+  if not found then raise exception 'not your circle' using errcode = '42501'; end if;
+  foreach k in array coalesce(codes[1:50], '{}') loop
+    them := verd_private.by_code(k);
+    continue when them is null or them = uid or not verd_private.mutual(uid, them);
+    if (select count(*) from public.circle_members m where m.circle_id = cid) >= verd_private.cfg('circle_size_max') then
+      raise exception 'that circle is full' using errcode = '22023';
+    end if;
+    insert into public.circle_members (circle_id, user_id) values (cid, them) on conflict do nothing;
+    get diagnostics got = row_count;
+    if got > 0 then
+      n := n + 1;
+      perform verd_private.notify(them, 'friends', 'circle_invite', uid,
+        coalesce((select p.name from public.profiles p where p.id = uid), 'A friend') || ' invited you to their circle ' || c.name,
+        '/friends?tab=circles', 'circle:' || cid);
+    end if;
+  end loop;
+  return n;
+end $$;
+
+-- Say yes or no to a circle invite. No leaves no trace.
+create or replace function public.circle_reply(cid bigint, yes boolean)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if yes then
+    update public.circle_members m set status = 'member', joined_at = now() where m.circle_id = cid and m.user_id = uid and m.status = 'invited';
+  else
+    delete from public.circle_members m where m.circle_id = cid and m.user_id = uid and m.status = 'invited';
+  end if;
+  if not found then raise exception 'no invite to that circle' using errcode = '22023'; end if;
+end $$;
+
+-- Leave a circle you're in, or (the owner) take someone out of yours.
+create or replace function public.leave_circle(cid bigint, c text default null)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if c is null then
+    delete from public.circle_members m where m.circle_id = cid and m.user_id = uid;
+  else
+    delete from public.circle_members m where m.circle_id = cid and m.user_id = verd_private.by_code(c)
+       and exists (select 1 from public.circles x where x.id = cid and x.owner = uid);
+  end if;
+end $$;
+
+-- Notifications for one circle: yours (asks in it) or one you're in.
+create or replace function public.circle_notify(cid bigint, yes boolean)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  update public.circles c set notify = coalesce(yes, true) where c.id = cid and c.owner = auth.uid();
+  update public.circle_members m set notify = coalesce(yes, true) where m.circle_id = cid and m.user_id = auth.uid();
+end $$;
+
+-- ---------- Asking ----------
+-- kind: approve | pick | advice | guess | rate. opts: for pick, 2 to 4 of {text, thumb} (thumb: a tiny blurred
+-- preview, a data: URL under 2 KB); imgs: the photos, base64 JPEG, same order. Goes to the circles given and/or all
+-- friends. hours: 24 by default, up to 72. 3 asks a day.
+create or replace function public.create_ask(kind text, body text, context text default null, opts jsonb default '[]'::jsonb,
+                                             circle_ids bigint[] default '{}', all_friends boolean default false, anonymous boolean default false,
+                                             hours int default 24, ask_of text default null, imgs text[] default '{}', link boolean default false)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid   uuid := auth.uid();
+  why   text := verd_private.cannot_ask(uid);
+  b     text := btrim(coalesce(body, ''));
+  cx    text := nullif(btrim(coalesce(context, '')), '');
+  o     jsonb := '[]'::jsonb;
+  x     jsonb;
+  tok   text;
+  pid   bigint;
+  cids  bigint[];
+  aud   int;
+  them  uuid;
+  d     date := verd_private.today();
+  q     record;
+  i     int;
+  jpg   bytea;
+begin
+  if why is not null then raise exception '%', why using errcode = '42501'; end if;
+  if kind not in ('approve', 'pick', 'advice', 'guess', 'rate') then raise exception 'bad kind' using errcode = '22023'; end if;
+  if (select count(*) from public.friend_posts p where p.author = uid and verd_private.day_of(p.created_at) = d) >= verd_private.cfg('asks_per_day') then
+    raise exception 'that is 3 asks today. Your next ones can go tomorrow.' using errcode = '22023';
+  end if;
+  if kind = 'guess' then
+    select * into q from verd_private.question_for(d);
+    if exists (select 1 from public.votes v where v.user_id = uid and v.day = d) then
+      raise exception 'you already answered today. Ask before you answer, so they can guess.' using errcode = '22023';
+    end if;
+    b := coalesce(nullif(b, ''), 'Guess my pick: ' || q.text);
+    select jsonb_agg(jsonb_build_object('text', a)) into o from unnest(q.answers) a;
+  elsif kind = 'pick' then
+    if opts is null or jsonb_typeof(opts) <> 'array' or jsonb_array_length(opts) not between 2 and 4 then
+      raise exception 'pick needs 2 to 4 options' using errcode = '22023';
+    end if;
+    i := 0;
+    for x in select * from jsonb_array_elements(opts) loop
+      if char_length(coalesce(btrim(x ->> 'text'), '')) > 40 or verd_private.blocked(coalesce(x ->> 'text', '')) then
+        raise exception 'blocked words' using errcode = '22023';
+      end if;
+      if coalesce(btrim(x ->> 'text'), '') = '' and (imgs is null or coalesce(imgs[i + 1], '') = '') then
+        raise exception 'each option needs words or a photo' using errcode = '22023';
+      end if;
+      o := o || jsonb_build_array(jsonb_build_object('text', nullif(btrim(x ->> 'text'), ''),
+             'thumb', case when (x ->> 'thumb') ~ '^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]{1,2700}$' then x ->> 'thumb' end));
+      i := i + 1;
+    end loop;
+  end if;
+  if char_length(b) not between 1 and 200 then raise exception 'write your question (up to 200 letters)' using errcode = '22023'; end if;
+  if cx is not null and char_length(cx) > 300 then raise exception 'context is up to 300 letters' using errcode = '22023'; end if;
+  if verd_private.blocked(b) or verd_private.blocked(coalesce(cx, '')) then raise exception 'blocked words' using errcode = '22023'; end if;
+  hours := coalesce(hours, 24);
+  if hours < 1 or hours > verd_private.cfg('ask_max_hours') then raise exception 'an ask stays open 1 to 72 hours' using errcode = '22023'; end if;
+  -- The audience: your own circles only, and at least someone.
+  select array_agg(c.id) into cids from public.circles c where c.owner = uid and c.id = any (coalesce(circle_ids, '{}'));
+  if ask_of is not null then
+    them := verd_private.by_code(ask_of);
+    if kind <> 'advice' or them is null or not verd_private.mutual(uid, them) then raise exception 'you can ask a friend directly for advice only' using errcode = '22023'; end if;
+  end if;
+  if coalesce(cardinality(cids), 0) = 0 and not coalesce(all_friends, false) and them is null and not coalesce(link, false) then
+    raise exception 'pick who to ask' using errcode = '22023';
+  end if;
+  -- Anonymous answers only inside circles of 20 or fewer, never to all friends.
+  if coalesce(anonymous, false) then
+    select count(distinct m.user_id)::int into aud from public.circle_members m where m.circle_id = any (coalesce(cids, '{}')) and m.status = 'member';
+    if coalesce(all_friends, false) or coalesce(cardinality(cids), 0) = 0 or aud > verd_private.cfg('anon_circle_max') then
+      raise exception 'anonymous answers work in circles of 20 or fewer' using errcode = '22023';
+    end if;
+  end if;
+  tok := verd_private.ask_token();
+  insert into public.friend_posts (token, author, kind, body, context, options, all_friends, anonymous, link_on, ask_of, day, expires_at)
+  values (tok, uid, kind, b, cx, coalesce(o, '[]'::jsonb), coalesce(all_friends, false), coalesce(anonymous, false), coalesce(link, false), them,
+          case when kind = 'guess' then d end, now() + make_interval(hours => hours))
+  returning id into pid;
+  insert into public.friend_post_circles (post_id, circle_id) select pid, unnest(coalesce(cids, '{}')) on conflict do nothing;
+  if kind = 'pick' and imgs is not null then
+    for i in 1 .. least(cardinality(imgs), jsonb_array_length(o)) loop
+      continue when coalesce(imgs[i], '') = '';
+      jpg := verd_private.clean_jpeg(imgs[i]);
+      if jpg is null then raise exception 'that photo did not work, try another' using errcode = '22023'; end if;
+      insert into public.friend_post_images (post_id, idx, jpeg) values (pid, (i - 1)::smallint, jpg);
+    end loop;
+  end if;
+  perform verd_private.emit_event(uid, 'friend_ask_created', jsonb_build_object('post', tok, 'kind', kind));
+  -- Tell the audience, as one quiet line each (their caps and mutes apply).
+  perform verd_private.notify(f, 'friends', case when f = them then 'ask_direct' else 'ask' end, uid,
+            coalesce((select p.name from public.profiles p where p.id = uid), 'A friend') || case when f = them then ' asked you for advice' else ' wants your take' end,
+            '/friends', 'ask:' || tok)
+    from (select fr as f from verd_private.friends_of(uid) fr) a
+   where exists (select 1 from public.friend_posts p where p.id = pid and verd_private.in_audience(p, f))
+     and not exists (select 1 from public.circle_members m join public.friend_post_circles pc on pc.circle_id = m.circle_id
+                      where pc.post_id = pid and m.user_id = f and not m.notify and not coalesce(all_friends, false));
+  return jsonb_build_object('token', tok, 'expires', verd_private.ms(now() + make_interval(hours => hours)));
+end $$;
+
+-- Everything on the Friends page for you: asks waiting on you (oldest first, the inbox), asks from friends you've
+-- answered, your own asks (the last 30 days, with their verdicts), circle invites, today's nudges and asks left today.
+create or replace function public.friends_feed()
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p   public.friend_posts;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  perform verd_private.ensure_profile(uid);
+  for p in select * from public.friend_posts x where x.kind = 'guess' and x.status = 'open' and x.day >= verd_private.today() - 3
+              and (x.author = uid or verd_private.in_audience(x, uid)) loop
+    perform verd_private.settle_guess(p);
+  end loop;
+  return jsonb_build_object(
+    'waiting', coalesce((select jsonb_agg(verd_private.ask_view(x, uid) order by exists (select 1 from public.mutes m where m.muter = uid and m.muted = x.author), x.created_at)
+                           from public.friend_posts x
+                          where verd_private.in_audience(x, uid)
+                            and not exists (select 1 from public.friend_responses r where r.post_id = x.id and r.user_id = uid)), '[]'::jsonb),
+    'answered', coalesce((select jsonb_agg(verd_private.ask_view(x, uid) order by x.created_at desc)
+                            from (select * from public.friend_posts x
+                                   where verd_private.in_audience(x, uid)
+                                     and exists (select 1 from public.friend_responses r where r.post_id = x.id and r.user_id = uid)
+                                   order by x.created_at desc limit 30) x), '[]'::jsonb),
+    'mine', coalesce((select jsonb_agg(verd_private.ask_view(x, uid) order by x.created_at desc)
+                        from (select * from public.friend_posts x where x.author = uid and x.status = 'open' and x.created_at > now() - interval '30 days'
+                               order by x.created_at desc limit 30) x), '[]'::jsonb),
+    'nudges', coalesce((select jsonb_agg(verd_private.person(n.from_user) || jsonb_build_object('t', verd_private.ms(n.created_at)) order by n.created_at desc)
+                          from public.nudges n where n.to_user = uid and n.day = verd_private.today()
+                           and verd_private.mutual(uid, n.from_user)
+                           and not exists (select 1 from public.mutes m where m.muter = uid and m.muted = n.from_user)), '[]'::jsonb),
+    'invites', (select count(*)::int from public.circle_members m join public.circles c on c.id = m.circle_id
+                 where m.user_id = uid and m.status = 'invited' and verd_private.mutual(uid, c.owner)),
+    'asks_left', greatest(0, verd_private.cfg('asks_per_day') - (select count(*)::int from public.friend_posts x where x.author = uid and verd_private.day_of(x.created_at) = verd_private.today())),
+    'can_ask', verd_private.cannot_ask(uid),
+    'friends', (select count(*)::int from verd_private.friends_of(uid)));
+end $$;
+
+-- One ask, for its audience and author only, opened from the inbox. Marks it seen.
+create or replace function public.get_ask(t text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p   public.friend_posts;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  select * into p from public.friend_posts x where x.token = lower(btrim(coalesce(t, '')));
+  if not found or not verd_private.sees_ask(p, uid) then return null; end if;
+  perform verd_private.settle_guess(p);
+  insert into public.friend_seen (user_id, post_id) values (uid, p.id) on conflict do nothing;
+  return verd_private.ask_view(p, uid);
+end $$;
+
+-- The photos of a Pick for me ask, as data: URLs, for its audience and author only.
+create or replace function public.ask_photos(t text)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  p public.friend_posts;
+begin
+  select * into p from public.friend_posts x where x.token = lower(btrim(coalesce(t, '')));
+  if not found or not (verd_private.sees_ask(p, auth.uid()) or (p.link_on and p.status = 'open' and p.expires_at > now())) then return null; end if;
+  return (select coalesce(jsonb_object_agg(i.idx, 'data:image/jpeg;base64,' || replace(encode(i.jpeg, 'base64'), E'\n', '')), '{}'::jsonb)
+            from public.friend_post_images i where i.post_id = p.id);
+end $$;
+
+-- Answer an ask (or change your answer while it's open). approve: 0 yes, 1 no; pick and guess: the option;
+-- rate: 0 agree, 1 disagree, 2 needs work; advice: words only. Words are up to 140 letters, filtered, and in an
+-- anonymous ask they have to stay kind.
+create or replace function verd_private.check_answer(p public.friend_posts, c smallint, words text) returns void
+language plpgsql stable security definer set search_path = public as $$
+declare
+  n int := case p.kind when 'approve' then 2 when 'rate' then 3 when 'advice' then 0 else jsonb_array_length(p.options) end;
+begin
+  if p.kind = 'advice' then
+    if words is null then raise exception 'write your advice' using errcode = '22023'; end if;
+  elsif c is null or c < 0 or c >= n then
+    raise exception 'bad answer' using errcode = '22023';
+  end if;
+  if words is not null and (char_length(words) > 140 or verd_private.blocked(words)) then raise exception 'blocked words' using errcode = '22023'; end if;
+  if words is not null and p.anonymous and verd_private.unkind(words) then
+    raise exception 'anonymous replies have to stay kind' using errcode = '22023';
+  end if;
+  if p.kind = 'guess' and exists (select 1 from public.votes v where v.user_id = p.author and v.day = p.day) then
+    raise exception 'they already answered, so guessing is closed' using errcode = '22023';
+  end if;
+end $$;
+
+create or replace function public.answer_ask(t text, c smallint default null, words text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  p    public.friend_posts;
+  w    text := nullif(btrim(coalesce(words, '')), '');
+  got  int;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  select * into p from public.friend_posts x where x.token = lower(btrim(coalesce(t, '')));
+  if not found or not verd_private.in_audience(p, uid) then raise exception 'this ask is closed or not for you' using errcode = '42501'; end if;
+  perform verd_private.check_answer(p, c, w);
+  insert into public.friend_responses (post_id, user_id, choice, body) values (p.id, uid, case when p.kind = 'advice' then null else c end, w)
+  on conflict (post_id, user_id) do update set choice = excluded.choice, body = excluded.body, updated_at = now()
+    where not public.friend_responses.by_link;
+  get diagnostics got = row_count;
+  insert into public.friend_seen (user_id, post_id) values (uid, p.id) on conflict do nothing;
+  if got > 0 and not exists (select 1 from public.events e where e.user_id = uid and e.type = 'friend_answer' and e.payload ->> 'post' = p.token) then
+    perform verd_private.emit_event(uid, 'friend_answer', jsonb_build_object('post', p.token, 'kind', p.kind, 'key', 'answer:' || p.token));
+    perform verd_private.notify(p.author, 'friends', 'answer', uid,
+      case when p.anonymous then 'Someone answered your ask' else coalesce((select x.name from public.profiles x where x.id = uid), 'A friend') || ' answered your ask' end,
+      '/friends', 'answers:' || p.token || ':' || verd_private.today());
+  end if;
+  return verd_private.ask_view(p, uid);
+end $$;
+
+-- Kind-only reactions: on the ask (rid null) or one reply. Tap again to take it back.
+create or replace function public.react_ask(t text, rid bigint, e text)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p   public.friend_posts;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if e is null or e not in ('👍', '❤️', '😂', '🤝', '💡') then raise exception 'kind reactions only' using errcode = '22023'; end if;
+  select * into p from public.friend_posts x where x.token = lower(btrim(coalesce(t, '')));
+  if not found or not verd_private.sees_ask(p, uid) then raise exception 'not for you' using errcode = '42501'; end if;
+  if rid is not null and not exists (select 1 from public.friend_responses r where r.id = rid and r.post_id = p.id) then
+    raise exception 'no such reply' using errcode = '22023';
+  end if;
+  delete from public.friend_reactions f where f.post_id = p.id and coalesce(f.response_id, 0) = coalesce(rid, 0) and f.user_id = uid and f.emoji = e;
+  if not found then
+    insert into public.friend_reactions (post_id, response_id, user_id, emoji) values (p.id, rid, uid, e);
+  end if;
+  return verd_private.ask_view(p, uid);
+end $$;
+
+-- Advice: the author marks the most helpful reply, once. Its writer gets the Advisor point and XP.
+create or replace function public.mark_helpful(t text, rid bigint)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p   public.friend_posts;
+  r   public.friend_responses;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  select * into p from public.friend_posts x where x.token = lower(btrim(coalesce(t, ''))) and x.author = uid and x.status = 'open';
+  if not found then raise exception 'not your ask' using errcode = '42501'; end if;
+  if p.kind <> 'advice' then raise exception 'only advice has a most helpful reply' using errcode = '22023'; end if;
+  select * into r from public.friend_responses x where x.id = rid and x.post_id = p.id and not x.hidden;
+  if not found then raise exception 'no such reply' using errcode = '22023'; end if;
+  insert into public.friend_helpful_marks (post_id, response_id) values (p.id, rid) on conflict do nothing;
+  if not found then raise exception 'you already picked the most helpful reply' using errcode = '22023'; end if;
+  if r.user_id <> uid then
+    perform verd_private.emit_event(uid, 'helpful_marked', jsonb_build_object('post', p.token, 'author_id', r.user_id, 'key', 'helpful:' || p.token));
+    if not r.by_link then
+      perform verd_private.notify(r.user_id, 'friends', 'helpful', uid, 'Your advice was marked most helpful', '/friends', 'helpful:' || p.token);
+    end if;
+  end if;
+  return verd_private.ask_view(p, uid);
+end $$;
+
+-- The author keeps an ask open longer (up to 3 days from when it was made), or closes it now.
+create or replace function public.extend_ask(t text, hours int)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p   public.friend_posts;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  update public.friend_posts x
+     set expires_at = least(x.created_at + make_interval(hours => verd_private.cfg('ask_max_hours')), greatest(now() + interval '1 second', now() + make_interval(hours => greatest(0, coalesce(hours, 0)))))
+   where x.token = lower(btrim(coalesce(t, ''))) and x.author = uid and x.status = 'open'
+  returning * into p;
+  if not found then raise exception 'not your ask' using errcode = '42501'; end if;
+  return verd_private.ask_view(p, uid);
+end $$;
+
+-- The author takes an ask down: it's gone for everyone, link included.
+create or replace function public.delete_ask(t text)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  update public.friend_posts x set status = 'removed', link_on = false where x.token = lower(btrim(coalesce(t, ''))) and x.author = auth.uid();
+  delete from public.friend_post_images i using public.friend_posts x where i.post_id = x.id and x.token = lower(btrim(coalesce(t, ''))) and x.author = auth.uid();
+end $$;
+
+-- Turn the link for friends not on Verd on or off.
+create or replace function public.ask_link(t text, yes boolean)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  tok text;
+begin
+  if auth.uid() is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  update public.friend_posts x set link_on = coalesce(yes, false)
+   where x.token = lower(btrim(coalesce(t, ''))) and x.author = auth.uid() and x.status = 'open'
+  returning x.token into tok;
+  if tok is null then raise exception 'not your ask' using errcode = '42501'; end if;
+  return case when yes then tok end;
+end $$;
+
+-- Report a reply. Enough reports collapse it for everyone (the author and its writer still see it was hidden).
+create or replace function public.report_reply(rid bigint, why text default null)
+returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  r   public.friend_responses;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  select * into r from public.friend_responses x where x.id = rid;
+  if not found or not exists (select 1 from public.friend_posts p where p.id = r.post_id and verd_private.sees_ask(p, uid)) then
+    raise exception 'not for you' using errcode = '42501';
+  end if;
+  if r.user_id = uid then raise exception 'that is your own reply' using errcode = '22023'; end if;
+  insert into public.friend_reports (reporter, response_id, reason) values (uid, rid, left(nullif(btrim(coalesce(why, '')), ''), 200)) on conflict do nothing;
+  if (select count(*) from public.friend_reports f where f.response_id = rid) >= verd_private.cfg('reply_reports_hide') then
+    update public.friend_responses x set hidden = true where x.id = rid;
+  end if;
+end $$;
+
+-- A gentle nudge: "Maya wants your take". One a day to each friend, and nothing if they muted you or nudges.
+create or replace function public.nudge_friend(c text)
+returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  them uuid := verd_private.by_code(c);
+  got  int;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if them is null or them = uid or not verd_private.mutual(uid, them) then raise exception 'you can nudge friends only' using errcode = '22023'; end if;
+  insert into public.nudges (from_user, to_user, day) values (uid, them, verd_private.today()) on conflict do nothing;
+  get diagnostics got = row_count;
+  if got = 0 then return 'already'; end if;
+  perform verd_private.notify(them, 'friends', 'nudge', uid,
+    coalesce((select p.name from public.profiles p where p.id = uid), 'A friend') || ' wants your take', '/friends', 'nudge:' || uid || ':' || verd_private.today());
+  return 'sent';
+end $$;
+
+-- ---------- A friend's card ----------
+-- Agreement (only once you share enough days, and never with someone who keeps answers to themselves), the shared
+-- streak, their Advisor stat, their look, and whether you muted them. For mutual friends only.
+create or replace function verd_private.pair_streak(a uuid, b uuid) returns int
+language plpgsql stable security definer set search_path = public as $$
+declare
+  t date := verd_private.today();
+  d date;
+  s int := 0;
+begin
+  -- Days both answered, counting back from today (or yesterday, while today is still open for one of you).
+  d := case when exists (select 1 from public.votes x where x.user_id = a and x.day = t) and exists (select 1 from public.votes x where x.user_id = b and x.day = t) then t else t - 1 end;
+  while exists (select 1 from public.votes x where x.user_id = a and x.day = d) and exists (select 1 from public.votes x where x.user_id = b and x.day = d) loop
+    s := s + 1; d := d - 1;
+  end loop;
+  return s;
+end $$;
+
+create or replace function public.friend_card(c text)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid     uuid := auth.uid();
+  them    uuid := verd_private.by_code(c);
+  minimum int := verd_private.cfg('min_friend_overlap');
+  sh      int;
+  ag      int;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if them is null or not verd_private.mutual(uid, them) then return null; end if;
+  select count(*)::int, (count(*) filter (where f.choice = m.choice))::int into sh, ag
+    from public.votes f join public.votes m on m.user_id = uid and m.day = f.day
+   where f.user_id = them and f.day < verd_private.today();
+  return verd_private.person(them) || jsonb_build_object(
+    'shared', sh,
+    'agree', case when sh >= minimum and (select p.vote_visibility from public.profiles p where p.id = them) = 'friends'
+                   and (select p.vote_visibility from public.profiles p where p.id = uid) = 'friends' then ag end,
+    'pair_streak', verd_private.pair_streak(uid, them),
+    'advisor', coalesce((select s.advisor_score from public.user_stats s where s.user_id = them), 0),
+    'level', coalesce((select s.level from public.user_stats s where s.user_id = them), 1),
+    'bio', (select to_jsonb(p) ->> 'bio' from public.profiles p where p.id = them),
+    'pinned', coalesce((select to_jsonb(s.pinned) from public.user_settings s where s.user_id = them), '[]'::jsonb),
+    'muted', exists (select 1 from public.mutes m where m.muter = uid and m.muted = them),
+    'nudged', exists (select 1 from public.nudges n where n.from_user = uid and n.to_user = them and n.day = verd_private.today()));
+end $$;
+
+-- Twin and Opposite (the friends you agree with most and least) and this week's agreement with each friend, for
+-- the Friends page and the Weekly Friends Recap. Same rules as friend_card: enough shared days, nobody private.
+create or replace function public.friends_recap()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid     uuid := auth.uid();
+  t       date := verd_private.today();
+  minimum int := verd_private.cfg('min_friend_overlap');
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  return (with f as (
+            select p.id, p.code, p.name, p.username, p.avatar,
+                   count(*)::int as shared, (count(*) filter (where fv.choice = mv.choice))::int as agree,
+                   (count(*) filter (where fv.day >= t - 7))::int as week, (count(*) filter (where fv.day >= t - 7 and fv.choice = mv.choice))::int as week_agree
+              from verd_private.friends_of(uid) fr
+              join public.profiles p on p.id = fr and p.vote_visibility = 'friends'
+              join public.votes fv on fv.user_id = p.id and fv.day < t
+              join public.votes mv on mv.user_id = uid and mv.day = fv.day
+             where (select q.vote_visibility from public.profiles q where q.id = uid) = 'friends'
+             group by p.id, p.code, p.name, p.username, p.avatar)
+          select jsonb_build_object(
+            'twin', (select jsonb_build_object('code', code, 'name', name, 'username', username, 'avatar', avatar, 'agree', agree, 'shared', shared)
+                       from f where shared >= minimum order by agree::float / shared desc, shared desc limit 1),
+            'opposite', (select jsonb_build_object('code', code, 'name', name, 'username', username, 'avatar', avatar, 'agree', agree, 'shared', shared)
+                           from f where shared >= minimum order by agree::float / shared, shared desc limit 1),
+            'week', coalesce((select jsonb_agg(jsonb_build_object('code', code, 'name', name, 'username', username, 'avatar', avatar, 'agree', week_agree, 'of', week)
+                                                order by week_agree::float / week desc, week desc)
+                                from f where week >= 3), '[]'::jsonb),
+            'asks', (select count(*)::int from public.friend_posts x where x.author = uid and x.created_at > now() - interval '7 days'),
+            'answers', (select count(*)::int from public.friend_responses r where r.user_id = uid and r.created_at > now() - interval '7 days'),
+            'helpful', (select count(*)::int from public.friend_helpful_marks h join public.friend_responses r on r.id = h.response_id
+                         where r.user_id = uid and h.created_at > now() - interval '7 days')));
+end $$;
+
+-- ---------- The link page (/f/<token>): answering without an account ----------
+-- Whoever has the link sees this one ask: its question, options and the asker's first name, never anyone's account,
+-- other replies' names or anything else of the asker's. Answering needs no sign-up: the page's quiet anonymous
+-- session is enough, one answer per session, a few an hour.
+create or replace function verd_private.link_view(p public.friend_posts, uid uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('token', p.token, 'kind', p.kind, 'body', p.body, 'context', p.context,
+    'options', (select coalesce(jsonb_agg(o - 'img' || jsonb_build_object('img', exists (select 1 from public.friend_post_images i where i.post_id = p.id and i.idx = (n - 1)::smallint)) order by n), '[]'::jsonb)
+                  from jsonb_array_elements(p.options) with ordinality x(o, n)),
+    'asker', coalesce((select pr.name from public.profiles pr where pr.id = p.author), 'Your friend'),
+    'open', p.expires_at > now(), 'expires', verd_private.ms(p.expires_at),
+    'answered', exists (select 1 from public.friend_responses r where r.post_id = p.id and r.user_id = uid),
+    'n', (select count(*)::int from public.friend_responses r where r.post_id = p.id),
+    'tally', case when exists (select 1 from public.friend_responses r where r.post_id = p.id and r.user_id = uid) then
+               (select jsonb_agg((select count(*) from public.friend_responses r where r.post_id = p.id and r.choice = k)::int order by k)
+                  from generate_series(0, greatest(case p.kind when 'approve' then 1 when 'rate' then 2 else jsonb_array_length(p.options) - 1 end, 0)) k) end,
+    'my_answer', (select jsonb_build_object('choice', r.choice, 'body', r.body) from public.friend_responses r where r.post_id = p.id and r.user_id = uid))
+$$;
+
+create or replace function public.link_ask(t text)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  p public.friend_posts;
+begin
+  select * into p from public.friend_posts x where x.token = lower(btrim(coalesce(t, ''))) and x.link_on and x.status = 'open';
+  if not found then return null; end if;
+  return verd_private.link_view(p, auth.uid());
+end $$;
+
+create or replace function public.link_answer(t text, c smallint default null, words text default null, nm text default null)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p   public.friend_posts;
+  w   text := nullif(btrim(coalesce(words, '')), '');
+  n   text := nullif(btrim(coalesce(nm, '')), '');
+  got int;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  select * into p from public.friend_posts x where x.token = lower(btrim(coalesce(t, ''))) and x.link_on and x.status = 'open';
+  if not found or p.expires_at <= now() then raise exception 'this ask is closed' using errcode = '22023'; end if;
+  if p.author = uid then raise exception 'that is your own ask' using errcode = '22023'; end if;
+  if verd_private.in_audience(p, uid) then return public.answer_ask(t, c, words); end if;
+  if n is not null and (char_length(n) > 24 or verd_private.blocked(n)) then raise exception 'blocked words' using errcode = '22023'; end if;
+  perform verd_private.check_answer(p, c, w);
+  perform verd_private.spend_lookup(uid, 'link_answer', verd_private.cfg('link_answers_per_hour'));
+  insert into public.friend_responses (post_id, user_id, by_link, link_name, choice, body)
+  values (p.id, uid, true, n, case when p.kind = 'advice' then null else c end, w)
+  on conflict (post_id, user_id) do nothing;
+  get diagnostics got = row_count;
+  if got > 0 then
+    perform verd_private.ensure_profile(uid);
+    perform verd_private.emit_event(uid, 'friend_answer', jsonb_build_object('post', p.token, 'kind', p.kind, 'by_link', true, 'key', 'answer:' || p.token));
+    perform verd_private.notify(p.author, 'friends', 'answer', null, coalesce(n, 'Someone') || ' answered your ask from your link', '/friends',
+      'answers:' || p.token || ':' || verd_private.today());
+  end if;
+  return verd_private.link_view(p, uid);
+end $$;
+
+-- ---------- Finding friends from your contacts (opt in, both sides) ----------
+-- Nothing leaves the phone but SHA-256 hashes of "verd-contacts-v1:" + a normalised phone number or email. You can be
+-- found by people who have your number only if you opted in (set_contact_hashes with your own); you look up your
+-- contacts' hashes with match_contacts, a few times an hour, and see only people who opted in. Hashes you send to
+-- look up are never kept.
+create table if not exists public.contact_hashes (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  hash    text not null check (hash ~ '^[0-9a-f]{64}$'),
+  primary key (user_id, hash)
+);
+create index if not exists contact_hashes_by_hash on public.contact_hashes (hash);
+alter table public.contact_hashes enable row level security;
+revoke all on public.contact_hashes from public, anon, authenticated;
+
+create or replace function public.set_contact_hashes(hs text[])
+returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if cardinality(coalesce(hs, '{}')) > 4 then raise exception 'up to 4' using errcode = '22023'; end if;
+  delete from public.contact_hashes c where c.user_id = uid;
+  insert into public.contact_hashes (user_id, hash)
+  select uid, h from unnest(coalesce(hs, '{}')) h where h ~ '^[0-9a-f]{64}$' on conflict do nothing;
+  return (select count(*)::int from public.contact_hashes c where c.user_id = uid);
+end $$;
+
+create or replace function public.match_contacts(hs text[])
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if cardinality(coalesce(hs, '{}')) > 1000 then raise exception 'too many contacts at once' using errcode = '22023'; end if;
+  perform verd_private.spend_lookup(uid, 'contacts', 3);
+  return coalesce((select jsonb_agg(verd_private.person(x.user_id) || jsonb_build_object('friend', verd_private.mutual(uid, x.user_id)))
+                     from (select distinct c.user_id from public.contact_hashes c
+                            where c.hash = any (hs) and c.user_id <> uid and not verd_private.blocked_either(uid, c.user_id)
+                            limit 50) x), '[]'::jsonb);
+end $$;
+
+-- ---------- Jobs ----------
+-- Asks past their time close by themselves (nobody but the author sees them after). Their photos go after 7 days,
+-- and the asks themselves, with every reply, after 30. Safe to run any number of times.
+create or replace function verd_private.expire_asks() returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  n int;
+begin
+  delete from public.friend_post_images i using public.friend_posts p where i.post_id = p.id and p.expires_at < now() - interval '7 days';
+  delete from public.friend_posts p where p.expires_at < now() - interval '30 days' or (p.status = 'removed' and p.created_at < now() - interval '1 day');
+  get diagnostics n = row_count;
+  update public.friend_posts p set link_on = false where p.link_on and p.expires_at < now();
+  delete from public.nudges n where n.day < verd_private.today() - 7;
+  delete from public.friend_seen s where s.seen_at < now() - interval '30 days';
+  return n;
+end $$;
+
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+do $$
+declare
+  f text;
+begin
+  foreach f in array array['my_circles()', 'save_circle(bigint, text, smallint, text)', 'delete_circle(bigint)', 'circle_invite(bigint, text[])',
+    'circle_reply(bigint, boolean)', 'leave_circle(bigint, text)', 'circle_notify(bigint, boolean)',
+    'create_ask(text, text, text, jsonb, bigint[], boolean, boolean, int, text, text[], boolean)', 'friends_feed()', 'get_ask(text)',
+    'ask_photos(text)', 'answer_ask(text, smallint, text)', 'react_ask(text, bigint, text)', 'mark_helpful(text, bigint)', 'extend_ask(text, int)',
+    'delete_ask(text)', 'ask_link(text, boolean)', 'report_reply(bigint, text)', 'nudge_friend(text)', 'friend_card(text)', 'friends_recap()',
+    'link_ask(text)', 'link_answer(text, smallint, text, text)', 'set_contact_hashes(text[])', 'match_contacts(text[])'] loop
+    execute 'revoke all on function public.' || f || ' from public, anon';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;
+-- The link page shows its one ask (and its photos) before anyone has a session.
+grant execute on function public.link_ask(text) to anon;
+grant execute on function public.ask_photos(text) to anon;
+
+-- Identity columns come with sequences, which the browser roles never need.
+revoke all on all sequences in schema public from public, anon, authenticated;
+
+-- ---------- supabase/migrations/20261202300400_measurement_and_jobs.sql ----------
+-- Measurement and scheduled jobs (Thread 3).
+--
+-- Measurement: a few named moments, logged by Verd itself (no third-party tracker), with a random id per browser
+-- and never anything anyone wrote. Friends content never reaches it: an ask is logged as "an ask was made, of this
+-- kind", nothing more. Only moderators can read it, and only as totals (admin_metrics).
+--
+-- Jobs: expire asks, settle predictions and the reward catch-up, the daily "yesterday's verdict" and Sunday's weekly
+-- recap notes, and the weekly and monthly seasons. Each is safe to run any number of times and is logged in
+-- verd_private.job_log, next to Debates' jobs (same table, same shape: whichever migration runs first makes it). They
+-- run every 15 minutes from pg_cron where it's switched on, and lazily otherwise.
+
+create table if not exists public.metric_events (
+  id         bigint generated always as identity primary key,
+  sid        text not null check (sid ~ '^[A-Za-z0-9_-]{8,40}$'),
+  user_id    uuid references auth.users (id) on delete set null,
+  name       text not null check (name in ('view_question', 'vote', 'view_verdict', 'predict_set', 'share_tap', 'invite_created',
+                 'signin_prompt_shown', 'signin_completed', 'friend_ask_created', 'friend_answer_guest', 'debate_argument_posted',
+                 'mind_changed', 'queue_submit', 'queue_upvote', 'top10_entered', 'return_next_day', 'push_opt_in',
+                 'view_friends', 'friend_answer', 'view_debates')),
+  props      jsonb not null default '{}'::jsonb check (jsonb_typeof(props) = 'object' and pg_column_size(props) <= 400),
+  day        date not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists metric_events_by_time on public.metric_events (created_at);
+create index if not exists metric_events_by_name on public.metric_events (name, day);
+create index if not exists metric_events_by_sid on public.metric_events (sid, day);
+alter table public.metric_events enable row level security;
+revoke all on public.metric_events from public, anon, authenticated;
+
+create table if not exists verd_private.job_log (
+  id     bigint generated always as identity primary key,
+  job    text not null,
+  ran_at timestamptz not null default now(),
+  ms     int,
+  result jsonb
+);
+create index if not exists job_log_by_time on verd_private.job_log (ran_at);
+
+create table if not exists verd_private.season_closes (
+  season    text primary key,     -- 2026-W49 or 2026-12
+  closed_at timestamptz not null default now()
+);
+-- Your best finish on the friends XP board, per kind of season, kept after the boards reset.
+create table if not exists public.season_best (
+  user_id   uuid not null references auth.users (id) on delete cascade,
+  kind      text not null check (kind in ('week', 'month')),
+  best_rank int  not null check (best_rank >= 1),
+  of_people int  not null,
+  season    text not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, kind)
+);
+alter table public.season_best enable row level security;
+revoke all on public.season_best from public, anon, authenticated;
+revoke all on all tables in schema verd_private from public, anon, authenticated;
+
+-- ---------- Logging, from the page ----------
+-- A batch of up to 20 moments: [{ n: name, p: { ms, space, kind, how, what, step, first } }]. Only those keys,
+-- short values only. 300 an hour per browser.
+create or replace function public.log_metrics(sid text, batch jsonb)
+returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  x    jsonb;
+  pr   jsonb;
+  n    int := 0;
+  k    text;
+  v    jsonb;
+begin
+  if sid is null or sid !~ '^[A-Za-z0-9_-]{8,40}$' then raise exception 'bad id' using errcode = '22023'; end if;
+  if batch is null or jsonb_typeof(batch) <> 'array' or jsonb_array_length(batch) > 20 then raise exception 'bad batch' using errcode = '22023'; end if;
+  if (select count(*) from public.metric_events m where m.sid = log_metrics.sid and m.created_at > now() - interval '1 hour') >= 300 then return 0; end if;
+  for x in select * from jsonb_array_elements(batch) loop
+    continue when jsonb_typeof(x) <> 'object' or jsonb_typeof(x -> 'n') <> 'string';
+    pr := '{}'::jsonb;
+    if jsonb_typeof(x -> 'p') = 'object' then
+      for k, v in select * from jsonb_each(x -> 'p') loop
+        if k in ('ms', 'space', 'kind', 'how', 'what', 'step', 'first')
+           and (jsonb_typeof(v) = 'number' or jsonb_typeof(v) = 'boolean' or (jsonb_typeof(v) = 'string' and char_length(v #>> '{}') <= 24)) then
+          pr := pr || jsonb_build_object(k, v);
+        end if;
+      end loop;
+    end if;
+    begin
+      insert into public.metric_events (sid, user_id, name, props, day) values (log_metrics.sid, auth.uid(), x ->> 'n', pr, verd_private.today());
+      n := n + 1;
+    exception when check_violation then null;   -- a name Verd doesn't log
+    end;
+  end loop;
+  return n;
+end $$;
+
+-- ---------- The numbers (moderators only, totals only) ----------
+create or replace function verd_private.kpis(a timestamptz, b timestamptz) returns jsonb
+language sql stable security definer set search_path = public as $$
+  with m as (select * from public.metric_events e where e.created_at >= a and e.created_at < b),
+       per as (select sid, day, bool_or(name = 'view_question') as viewed, bool_or(name = 'vote') as voted,
+                      bool_or(name = 'view_verdict') as verdict, bool_or(name = 'share_tap') as shared,
+                      bool_or(name = 'signin_prompt_shown') as prompted, bool_or(name = 'signin_completed') as signed
+                 from m group by sid, day),
+       act as (select distinct sid, day from public.metric_events e where e.created_at >= a - interval '1 day' and e.created_at < b)
+  select jsonb_build_object(
+    'sessions', (select count(*) from per),
+    'time_to_first_vote_ms', (select percentile_cont(.5) within group (order by (props ->> 'ms')::numeric)
+                                from m where name = 'vote' and (props ->> 'first')::boolean and (props ->> 'ms') ~ '^[0-9.]+$'),
+    'vote_rate', (select round(100.0 * count(*) filter (where voted) / nullif(count(*) filter (where viewed), 0), 1) from per),
+    'share_rate', (select round(100.0 * count(*) filter (where shared) / nullif(count(*) filter (where verdict), 0), 1) from per),
+    'next_day_return_rate', (select round(100.0 * count(*) filter (where exists (select 1 from act y where y.sid = x.sid and y.day = x.day + 1))
+                                          / nullif(count(*), 0), 1)
+                               from act x where x.day < (b at time zone 'America/Los_Angeles')::date - 1 and x.day >= (a at time zone 'America/Los_Angeles')::date),
+    'friend_ask_answer_rate', (select round(100.0 * count(*) filter (where exists (select 1 from public.friend_responses r where r.post_id = p.id)) / nullif(count(*), 0), 1)
+                                 from public.friend_posts p where p.created_at >= a and p.created_at < b),
+    'guest_to_account_rate', (select round(100.0 * count(*) filter (where signed) / nullif(count(*) filter (where prompted), 0), 1) from per),
+    'friend_guest_answers', (select count(*) from m where name = 'friend_answer_guest'))
+$$;
+
+create or replace function public.admin_metrics(days int default 14)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  first_at timestamptz := (select min(e.created_at) from public.metric_events e);
+  span     int := least(greatest(coalesce(days, 14), 1), 90);
+begin
+  if not verd_private.is_mod(auth.uid()) then raise exception 'moderators only' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'since', verd_private.ms(first_at),
+    'now', verd_private.kpis(now() - interval '7 days', now()),
+    'before', verd_private.kpis(now() - interval '14 days', now() - interval '7 days'),
+    'baseline', case when first_at is not null then verd_private.kpis(first_at, first_at + interval '7 days') end,
+    'daily', coalesce((select jsonb_agg(jsonb_build_object('day', d.day, 'counts', d.counts) order by d.day desc)
+                         from (select e.day, jsonb_object_agg(e.name, e.n) as counts
+                                 from (select day, name, count(*)::int as n from public.metric_events
+                                        where day > verd_private.today() - span group by day, name) e
+                                group by e.day) d), '[]'::jsonb),
+    'jobs', coalesce((select jsonb_agg(jsonb_build_object('job', j.job, 't', verd_private.ms(j.ran_at), 'result', case when j.failed then null else j.result end,
+                                                        'error', case when j.failed then j.result ->> 'error' end) order by j.ran_at desc)
+                        from (select l.*, jsonb_typeof(l.result) = 'object' and l.result ? 'error' as failed
+                                from verd_private.job_log l order by l.ran_at desc limit 10) j), '[]'::jsonb));
+end $$;
+
+-- ---------- Jobs ----------
+create or replace function verd_private.job(name text, sql text) returns text
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  t0  timestamptz := clock_timestamp();
+  res text;
+begin
+  begin
+    execute sql into res;
+    insert into verd_private.job_log (job, ms, result) values (name, extract(epoch from clock_timestamp() - t0) * 1000, to_jsonb(left(res, 200)));
+  exception when others then
+    insert into verd_private.job_log (job, ms, result) values (name, extract(epoch from clock_timestamp() - t0) * 1000, jsonb_build_object('error', left(sqlerrm, 300)));
+  end;
+  return res;
+end $$;
+
+-- Daily: "Yesterday's verdict dropped" for everyone who answered yesterday (their daily-question setting and hour
+-- apply when it's pushed). Sunday: the weekly recap note.
+create or replace function verd_private.daily_notes() returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  y date := verd_private.today() - 1;
+  n int := 0;
+  u uuid;
+begin
+  for u in select v.user_id from public.votes v where v.day = y loop
+    perform verd_private.notify(u, 'daily', 'verdict', null, 'Yesterday''s verdict dropped. See how the world answered.', '/archive', 'verdict:' || y);
+    n := n + 1;
+  end loop;
+  if extract(isodow from verd_private.today()) = 7 then
+    for u in select distinct v.user_id from public.votes v where v.day > verd_private.today() - 7 loop
+      perform verd_private.notify(u, 'recap', 'recap', null, 'Your week on Verd is ready: answers, your rarest take and your best friend match.', '/me',
+                                  'recap:' || to_char(verd_private.today(), 'IYYY-IW'));
+    end loop;
+  end if;
+  return n;
+end $$;
+
+-- Seasons: the friends XP board resets every week (and every month); when one closes, everyone's finish among
+-- themselves and their friends is kept if it's their best.
+create or replace function verd_private.close_seasons() returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  t   date := verd_private.today();
+  pw  date := (date_trunc('week', t) - interval '7 days')::date;     -- last week's Monday
+  pm  date := (date_trunc('month', t) - interval '1 month')::date;   -- last month's first day
+  s   record;
+  n   int := 0;
+begin
+  for s in select 'week' as kind, to_char(pw, 'IYYY-"W"IW') as season, pw as a, pw + 7 as b
+           union all select 'month', to_char(pm, 'YYYY-MM'), pm, (pm + interval '1 month')::date loop
+    continue when exists (select 1 from verd_private.season_closes c where c.season = s.season);
+    insert into public.season_best (user_id, kind, best_rank, of_people, season)
+    select r.uid, s.kind, r.rnk, r.ofp, s.season
+      from (select me.uid,
+                   1 + (select count(*) from (select f from verd_private.friends_of(me.uid) f) ff
+                         where (select coalesce(sum(l.xp), 0) from verd_private.xp_ledger l where l.user_id = ff.f and l.day >= s.a and l.day < s.b) > me.xp) as rnk,
+                   1 + (select count(*) from verd_private.friends_of(me.uid)) as ofp
+              from (select l.user_id as uid, sum(l.xp) as xp from verd_private.xp_ledger l where l.day >= s.a and l.day < s.b group by l.user_id having sum(l.xp) > 0) me) r
+     where r.ofp >= 2
+    on conflict (user_id, kind) do update set best_rank = excluded.best_rank, of_people = excluded.of_people, season = excluded.season, updated_at = now()
+      where excluded.best_rank < public.season_best.best_rank;
+    insert into verd_private.season_closes (season) values (s.season) on conflict do nothing;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- Everything, in order. Each job is logged; one failing doesn't stop the others.
+create or replace function verd_private.run_jobs() returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+begin
+  return jsonb_build_object(
+    'expire_asks', verd_private.job('expire_asks', 'select verd_private.expire_asks()::text'),
+    'rewards', verd_private.job('reward_catch_up', 'select verd_private.reward_catch_up(2000)::text'),
+    'notes', verd_private.job('daily_notes', 'select verd_private.daily_notes()::text'),
+    'seasons', verd_private.job('close_seasons', 'select verd_private.close_seasons()::text'),
+    'metrics', verd_private.job('prune_metrics', 'with d as (delete from public.metric_events where created_at < now() - interval ''400 days'' returning 1) select count(*)::text from d'));
+end $$;
+
+-- Your friends XP board this week and this month, and your best finishes.
+create or replace function public.my_seasons()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  t   date := verd_private.today();
+  wk  date := date_trunc('week', t)::date;
+  mo  date := date_trunc('month', t)::date;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  return jsonb_build_object(
+    'week', (select coalesce(jsonb_agg(x order by (x ->> 'xp')::int desc, x ->> 'name'), '[]'::jsonb) from (
+              select verd_private.person(p) || jsonb_build_object('me', p = uid,
+                       'xp', (select coalesce(sum(l.xp), 0)::int from verd_private.xp_ledger l where l.user_id = p and l.day >= wk)) as x
+                from (select uid as p union select f from verd_private.friends_of(uid) f) ppl) z),
+    'month', (select coalesce(jsonb_agg(x order by (x ->> 'xp')::int desc, x ->> 'name'), '[]'::jsonb) from (
+              select verd_private.person(p) || jsonb_build_object('me', p = uid,
+                       'xp', (select coalesce(sum(l.xp), 0)::int from verd_private.xp_ledger l where l.user_id = p and l.day >= mo)) as x
+                from (select uid as p union select f from verd_private.friends_of(uid) f) ppl) z),
+    'best', coalesce((select jsonb_object_agg(b.kind, jsonb_build_object('rank', b.best_rank, 'of', b.of_people, 'season', b.season))
+                        from public.season_best b where b.user_id = uid), '{}'::jsonb));
+end $$;
+
+-- pg_cron, where the project has it switched on (Database > Extensions > pg_cron): every 15 minutes.
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.unschedule(j.jobid) from cron.job j where j.jobname = 'verd-thread3-jobs';
+    perform cron.schedule('verd-thread3-jobs', '*/15 * * * *', 'select verd_private.run_jobs()');
+  end if;
+end $$;
+
+revoke all on all functions in schema verd_private from public, anon, authenticated;
+revoke all on function public.log_metrics(text, jsonb) from public;
+grant execute on function public.log_metrics(text, jsonb) to anon, authenticated;
+revoke all on function public.admin_metrics(int) from public, anon;
+grant execute on function public.admin_metrics(int) to authenticated;
+revoke all on function public.my_seasons() from public, anon;
+grant execute on function public.my_seasons() to authenticated;
+
+-- Identity columns come with sequences, which the browser roles never need.
+revoke all on all sequences in schema public from public, anon, authenticated;
+
 -- ---------- Done ----------
 -- Tells the API about these functions straight away, then says which version just ran: the SQL Editor shows this
 -- line as the result. "Success. No rows returned" instead means an older copy of this file ran.

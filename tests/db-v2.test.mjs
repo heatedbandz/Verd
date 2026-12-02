@@ -898,6 +898,63 @@ const ADDED = {
       'submit_question(q text, answers text[], topic text)',
       'upvote_question(qid bigint, up boolean)',
       'withdraw_question(qid bigint)']
+  },
+  // Thread 3 (Friends, rewards, customization).
+  thread3: {
+    anon: ['ask_photos(t text)', 'link_ask(t text)', 'log_metrics(sid text, batch jsonb)'],
+    authenticated: [
+      'admin_metrics(days integer)',
+      'answer_ask(t text, c smallint, words text)',
+      'ask_link(t text, yes boolean)',
+      'ask_photos(t text)',
+      'badges_seen()',
+      'circle_invite(cid bigint, codes text[])',
+      'circle_notify(cid bigint, yes boolean)',
+      'circle_reply(cid bigint, yes boolean)',
+      'create_ask(kind text, body text, context text, opts jsonb, circle_ids bigint[], all_friends boolean, anonymous boolean, hours integer, ask_of text, imgs text[], link boolean)',
+      'delete_ask(t text)',
+      'delete_circle(cid bigint)',
+      'extend_ask(t text, hours integer)',
+      'friend_card(c text)',
+      'friends_feed()',
+      'friends_recap()',
+      'get_ask(t text)',
+      'leave_circle(cid bigint, c text)',
+      'link_answer(t text, c smallint, words text, nm text)',
+      'link_ask(t text)',
+      'log_metrics(sid text, batch jsonb)',
+      'mark_helpful(t text, rid bigint)',
+      'match_contacts(hs text[])',
+      'mute_friend(c text, yes boolean)',
+      'my_circles()',
+      'my_notifications()',
+      'my_seasons()',
+      'my_settings()',
+      'my_stats()',
+      'notifications_read()',
+      'nudge_friend(c text)',
+      'push_subscribe(endpoint text, p256dh text, auth_key text)',
+      'push_unsubscribe(endpoint text)',
+      'react_ask(t text, rid bigint, e text)',
+      'report_reply(rid bigint, why text)',
+      'save_circle(cid bigint, n text, col smallint, emo text)',
+      'save_settings(s jsonb)',
+      'set_contact_hashes(hs text[])',
+      'set_prediction(d date, g smallint, c smallint)']
+  },
+  // Thread 2 (Debates, ranks and Top 10): 20261202100000_debates.sql. Reading the arena needs no account.
+  thread2: {
+    anon: ['debates_board(board text)', 'debates_feed(f text, lim integer)', 'debates_search(q text)', 'get_debate(did bigint)',
+      'get_debate_public(did bigint)', 'hall_of_fame()'],
+    authenticated: [
+      'change_mind(aid bigint)', 'debate_mod_decide(kind text, iid bigint, decision text)', 'debate_mod_queue()', 'debates_board(board text)',
+      'debates_feed(f text, lim integer)', 'debates_search(q text)', 'edit_argument(aid bigint, body text)', 'get_debate(did bigint)',
+      'get_debate_public(did bigint)', 'hall_of_fame()', 'merge_solution(from_id bigint, into_id bigint)', 'mute_handle(h text, on_ boolean)',
+      'mute_user(c text, on_ boolean)', 'my_debater()', 'pick_side(did bigint, side smallint)', 'post_argument(did bigint, body text)',
+      'post_solution(did bigint, body text)', 'release_held_votes(did bigint)', 'report_debate_item(kind text, iid bigint, reason text)',
+      'set_fix_notes(sid bigint, notes text)', 'set_searchable(on_ boolean)', 'share_debate(did bigint)',
+      'start_debate(kind text, title text, side_a text, side_b text, topic text)', 'undo_mind(did bigint)',
+      'upvote_argument(aid bigint, on_ boolean)', 'vote_solution(sid bigint, on_ boolean)']
   }
 };
 const allowed = role => [...new Set([...CALLABLE[role], ...Object.values(ADDED).flatMap(t => t[role])])].sort();

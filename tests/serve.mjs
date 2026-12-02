@@ -11,7 +11,7 @@ import path from 'node:path';
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
-const APP = /^\/(me|settings|archive|queue|debates|friends)(\/.*)?$/;
+const APP = /^\/(me|settings|archive|queue|debates|friends|admin|f)(\/.*)?$/;
 const CONFIG_FILES = new Set(['/api.js', '/app.js']);
 
 export const offline = js => js.replace(/supabaseUrl: "[^"]*"/, 'supabaseUrl: ""').replace(/supabaseKey: "[^"]*"/, 'supabaseKey: ""');

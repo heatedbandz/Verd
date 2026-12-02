@@ -30,7 +30,7 @@ export const ENV_NAMES = ["VITE_SUPABASE_URL", "VITE_SUPABASE_KEY", "VITE_SITE_U
 // Linked by their plain names, so they're copied as they are. moved.html is where Verd's old address sends people
 // on their way in (it has its own rules for what it may load, in the page). og/ holds the picture chat apps show
 // for Verd's address and invite links (tools/make-og.mjs).
-const COPY = ["manifest.webmanifest", "icons", "splash", "sw.js", "moved.html", "moved.js", "og", "privacy.html", "terms.html", "legal.css"];
+const COPY = ["manifest.webmanifest", "manifest-white.webmanifest", "manifest-black.webmanifest", "icons", "splash", "sw.js", "moved.html", "moved.js", "og", "privacy.html", "terms.html", "legal.css"];
 
 // index.html's link-preview tags need whole addresses, so they name the live site. A build that knows its own public
 // address puts that in their place: the one share links use (VITE_SITE_URL), or for the production build Vercel's

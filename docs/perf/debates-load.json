@@ -1,0 +1,101 @@
+{
+  "when": "2026-12-02T02:53:11.051Z",
+  "multiple": 50,
+  "seconds": 20,
+  "pool": 20,
+  "budget_p95_ms": 200,
+  "data": {
+    "debates": 315,
+    "votes": 40680,
+    "arguments": 6080,
+    "upvotes": 30400,
+    "people": 3000
+  },
+  "rank_job_ms": {
+    "alone": [
+      328.2,
+      1212.6,
+      1249.7
+    ],
+    "during_load": 332.2
+  },
+  "calls": [
+    {
+      "call": "debates_feed",
+      "per_second": 50,
+      "calls": 1000,
+      "p50_ms": 16.8,
+      "p95_ms": 24.8,
+      "p99_ms": 29.9,
+      "max_ms": 38.1,
+      "rule_refusals": {}
+    },
+    {
+      "call": "get_debate",
+      "per_second": 50,
+      "calls": 999,
+      "p50_ms": 7.9,
+      "p95_ms": 11.9,
+      "p99_ms": 14.4,
+      "max_ms": 27.4,
+      "rule_refusals": {}
+    },
+    {
+      "call": "my_debater",
+      "per_second": 25,
+      "calls": 500,
+      "p50_ms": 5.7,
+      "p95_ms": 8.1,
+      "p99_ms": 10,
+      "max_ms": 28.5,
+      "rule_refusals": {}
+    },
+    {
+      "call": "pick_side",
+      "per_second": 25,
+      "calls": 500,
+      "p50_ms": 6.1,
+      "p95_ms": 10.8,
+      "p99_ms": 13.9,
+      "max_ms": 42.8,
+      "rule_refusals": {
+        "you argued the other side": 7
+      }
+    },
+    {
+      "call": "post_argument",
+      "per_second": 10,
+      "calls": 200,
+      "p50_ms": 13.4,
+      "p95_ms": 18,
+      "p99_ms": 21.8,
+      "max_ms": 34.7,
+      "rule_refusals": {}
+    },
+    {
+      "call": "upvote_argument",
+      "per_second": 25,
+      "calls": 500,
+      "p50_ms": 5.4,
+      "p95_ms": 9.8,
+      "p99_ms": 14.3,
+      "max_ms": 24.4,
+      "rule_refusals": {
+        "not your own": 1
+      }
+    },
+    {
+      "call": "debates_board",
+      "per_second": 10,
+      "calls": 200,
+      "p50_ms": 6.3,
+      "p95_ms": 15.2,
+      "p99_ms": 18.2,
+      "max_ms": 57.3,
+      "rule_refusals": {}
+    }
+  ],
+  "failures": [],
+  "pass": true,
+  "machine": "Postgres 16 on the cloud test machine (local socket); Supabase adds about 20 to 60 ms of network per call"
+}

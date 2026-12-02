@@ -170,9 +170,9 @@ export function publicWaitNote(w, left){
 
 // ---------- Streaks ----------
 // Days in a row you answered. Freezes cover missed days by themselves, and they're easy to get: everyone starts
-// with one and earns another for every 5 days answered (in a row or not), holding up to 3. Missing more days than
+// with one and earns another for every 7 days answered (in a row or not), holding up to 2. Missing more days than
 // your freezes cover starts a fresh streak. Your best is kept, and nothing ever says you lost something.
-export const FREEZES = { start: 1, every: 5, max: 3 };
+export const FREEZES = { start: 1, every: 7, max: 2 };   // Thread 3 (Workstream 10): a freeze every 7 days, 2 held
 export const NO_STREAK = { last: -99, streak: 0, freezes: FREEZES.start, best: 0 };
 const days = n => n + (n === 1 ? " day" : " days");
 
