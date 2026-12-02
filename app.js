@@ -158,7 +158,6 @@ const placeLine = () => under13() ? "Your country shows once 30 people there hav
 function openMore(){
   const q = todayQuestion(), m = mine();
   menu("More", [
-    { label: "Comments", sub: "What people are saying about today's question", icon: "ask", run: () => ctx.openComments(S.todayKey) },
     m && { label: "Save card", sub: "A picture of your answer for a story", icon: "save", run: () => import("./share.js").then(s => s.saveCard(ctx)) },
     { label: "Copy link", sub: "Today's question, without your answer", icon: "link", run: () => import("./share.js").then(s => s.copyDayLink(ctx)) },
     q && q.from_queue && { label: "Report this question", sub: "Offensive, spam, personal or a duplicate", icon: "flag", run: () => ctx.report("day", S.todayKey, q.text) },

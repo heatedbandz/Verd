@@ -58,10 +58,23 @@ registerStart(async c => {
     const m = await quiet(predictJs());   // so Predict opens at once on the first tap
     if (m && !calmMode()) m.xpChip(c);
     // Opening Verd counts as opening its notifications (they stop after 3 days of not being opened).
-    c.backend.rpc("my_notifications", {}, true).then(n => store.set("inboxUnread", ((n && n.items) || []).filter(x => !x.read).length)).catch(() => {});
+    c.backend.rpc("my_notifications", {}, true).then(n => { store.set("inboxUnread", ((n && n.items) || []).filter(x => !x.read).length); paintBell(); }).catch(() => {});
     friendsWaiting();
   });
 });
+// The bell on Today's top bar: For you (friends answered, someone wants your take, the verdict dropped), one tap away
+// in a sheet. Signed-in only, since notes need an account; a dot with how many are unread.
+function paintBell(){
+  const b = document.getElementById("bellChip"); if (!b) return;
+  const show = on() && live() && ctx.backend.signedIn();
+  b.hidden = !show; if (!show) return;
+  const n = store.get("inboxUnread", 0) || 0, dot = b.querySelector(".chip-dot");
+  dot.hidden = !n; dot.textContent = n > 9 ? "9+" : String(n);
+  b.setAttribute("aria-label", n ? "For you, " + n + " new" : "For you");
+  b.onclick = () => meJs().then(m => m.openInbox(ctx, paintBell));
+}
+addEventListener("verd:signedin", () => paintBell());
+
 // Whoever joined with your invite link is your friend from their side; your app adds them back the next time it opens,
 // as the link promised ("we're friends right away"). Never someone you declined or blocked: they aren't in requests.
 async function addBackInvited(){
@@ -96,15 +109,19 @@ document.addEventListener("verd:verdict", e => {
 });
 
 // Below the verdict: friends waiting on you, the weekly recap on Sundays, and a reason to come back tomorrow.
-registerTodaySection({ id: "friends-waiting", order: 15, render(sec){
+registerTodaySection({ id: "friends-waiting", order: 6, render(sec){
   if (!on()) return false;
   const w = store.get("friendsWaiting", null);
   const sunday = new Date().toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Los_Angeles" }) === "Sun";
   if (!(w && w.n) && !(sunday && w && w.friends)) return false;
-  const h = el("h2", "tcard-h"); h.innerHTML = icon("friends") + "<span>" + (w.n ? "Friends are waiting on you" : "Your week with friends") + "</span>";
-  const a = el("a", "tlink", !w.n ? "See your Weekly Friends Recap" : w.n === 1 ? (w.first || "A friend") + " is waiting for your take" : w.n + " asks are waiting for your take, oldest first");
-  a.href = "/friends"; a.dataset.route = "";
-  sec.append(h, a);
+  // One row, like the other places under the question: who's waiting, and one tap to them.
+  const a = el("a", "tlink-card row-link"), t = el("span");
+  t.append(el("b", "", w.n ? (w.n === 1 ? (w.first || "A friend") + " is waiting for your take" : w.n + " friends' asks are waiting on you") : "Your week with friends"),
+    el("small", "", w.n ? "Answer their asks in Friends" : "See your Weekly Friends Recap"));
+  a.href = "/friends"; a.dataset.route = ""; a.innerHTML = icon("friends"); a.append(t);
+  if (w.n){ const n = el("b", "row-count", w.n > 9 ? "9+" : String(w.n)); a.append(n); }
+  a.insertAdjacentHTML("beforeend", icon("right"));
+  sec.classList.add("tcard-flat"); sec.append(a);
 } });
 registerTodaySection({ id: "tomorrow", order: 25, render(sec){
   if (!on() || !mine() || calmMode()) return false;
@@ -117,7 +134,7 @@ registerTodaySection({ id: "tomorrow", order: 25, render(sec){
   }
   if (!reasons.length) return false;
   const h = el("h2", "tcard-h"); h.innerHTML = icon("calendar") + "<span>Tomorrow</span>";
-  sec.append(h, ...reasons.slice(0, 2).map(t => el("p", "tcard-p", t)));
+  sec.append(h, el("p", "tcard-p", reasons.slice(0, 2).join(" ")));
 } });
 
 // How many friends' asks wait on you, kept on this phone so Today can say so in its first paint.
@@ -148,7 +165,7 @@ const lazy = (load, name, opts = {}) => (root, c) => {
   else { const sk = el("section", "rw-card"); sk.append(el("div", "rw-skel")); sk.setAttribute("aria-busy", "true"); root.replaceChildren(sk); }
   load().then(m => m[name](root, c)).catch(() => root.replaceChildren());
 };
-registerMeSection({ id: "inbox", order: 44, flag: ON, render: lazy(meJs, "renderInbox", { quietUntilLoaded: true }) });
+registerMeSection({ id: "inbox", order: 12, flag: ON, render: lazy(meJs, "renderInbox", { quietUntilLoaded: true }) });
 registerMeSection({ id: "level", order: 45, flag: ON, render: lazy(meJs, "renderLevel", { calmNote: true, guest: true }) });
 registerMeSection({ id: "badges", order: 46, flag: ON, render: lazy(meJs, "renderBadges", { hideInCalm: true }) });
 registerMeSection({ id: "stats", order: 47, flag: ON, render: lazy(meJs, "renderStats", { hideInCalm: true }) });

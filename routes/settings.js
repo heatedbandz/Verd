@@ -23,20 +23,44 @@ async function draw(){
   const page = el("div", "page"), head = el("header", "page-head");
   const back = el("a", "icon-btn"); back.href = "/me"; back.dataset.route = ""; back.setAttribute("aria-label", "Back to Me"); back.innerHTML = icon("left");
   head.append(back, el("h1", "", "Settings")); page.append(head);
+  // Settings is a short list of rows, each one opening in place (like a phone's own Settings). What most people change
+  // comes first; help, the rules, the legal pages and the editors' and moderators' tools sit under More, out of the way.
   const parts = [
-    { order: 10, render: place },
-    { order: 20, render: display },
-    { order: 30, render: privacy },
-    { order: 40, render: help },
-    { order: 60, render: editors },
-    { order: 70, render: moderators },
-    { order: 90, render: account },
+    { order: 5, render: account, sub: () => acct && acct.real ? "Signed in" + (acct.username ? " as @" + acct.username : "") : "Sign in to keep your streak" },
+    { order: 10, render: place, sub: () => "Country, state and city" },
+    { order: 20, render: display, sub: () => "Calm mode and motion" },
+    { order: 30, render: privacy, sub: () => "Who sees your picks" },
+    { order: 40, render: help, more: true, sub: () => "About, contact, community rules, Hall of Fame, privacy policy, terms" },
+    { order: 60, render: editors, more: true, sub: () => "Upcoming daily questions" },
+    { order: 70, render: moderators, more: true, sub: () => "Reports, waiting comments, messages" },
     ...sectionsFor("settings")
   ].sort((x, y) => x.order - y.order);
-  for (const p of parts){ const sec = el("section", "sec"); try{ if (await p.render(sec, ctx) !== false && sec.childNodes.length) page.append(sec); }catch(e){ console.error(e); } }
+  const main = el("div", "set-list"), more = el("div", "set-list");
+  for (const p of parts){
+    const sec = el("section", "sec");
+    try{ if (await p.render(sec, ctx) !== false && sec.childNodes.length) (p.more ? more : main).append(fold(sec, p.sub && p.sub())); }catch(e){ console.error(e); }
+  }
+  page.append(main);
+  if (more.childNodes.length) page.append(el("h2", "set-label", "More"), more);
   if (me !== drawing || !root) return;
   root.replaceChildren(page);
-  if (location.hash === "#place"){ const p = root.querySelector("#place"); if (p) p.scrollIntoView({ block: "start" }); }
+  const want = location.hash.slice(1);
+  if (want){ const p = root.querySelector("#" + CSS.escape(want)); if (p){ const d = p.closest("details"); if (d) d.open = true; p.scrollIntoView({ block: "start" }); } }
+}
+// A section as one row: its heading is the row, its contents open under it. Thread 3's sections draw their own card
+// (.rw-card with .rw-h); the row takes that heading too, so nothing is boxed twice.
+function fold(sec, sub){
+  const d = el("details", "set-item"), s = el("summary", "set-row"), t = el("span", "set-t"), body = el("div", "set-body");
+  const h = sec.querySelector(":scope > h2, :scope > .rw-card > .rw-h");
+  let title = "", small = sub || "";
+  if (h){ const sm = h.querySelector("small"); if (sm){ if (!small) small = sm.textContent; sm.remove(); } title = h.textContent.trim(); h.remove(); }
+  t.append(el("b", "", title)); if (small) t.append(el("small", "", small));
+  s.append(t); s.insertAdjacentHTML("beforeend", icon("right"));
+  const id = sec.id || (sec.querySelector(":scope > .rw-card[id]") || {}).id;
+  if (id){ d.id = id; sec.removeAttribute("id"); const c = sec.querySelector(":scope > .rw-card[id]"); if (c) c.removeAttribute("id"); }
+  body.append(sec);
+  d.append(s, body);
+  return d;
 }
 const switchRow = (label, sub, on, change) => {
   const l = el("label", "switch-row"), t = el("span"), s = el("input", "switch"); s.type = "checkbox"; s.checked = on; s.setAttribute("role", "switch");
@@ -120,13 +144,17 @@ function help(sec){
   sec.append(el("h2", "", "Help"));
   const list = el("div", "menu");
   const item = (label, sub, ic, run, href) => {
-    const b = el(href ? "a" : "button", "menu-item"); if (href){ b.href = href; } else b.type = "button";
+    const b = el(href ? "a" : "button", "menu-item"); if (href){ b.href = href; if (href.startsWith("/debates")) b.dataset.route = ""; } else b.type = "button";
     b.innerHTML = icon(ic); const t = el("span", "menu-text"); t.append(el("b", "", label), el("small", "", sub)); b.append(t);
     if (run) b.onclick = run; list.append(b);
   };
   item("About Verd", "What it is and how it works", "info", about);
   item("Contact", "Questions, appeals, something not working", "ask", () => ctx.contact({}));
   item("Keyboard shortcuts", "On a computer: answer, move and switch with keys", "keyboard", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "?" })));
+  if (ctx.flag("FEATURE_DEBATES")){
+    item("Community rules", "How to argue on Verd, and what gets removed", "flag", null, "/debates/rules");
+    item("Hall of Fame", "The debates and debaters that changed the most minds", "debates", null, "/debates/hall");
+  }
   item("Privacy policy", "What Verd keeps and why", "info", null, "/privacy");
   item("Terms", "The rules for using Verd", "info", null, "/terms");
   sec.append(list);

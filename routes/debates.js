@@ -26,6 +26,7 @@ const ICON = {
   more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>',
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
+  talk: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"/></svg>',
   crown: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg>'
 };
 
@@ -114,7 +115,11 @@ function makeScreen(root, ctx){
     f.innerHTML = ICON.search; f.append(lab, i);
     f.onsubmit = e => { e.preventDefault(); S.q = i.value.trim(); if (S.q.length >= 2) go("/debates/search?q=" + encodeURIComponent(S.q)); };
     const tabs = el("nav", "db-tabs"); tabs.setAttribute("aria-label", "Debates");
-    for (const [href, name, key] of [["/debates", "Arena", "feed"], ["/debates/top", "Top 10", "top"], ["/debates/hall", "Hall of Fame", "hall"], ["/debates/rules", "Rules", "rules"]]){
+    // Hall of Fame and the Community Rules live under Settings > More (and at the end of the feed), not up here.
+    const tabsFor = [["/debates", "Arena", "feed"], ["/debates/top", "Top 10", "top"]];
+    if (active === "hall") tabsFor.push(["/debates/hall", "Hall of Fame", "hall"]);
+    if (active === "rules") tabsFor.push(["/debates/rules", "Rules", "rules"]);
+    for (const [href, name, key] of tabsFor){
       const a = link(href, "db-tab", name); if (key === active) a.setAttribute("aria-current", "page"); tabs.append(a);
     }
     if (S.me && S.me.is_mod){ const a = link("/debates/review", "db-tab", "Review"); if (active === "review") a.setAttribute("aria-current", "page"); tabs.append(a); }
@@ -135,7 +140,7 @@ function makeScreen(root, ctx){
     const meta = el("div", "db-meta");
     meta.append(el("span", "", d.kind === "fixit" ? (n(k.solutions) ? n(k.solutions) + (n(k.solutions) === 1 ? " fix proposed" : " fixes proposed") : "No fixes yet. Propose one.")
       : d.my_side != null ? crowdLine(a0 + b0) : a0 + b0 ? crowdLine(a0 + b0) + " · pick a side to see the split" : crowdLine(0)));
-    if (n(k.args)) meta.append(el("span", "", n(k.args) + (n(k.args) === 1 ? " argument" : " arguments")));
+    if (n(k.args)){ const ar = el("span", "db-argn"); ar.innerHTML = ICON.talk; ar.append(n(k.args) + (n(k.args) === 1 ? " argument" : " arguments")); meta.append(ar); }
     if (n(k.minds)) meta.append(el("span", "", n(k.minds) + (n(k.minds) === 1 ? " mind changed" : " minds changed")));
     meta.append(el("span", "", d.status === "closed" ? "Verdict in" : closesIn(d.closes_at)));
     meta.append(el("span", "", by(d.by, d.verd)));
@@ -152,9 +157,7 @@ function makeScreen(root, ctx){
     const grid = el("div", "db-grid"), main = el("div"), aside = el("aside", "db-aside");
     const list = el("ul", "db-list"); list.setAttribute("aria-busy", "true");
     for (let i = 0; i < 3; i++){ const s = el("li"); s.append(el("div", "db-skel")); list.append(s); }
-    const starters = el("div", "db-row"); starters.style.marginBottom = "var(--space-3)";
-    starters.append(btn("primary", "Start a debate", () => go("/debates?new=debate")), btn("", "Post an issue to fix", () => go("/debates?new=fix")));
-    main.append(chips, starters, list); grid.append(main, aside); box.append(grid);
+    main.append(chips, list); grid.append(main, aside); box.append(grid);
     debaterCard(aside); miniBoard(aside);
     const load = async () => {
       try{
@@ -175,6 +178,8 @@ function makeScreen(root, ctx){
         e.append(el("h3", "", "That's every " + (S.filter === "closed" ? "verdict" : "open debate") + " for now."),
           el("p", "", r.board_ready ? "Check the Top 10, or start the next one." : `Ranks begin once 10 debates are going. ${n(r.ranked)} so far.`),
           link("/debates/top", "db-btn", "See the Top 10"));
+        const foot = el("p", "db-foot"); foot.append(link("/debates/hall", "", "Hall of Fame"), " · ", link("/debates/rules", "", "Community rules"));
+        e.append(foot);
         end.append(e); list.append(end);
       }catch(err){ list.removeAttribute("aria-busy"); list.replaceChildren(empty("Couldn't load debates.", friendly(err), btn("primary", "Try again", load))); }
     };
@@ -286,7 +291,8 @@ function makeScreen(root, ctx){
 
   // ---------- One debate ----------
   async function renderDebate(id, verdictView){
-    clear(); box.replaceChildren(header(""));
+    // A debate opens straight to itself: a back link, then the question. The arena's search and tabs stay on the feed.
+    clear(); box.replaceChildren();
     const back = btn("ghost db-back", "Debates", () => go("/debates"), "back");
     const page = el("div"); page.append(el("div", "db-skel")); box.append(back, page);
     let d;
@@ -356,7 +362,7 @@ function makeScreen(root, ctx){
   }
   function paintArguments(page, d){
     const old = page.querySelector(".db-args"); if (old) old.remove();
-    const wrap = el("section", "db-args"); wrap.setAttribute("aria-label", "Arguments");
+    const wrap = el("section", "db-args"); wrap.id = "args"; wrap.setAttribute("aria-label", "Arguments");
     wrap.append(el("h2", "", "Arguments"));
     const tabs = el("div", "db-argtabs"); tabs.setAttribute("role", "group"); tabs.setAttribute("aria-label", "Sort arguments");
     for (const [k, label] of [["top", "Top"], ["both", "Best of both sides"]]){

@@ -40,9 +40,9 @@ async function draw(){
     { order: 40, render: friendsSection },
     ...sectionsFor("me")
   ].sort((x, y) => x.order - y.order);
-  for (const p of parts){ const sec = el("section", "sec"); try{ if (await p.render(sec, ctx) !== false && sec.childNodes.length) page.append(sec); }catch{} }
+  for (const p of parts){ const sec = el("section", "sec"); if (p.id) sec.id = p.id; try{ if (await p.render(sec, ctx) !== false && sec.childNodes.length) page.append(sec); }catch{} }
   const foot = el("a", "tlink-card"); foot.href = "/settings"; foot.dataset.route = "";
-  foot.innerHTML = icon("gear") + "<span><b>Settings</b><small>Your place, calm mode, privacy, your account, contact</small></span>" + icon("right");
+  foot.innerHTML = icon("gear") + "<span><b>Settings</b><small>Account, look, notifications, privacy, help and more</small></span>" + icon("right");
   page.append(foot);
   if (me === drawing && root) root.replaceChildren(page);
 }
@@ -74,7 +74,7 @@ function profile(sec){
     return;
   }
   if (real){
-    const row = el("div", "row-actions"), edit = el("button", "btn btn-ghost", "Edit @name and picture"), prof = el("button", "btn btn-ghost", acct.bio ? "Edit bio and title" : "Add a bio and title");
+    const row = el("div", "row-actions prof-acts"), edit = el("button", "btn btn-ghost", "Name and picture"), prof = el("button", "btn btn-ghost", acct.bio ? "Bio and title" : "Add a bio");
     edit.type = prof.type = "button";
     edit.onclick = () => import("../signin.js").then(m => m.nameSheet(ctx, acct));
     prof.onclick = () => editProfile();
