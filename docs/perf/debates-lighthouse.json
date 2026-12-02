@@ -1,0 +1,77 @@
+{
+  "when": "2026-12-02T03:09:57.073Z",
+  "lighthouse": "12.6.1, mobile, simulated Slow 4G and 4x CPU",
+  "budget": {
+    "performance": 90,
+    "accessibility": 95
+  },
+  "pass": true,
+  "pages": {
+    "feed": {
+      "url": "/debates",
+      "performance": 100,
+      "accessibility": 96,
+      "best_practices": 100,
+      "fcp_ms": 906,
+      "lcp_ms": 1714,
+      "tbt_ms": 3,
+      "cls": 0,
+      "transfer_kb": 32,
+      "accessibility_issues": [
+        "color-contrast"
+      ]
+    },
+    "debate": {
+      "url": "/debates/1",
+      "performance": 100,
+      "accessibility": 96,
+      "best_practices": 100,
+      "fcp_ms": 902,
+      "lcp_ms": 1576,
+      "tbt_ms": 6,
+      "cls": 0,
+      "transfer_kb": 29,
+      "accessibility_issues": [
+        "color-contrast"
+      ]
+    },
+    "fixit": {
+      "url": "/debates/3",
+      "performance": 100,
+      "accessibility": 100,
+      "best_practices": 100,
+      "fcp_ms": 902,
+      "lcp_ms": 1570,
+      "tbt_ms": 2,
+      "cls": 0,
+      "transfer_kb": 28,
+      "accessibility_issues": []
+    },
+    "verdict": {
+      "url": "/debates/4/verdict",
+      "performance": 100,
+      "accessibility": 95,
+      "best_practices": 100,
+      "fcp_ms": 905,
+      "lcp_ms": 1573,
+      "tbt_ms": 5,
+      "cls": 0,
+      "transfer_kb": 28,
+      "accessibility_issues": [
+        "color-contrast"
+      ]
+    },
+    "top10": {
+      "url": "/debates/top",
+      "performance": 95,
+      "accessibility": 100,
+      "best_practices": 100,
+      "fcp_ms": 902,
+      "lcp_ms": 1718,
+      "tbt_ms": 2,
+      "cls": 0.137,
+      "transfer_kb": 30,
+      "accessibility_issues": []
+    }
+  }
+}

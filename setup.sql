@@ -5134,7 +5134,7 @@ begin
   lim := least(greatest(coalesce(lim, 30), 1), 60);
   -- The page is picked first (ordered, limited), then only those cards are built.
   select coalesce(jsonb_agg(verd_private.debate_card(p.d, viewer) order by p.n), '[]'::jsonb) into out from (
-  select d, row_number() over (order by o.k1 desc, o.k2 desc, d.id desc) as n
+  select d, row_number() over (order by o.k1 desc, o.k2 desc, o.k3 desc) as n
     from public.debates d
     cross join lateral (select
       case f when 'new' then extract(epoch from d.opens_at)
@@ -5142,7 +5142,10 @@ begin
              when 'rising' then coalesce(d.rank_prev, 100) - coalesce(d.rank_now, 100)
              when 'closed' then extract(epoch from d.closes_at)
              else d.score end as k1,
-      case f when 'rising' then d.score else extract(epoch from d.opens_at) end as k2) o
+      -- Ties break the way the ranks do (older first, then lower id), so the feed and the #s agree.
+      case f when 'rising' then d.score when 'new' then extract(epoch from d.opens_at) when 'closed' then extract(epoch from d.opens_at)
+             else -extract(epoch from d.opens_at) end as k2,
+      case when f in ('new', 'closed') then d.id else -d.id end as k3) o
    -- debate_visible, written out so it's cheap on every row.
    where ((d.status in ('open', 'closed') and (d.reports < hide or d.kept_at is not null)
            and (viewer is null or d.author_id is null or not verd_private.unseen(viewer, d.author_id)))
@@ -5153,7 +5156,7 @@ begin
                 when 'top' then d.status = 'open' and d.rank_now is not null
                 when 'rising' then d.status = 'open' and d.rank_now is not null and d.rank_prev is not null and d.rank_prev > d.rank_now
                 else d.status in ('open', 'review') end
-   order by o.k1 desc, o.k2 desc, d.id desc
+   order by o.k1 desc, o.k2 desc, o.k3 desc
    limit lim) p;
   return jsonb_build_object('items', out, 'open', (select count(*) from public.debates d where d.status = 'open' and not verd_private.debate_hidden(d)),
     'ranked', (select count(*) from public.debates d where d.status = 'open' and d.rank_now is not null),

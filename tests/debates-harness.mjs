@@ -4,12 +4,15 @@
 // Debates screens can be checked on their own while the app shell changes around them.
 //
 //   node tests/debates-harness.mjs     starts it on http://localhost:5190/debates (Ctrl-C stops it)
+// With bundle: true (Lighthouse, screenshots) the Debates code is served the way a build ships it: one minified file
+// from Vite, gzipped. The page follows the phone's light or dark setting the way the app shell does (data-theme).
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { gzipSync } from 'node:zlib';
 import { startFakeSupabase, PACIFIC_ALREADY } from './fake-supabase.mjs';
 import { seedSql } from '../scripts/seed-debates.mjs';
 
@@ -22,6 +25,7 @@ const page = (fake, key) => `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Debates · Verd</title>
 <meta name="description" content="Debates on Verd: pick a side, make your case, change minds.">
+<script>if (matchMedia("(prefers-color-scheme: light)").matches) document.documentElement.dataset.theme = "light";</script>
 <link rel="stylesheet" href="/tokens.css">
 <style>
 html{background:var(--color-bg)}
@@ -59,7 +63,14 @@ document.addEventListener("click", e => { const a = e.target.closest && e.target
 window.__ready = Promise.resolve(route.mount(root, ctx)).then(() => true);
 </script></body></html>`;
 
-export async function startHarness({ port = 5190, fakePort = 54390, databaseUrl } = {}) {
+export async function startHarness({ port = 5190, fakePort = 54390, databaseUrl, bundle = false } = {}) {
+  let built = null;
+  if (bundle) {
+    const { build } = await import('vite');
+    const out = await build({ configFile: false, root: ROOT, logLevel: 'silent', build: { write: false, minify: true, emptyOutDir: false,
+      lib: { entry: 'routes/debates.js', formats: ['es'], fileName: 'debates' } } });
+    built = (Array.isArray(out) ? out[0] : out).output[0].code;
+  }
   const ADMIN = databaseUrl || process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/postgres';
   const DB = 'verd_debates_harness_' + port;
   const root = new pg.Client({ connectionString: ADMIN });
@@ -78,12 +89,15 @@ export async function startHarness({ port = 5190, fakePort = 54390, databaseUrl 
   const server = http.createServer((req, res) => {
     const p = decodeURIComponent(req.url.split('?')[0]);
     if (SERVED.test(p) && existsSync(path.join(ROOT, p))) {
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-      return res.end(readFileSync(path.join(ROOT, p)));
+      const body = built && p === '/routes/debates.js' ? Buffer.from(built) : readFileSync(path.join(ROOT, p));
+      const gz = bundle && /gzip/.test(req.headers['accept-encoding'] || '');
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
+      return res.end(gz ? gzipSync(body) : body);
     }
     if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(page(fake.url, fake.anonKey));
+    const html = Buffer.from(page(fake.url, fake.anonKey)), gz = bundle && /gzip/.test(req.headers['accept-encoding'] || '');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
+    res.end(gz ? gzipSync(html) : html);
   });
   await new Promise(r => server.listen(port, r));
   // Accounts for tests: real ones (Google, 13+, with an @name) can write.
@@ -105,6 +119,6 @@ export async function startHarness({ port = 5190, fakePort = 54390, databaseUrl 
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const h = await startHarness();
+  const h = await startHarness({ bundle: process.argv.includes('--bundle') });
   console.log('Debates harness: ' + h.url + '/debates');
 }

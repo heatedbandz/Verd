@@ -65,6 +65,7 @@ function splitBar(a, b, d){
   lab.append(el("span", "a", (a + b ? pa + "% " : "") + d.side_a), el("span", "b", (a + b ? (100 - pa) + "% " : "") + d.side_b));
   box.append(lab, bar); return box;
 }
+const plural = (k, one, many) => k + " " + (k === 1 ? one : many);
 function friendly(e){
   const m = String((e && e.message) || "");
   if (/^blocked:(\w+)/.test(m)) return HELP[m.split(":")[1]] || HELP.blocked_terms;
@@ -166,6 +167,7 @@ function makeScreen(root, ctx){
           return;
         }
         list.replaceChildren(...items.map(d => card(d, r.board_ready)));
+        for (const d of items) if (d.mine && d.rank && d.rank <= 10 && r.board_ready && !top10Seen.has(d.id)){ top10Seen.add(d.id); metric("top10_entered", { kind: d.kind }); }
         // The feed ends: a finished list, with what to do next.
         const end = el("li"), e = el("div", "db-card db-empty");
         e.append(el("h3", "", "That's every " + (S.filter === "closed" ? "verdict" : "open debate") + " for now."),
@@ -199,7 +201,7 @@ function makeScreen(root, ctx){
       const ch = me.challenge, chal = el("p", "db-note");
       chal.textContent = `This week: ${ch.name}, ${ch.done} of ${ch.goal}.` + (me.week && me.week.place ? ` You're #${me.week.place} on the week's board.` : "");
       c.append(chal);
-      if (me.week && me.week.minds > 0) c.append(btn("small", "Share my week", () => shareCard("minds", { minds: me.week.minds }, location.origin + "/debates", `I changed ${me.week.minds} minds this week on Verd.`).then(r => r === "saved" && toast("Picture saved, link copied.")), "share"));
+      if (me.week && me.week.minds > 0) c.append(btn("small", "Share my week", () => shareCard("minds", { minds: me.week.minds }, location.origin + "/debates", `I changed ${plural(me.week.minds, "mind", "minds")} this week on Verd.`).then(r => r === "saved" && toast("Picture saved, link copied.")), "share"));
       into.prepend(c);
     }catch{}
   }
@@ -324,6 +326,7 @@ function makeScreen(root, ctx){
     c.append(kick, el("h1", "db-title", d.title), meta);
     const acts = el("div", "db-row"); acts.style.marginTop = "var(--space-3)";
     acts.append(btn("small", "Share", () => shareDebate(d), "share"));
+    if (d.mine && d.rank && d.rank <= 10 && S.feed && S.feed.board_ready && !top10Seen.has(d.id)){ top10Seen.add(d.id); metric("top10_entered", { kind: d.kind }); }
     if (d.rank && S.feed && S.feed.board_ready && d.mine) acts.append(btn("small", `I'm #${d.rank} today`, () => shareCard("rank", { rank: d.rank, title: d.title }, location.origin + "/d/" + d.id, `My debate is #${d.rank} today on Verd.`)));
     acts.append(moreBtn("debate", d.id, null));
     c.append(acts); page.replaceChildren(c);
@@ -410,7 +413,7 @@ function makeScreen(root, ctx){
           await session();
           const r = undo ? await rpc("undo_mind", { did: d.id }, true) : await rpc("change_mind", { aid: a.id }, true);
           d.counts = { ...d.counts, ...r }; d.my_side = r.my_side; paintDebate(page, d);
-          if (!undo) toast("Noted. That argument just changed a mind.");
+          if (!undo){ toast("Noted. That argument just changed a mind."); metric("mind_changed"); }
         }catch(x){ d.my_side = prev.side; d.my_change = prev.change; a.minds_changed = prev.minds; d.counts = prev.counts; paintDebate(page, d); toast(friendly(x)); }
       };
       acts.append(m);
@@ -444,6 +447,7 @@ function makeScreen(root, ctx){
         await session();
         const r = existing ? await rpc("edit_argument", { aid: existing.id, body }, true) : await rpc("post_argument", { did: d.id, body }, true);
         temp.id = r.id; temp.status = r.status; temp.edited = !!existing;
+        if (!existing) metric("debate_argument_posted", { kind: "argument" });
         if (r.status === "review") toast("Posted. A moderator will look before others see it.");
         paintArguments(page, d);
       }catch(x){
@@ -481,7 +485,7 @@ function makeScreen(root, ctx){
       send.disabled = true;
       const temp = { id: "new", body, votes: 0, by: S.me && S.me.handle, mine: true, status: "live", merged: 0 };
       d.solutions.push(temp); paintFixit(page, d);
-      try{ await session(); const r = await rpc("post_solution", { did: d.id, body }, true); temp.id = r.id; temp.status = r.status; paintFixit(page, d); if (r.status === "review") toast("Proposed. A moderator will look before others see it."); }
+      try{ await session(); const r = await rpc("post_solution", { did: d.id, body }, true); temp.id = r.id; temp.status = r.status; metric("debate_argument_posted", { kind: "fix" }); paintFixit(page, d); if (r.status === "review") toast("Proposed. A moderator will look before others see it."); }
       catch(x){ d.solutions = d.solutions.filter(s => s !== temp); paintFixit(page, d); const er = page.querySelector(".db-fix .db-err"); if (er) er.textContent = friendly(x); const tt = page.querySelector("#dbs"); if (tt){ tt.value = body; tt.dispatchEvent(new Event("input")); } }
     };
     wrap.append(f);
@@ -544,11 +548,11 @@ function makeScreen(root, ctx){
       }
       c.append(stats);
       if (total && total < 10) c.append(el("p", "db-note", "A small crowd decided this one. Every vote was a real person."));
-      if (v.mvp){ const m = el("div", "db-mvp"); m.append(el("div", "db-medal", "MVP"), el("p", "", `${v.mvp.by ? "@" + v.mvp.by : "Someone"} changed ${v.mvp.minds} ${v.mvp.minds === 1 ? "mind" : "minds"} with ${v.mvp.votes} upvotes`)); c.append(m); }
+      if (v.mvp){ const m = el("div", "db-mvp"); m.append(el("div", "db-medal", "MVP"), el("p", "", `${v.mvp.by ? "@" + v.mvp.by : "Someone"} changed ${v.mvp.minds} ${v.mvp.minds === 1 ? "mind" : "minds"} with ${plural(n(v.mvp.votes), "upvote", "upvotes")}`)); c.append(m); }
       if (v.top && v.top.length){
         c.append(el("h2", "", "Top arguments"));
         const ul = el("ul", "db-list");
-        for (const a of v.top){ const li = el("li"), ac = el("article", "db-card db-arg " + (a.side ? "b" : "a")); ac.append(el("p", "", a.body), el("div", "db-by", `${a.side ? d.side_b : d.side_a} · ${a.by ? "@" + a.by : "Someone"} · ${a.votes} upvotes${a.minds_changed ? ` · ${a.minds_changed} minds changed` : ""}`)); li.append(ac); ul.append(li); }
+        for (const a of v.top){ const li = el("li"), ac = el("article", "db-card db-arg " + (a.side ? "b" : "a")); ac.append(el("p", "", a.body), el("div", "db-by", `${a.side ? d.side_b : d.side_a} · ${a.by ? "@" + a.by : "Someone"} · ${plural(n(a.votes), "upvote", "upvotes")}${a.minds_changed ? ` · ${plural(n(a.minds_changed), "mind", "minds")} changed` : ""}`)); li.append(ac); ul.append(li); }
         c.append(ul);
       }
     }
@@ -613,8 +617,8 @@ function makeScreen(root, ctx){
       }
       let rows = [];
       if (k === "debates") rows = b.items.map(d => ({ rank: ready ? d.rank : null, title: d.title, href: "/debates/" + d.id, spark: ready && d.spark, move: ready ? d : null }));
-      if (k === "questions") rows = b.items.map(q => ({ rank: ready ? q.rank : null, title: q.text, sub: (q.by ? "Asked by @" + q.by : "") + (q.votes ? ` · ${q.votes} upvotes` : ""), href: "/queue" }));
-      if (k === "debaters") rows = b.items.map(p => ({ rank: ready ? p.rank : null, title: "@" + p.by, sub: `${p.minds} minds changed · ${p.respect} respect`, me: p.me }));
+      if (k === "questions") rows = b.items.map(q => ({ rank: ready ? q.rank : null, title: q.text, sub: (q.by ? "Asked by @" + q.by : "") + (q.votes ? ` · ${plural(n(q.votes), "upvote", "upvotes")}` : ""), href: "/queue" }));
+      if (k === "debaters") rows = b.items.map(p => ({ rank: ready ? p.rank : null, title: "@" + p.by, sub: `${plural(n(p.minds), "mind", "minds")} changed · ${n(p.respect)} respect`, me: p.me }));
       if (k === "oracles") rows = b.items.map(p => ({ rank: ready ? p.rank : null, title: "@" + p.by, sub: `${p.accuracy}% right of ${p.made}`, me: p.me }));
       parts.push(boardList(rows));
       if (k === "debaters" && b.items.some(p => p.me && p.rank)){ const me = b.items.find(p => p.me); parts.push(btn("small", `Share: I'm #${me.rank} this week`, () => shareCard("rank", { rank: me.rank, title: "Top Debaters this week" }, location.origin + "/debates/top", `I'm #${me.rank} on Verd's Top Debaters this week.`), "share")); }
@@ -629,7 +633,7 @@ function makeScreen(root, ctx){
     page.replaceChildren(
       sec("Debates of the Day", h.debates.map(d => ({ title: d.title, sub: d.day + (d.by ? " · Started by @" + d.by : " · From Verd"), href: "/debates/" + d.id + "/verdict" })), "The first Debate of the Day is crowned at midnight Pacific. It could be yours."),
       sec("Questions of the Day by players", h.questions.map(q => ({ title: q.text, sub: q.day + " · Asked by @" + q.by })), "When a player's question becomes the daily question, it's honored here."),
-      sec("Top debaters by week", h.debaters.map(p => ({ rank: p.rank, title: "@" + p.by, sub: p.week + ` · ${p.detail.minds} minds changed` })), "Each week's top three debaters land here."));
+      sec("Top debaters by week", h.debaters.map(p => ({ rank: p.rank, title: "@" + p.by, sub: p.week + ` · ${plural(n(p.detail.minds), "mind", "minds")} changed` })), "Each week's top three debaters land here."));
   }
   function renderRules(){
     clear(); box.replaceChildren(header("rules"));
@@ -693,12 +697,19 @@ function makeScreen(root, ctx){
   return { route, destroy(){ S.alive = false; clear(); } };
 }
 
+// Counts for Verd's own measurement (Thread 3's metrics.js listens for this): a name and a few short props, never
+// ids or words. Nothing happens if nobody is listening.
+function metric(name, props){ try{ dispatchEvent(new CustomEvent("verd:metric-request", { detail: { name, props: props || {} } })); }catch{} }
+// "Your debate made the Top 10" is counted once per debate in this browser.
+const top10Seen = new Set();
+
 let styled = false;
 const screens = new WeakMap();
 export default {
   mount(root, ctx){
     if (!styled){ const s = document.createElement("style"); s.dataset.debates = ""; s.textContent = CSS; document.head.append(s); styled = true; }
     const sc = makeScreen(root, ctx); screens.set(root, sc);
+    metric("view_debates");
     return sc.route(ctx.params, location.search);
   },
   update(root, ctx){ const sc = screens.get(root); if (sc) return sc.route(ctx.params, location.search); },
