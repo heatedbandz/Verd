@@ -119,9 +119,12 @@ html.calm .chip-streak{display:none !important}
 .unlock-bar{display:block;height:6px;border-radius:var(--radius-pill);background:var(--color-line);overflow:hidden}
 .unlock-bar b{display:block;height:100%;background:var(--color-accent);transform-origin:left center;transform:scaleX(0);transition:transform var(--motion-slow) var(--ease-out)}
 .unlock span{color:var(--color-ink-muted);font-size:var(--font-size-sm)}
-.vacts{display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-4);visibility:hidden;opacity:0;transition:opacity var(--motion-duration) var(--ease-out)}
-.vacts.on{visibility:visible;opacity:1}
-.vacts .btn{flex:1 1 0;min-width:0;padding:0 var(--space-3);font-size:var(--font-size-md)}
+/* Before you answer: Ask a friend and More (both work then). After: Share joins them. The row is always there, so the
+   card never changes height. Buttons size to their words, then share what's left. */
+.vacts{display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-4)}
+.vacts:not(.on) #shareBtn{display:none}
+@media (max-width:420px){.vacts .btn{padding:0 var(--space-3)}.vacts .btn .i{display:none}}
+.vacts .btn{flex:1 1 auto;min-width:0;padding:0 var(--space-4);font-size:var(--font-size-md)}
 .vacts .btn span{overflow:hidden;text-overflow:ellipsis}
 
 .explainer{display:flex;align-items:flex-start;gap:var(--space-2);margin-top:var(--space-3);padding:var(--space-3) var(--space-2) var(--space-3) var(--space-4);
@@ -198,6 +201,8 @@ html.calm .chip-streak{display:none !important}
 .row-actions .btn{flex:1 1 150px}
 .note{color:var(--color-ink-muted);font-size:var(--font-size-sm)}
 .err{color:var(--color-danger);font-size:var(--font-size-sm);margin:var(--space-2) 0 0}
+.warn + .btn{margin-top:var(--space-3)}
+.btn + .note{margin:var(--space-2) 0 0}
 .warn{padding:var(--space-3) var(--space-4);border-radius:var(--radius-md);background:var(--color-answer-b-tint);border:1px solid var(--color-answer-b-edge);color:var(--color-ink);font-size:var(--font-size-md)}
 .list{list-style:none;margin:0;padding:0;display:grid;gap:var(--space-2)}
 .item{display:flex;align-items:center;gap:var(--space-3);min-height:56px;padding:var(--space-2) var(--space-3);border-radius:var(--radius-lg);background:var(--color-surface-2);color:var(--color-ink);text-decoration:none}
@@ -208,11 +213,12 @@ html.calm .chip-streak{display:none !important}
 .face{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:var(--radius-pill);background:var(--color-surface);font-size:var(--font-size-xl);color:var(--color-ink-muted)}
 .face .i{width:22px;height:22px}
 .prof{display:flex;align-items:center;gap:var(--space-4);margin-bottom:var(--space-4)}
-.prof .face{width:64px;height:64px;font-size:var(--font-size-3xl)}
+.prof .face{width:64px;height:64px;font-size:var(--font-size-3xl);background:var(--color-surface-2);color:var(--color-ink)}
+.prof .face .i{width:28px;height:28px}
 .prof-t{flex:1;min-width:0}
-.prof-name{margin:0;font-size:var(--font-size-2xl);font-weight:var(--font-weight-heavy);letter-spacing:var(--tracking-tight);overflow-wrap:anywhere}
-.prof-sub{margin:var(--space-1) 0 0;color:var(--color-ink-muted);font-size:var(--font-size-md)}
-.prof-bio{margin:var(--space-2) 0 0;color:var(--color-ink);font-size:var(--font-size-md)}
+.prof .prof-name{margin:0;font-size:var(--font-size-2xl);font-weight:var(--font-weight-heavy);letter-spacing:var(--tracking-tight);overflow-wrap:anywhere}
+.prof .prof-sub{margin:var(--space-1) 0 0;color:var(--color-ink-muted);font-size:var(--font-size-md)}
+.prof .prof-bio{margin:var(--space-2) 0 0;color:var(--color-ink);font-size:var(--font-size-md)}
 .ring{display:flex;align-items:center;gap:var(--space-4)}
 .ring svg{flex:none;width:84px;height:84px;transform:rotate(-90deg)}
 .ring circle{fill:none;stroke-width:9}

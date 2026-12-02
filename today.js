@@ -178,6 +178,8 @@ export async function vote(i, from){
   revealing = true; failed = false;
   const { used, earned } = bumpStreak();
   paint();
+  // The first answer is the explanation: the "what is a verd" card goes away for good.
+  const ex = $("explainer"); if (ex && !ex.hidden){ ex.hidden = true; store.set("explained", true); }
   const btn = $("answers").querySelectorAll(".ans")[i]; if (btn && !calm()){ btn.classList.add("ans-pop"); setTimeout(() => btn.classList.remove("ans-pop"), 320); }
   if (from !== "early") afterPaint(() => { try{ performance.measure("time_to_first_vote", { start: 0, end: performance.now() }); }catch{} });
   document.dispatchEvent(new CustomEvent("verd:voted", { detail: { day, choice: i } }));
