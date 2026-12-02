@@ -1,0 +1,47 @@
+name: Debates checks
+# The Debates tests, then Lighthouse on the Debates pages (mobile; budgets Performance 90+ and Accessibility 95+),
+# on a throwaway Postgres inside this run. Nothing here touches the live or the test Supabase project, and nothing
+# is deployed. Runs on pull requests that change Debates, and by hand (Actions > Debates checks > Run workflow).
+on:
+  pull_request:
+    paths: [debates-core.js, 'debates/**', routes/debates.js, api/d.js, tokens.css, core.js, setup.sql, 'supabase/**', vercel.json,
+            'tests/*debate*', tests/fake-supabase.mjs, tests/supabase-stub.sql, tools/lighthouse-debates.mjs, .github/workflows/debates-checks.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: debates-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  debates:
+    name: Debates tests and Lighthouse
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          (cd tests && npm ci --no-audit --no-fund)
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: setup.sql matches the migrations
+        run: node tools/build-setup.mjs --check
+      - name: Rules, database, links, seeds and style guardrails
+        run: node --test --test-concurrency=1 tests/debates-core.test.mjs tests/db-debates.test.mjs tests/debate-links.mjs tests/seed-debates.test.mjs tests/debates-guardrails.mjs
+      - name: End to end, in a browser
+        run: node --test tests/e2e-debates.mjs
+      - name: Lighthouse on the Debates pages
+        run: node tools/lighthouse-debates.mjs --assert

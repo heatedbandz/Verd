@@ -248,6 +248,35 @@ test('day close crowns the Debate of the Day once and snapshots the board; runni
   assert.deepEqual(t2.r.day_close, t1.r.day_close);
 });
 
+test('a queued question promoted to a day tells its asker once (question_of_day)', async () => {
+  const asker = await user({ real: true });
+  const { id } = await one(`insert into public.queue_items (user_id, text, answers, norm) values ($1, 'Would you rather live by the sea or the mountains?',
+    array['Sea', 'Mountains'], 'wouldyouratherlivebytheseaorthemountains') returning id`, [asker]);
+  await admin(`update public.queue_items set upvotes = 3 where id = $1`, [id]);
+  assert.equal((await one(`select count(*)::int n from public.events where user_id = $1 and type = 'question_of_day'`, [asker])).n, 0, 'nothing until it is promoted');
+  await admin(`update public.queue_items set status = 'promoted', promoted_for = '2031-02-03' where id = $1`, [id]);
+  await admin(`update public.queue_items set status = 'promoted' where id = $1`, [id]);
+  const evs = (await admin(`select payload from public.events where user_id = $1 and type = 'question_of_day'`, [asker])).rows;
+  assert.equal(evs.length, 1, 'once');
+  assert.deepEqual([evs[0].payload.day, evs[0].payload.author_id, evs[0].payload.item_id], ['2031-02-03', asker, Number(id)]);
+});
+
+test('a question entering the Top 10 Questions tells its asker once (top10_entered, kind question)', async () => {
+  const voters = [await user(), await user(), await user()], askers = [];
+  for (let i = 0; i < 10; i++) {
+    const asker = await user({ real: true }); askers.push(asker);
+    const { id } = await one(`insert into public.queue_items (user_id, text, answers, norm) values ($1, $2, array['Yes', 'No'], $3) returning id`,
+      [asker, `Top ten question number ${i} for the board?`, `toptenquestionnumber${i}fortheboard`]);
+    for (const v of voters.slice(0, 1 + (i % 3))) await admin(`insert into public.queue_votes (item_id, user_id) values ($1, $2)`, [id, v]);
+  }
+  await admin(`select verd_private.job_refresh_ranks()`);
+  await admin(`select verd_private.job_refresh_ranks()`);
+  const evs = (await admin(`select user_id, payload from public.events where type = 'top10_entered' and payload->>'kind' = 'question' and user_id = any($1)`, [askers])).rows;
+  assert.equal(evs.length, 10, 'each of the ten askers, once, even after two runs');
+  assert.ok(evs.every(e => e.payload.author_id === e.user_id && e.payload.rank >= 1 && e.payload.rank <= 10));
+  await admin(`update public.queue_items set status = 'removed' where user_id = any($1)`, [askers]);
+});
+
 // ---------- Ranking and anti-gaming ----------
 
 test('rankings: a contested debate outranks a lopsided one with the same votes; authors cannot boost their own', async () => {
