@@ -10,7 +10,7 @@ import { makeBackend, CONFIG, LIVE } from "./api.js";
 import { setEventSink, emitEvent } from "./events.js";
 import { tourCards } from "./tour.js";
 import { S, mine, saveVote, dropVote, qFor, learnQ, guessCountry, under13, myPlace } from "./state.js";
-import { mountToday, checkToday, tick as tickToday, loadExtras, todayQuestion, scopeOptions, setScope, retryToday, vote as voteToday } from "./today.js";
+import { mountToday, checkToday, tick as tickToday, loadExtras, todayQuestion, scopeOptions, setScope, retryToday, vote as voteToday, setPending } from "./today.js";
 import { openSheet, menu, sheetOpen } from "./sheet.js";
 import { catchEarly, startErrors } from "./errors.js";
 
@@ -349,7 +349,8 @@ document.addEventListener("visibilitychange", () => {
   if (LIVE) day.then(() => {
     const m = mine(), q = todayQuestion();
     if (m && store.get("sent", "") !== S.todayKey && q && backend.outbox) backend.outbox.has("vote:" + S.todayKey).then(has => {
-      if (!has && (!m.q || m.q === q.text)) backend.vote(S.todayKey, m.choice, q.answers.length, myPlace(), q.text).catch(() => {});
+      if (has){ setPending(true); backend.outbox.flush().catch(() => {}); }   // saved with no signal before a reload
+      else if (!m.q || m.q === q.text) backend.vote(S.todayKey, m.choice, q.answers.length, myPlace(), q.text).catch(() => {});
       else if (!has && m.q && m.q !== q.text){ dropVote(S.todayKey); toast("Today's question changed. Tap your answer again."); }
     });
   });

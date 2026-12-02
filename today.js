@@ -23,6 +23,10 @@ export const EARLY = 25, VERDICT = 50;
 const LEVEL_NAMES = { world: "World", country: "Country", state: "State", city: "City" };
 
 let ctx = null, q = null, res = null, unwatch = null, revealing = false, failed = false, scope = store.get("scope", "world");
+// pending: your answer is saved on this phone but hasn't reached the database yet (no signal). The card says so and
+// shows no counts until it's in, so a number never looks like it includes you when it doesn't.
+let pending = false;
+export function setPending(v){ if (pending !== v){ pending = v; paint(); } }
 const ANS = ["a", "b", "c", "d"];
 
 // ---------- What the numbers allow us to say ----------
@@ -71,8 +75,8 @@ function paintQuestion(){
 export function paint(){
   if (!q) return;
   const m = mine(), r = res, c = card(), btns = [...$("answers").querySelectorAll(".ans")];
-  const read = m ? readOf(r, m.choice) : null, shown = m && read && ["early", "early-pct", "verdict"].includes(read.kind);
-  c.dataset.state = !m ? "open" : revealing ? "sending" : read.kind;
+  const read = m ? readOf(r, m.choice) : null, shown = m && read && !pending && ["early", "early-pct", "verdict"].includes(read.kind);
+  c.dataset.state = !m ? "open" : revealing ? "sending" : pending ? "waiting" : read.kind;
   btns.forEach((b, i) => {
     const on = m && m.choice === i;
     b.classList.toggle("ans-mine", !!on);
@@ -107,6 +111,8 @@ function paintStatus(m, read){
     b = total ? pluralize(total, "vote", "votes") + " so far" : "";
   } else if (revealing){
     a = "Your answer is in."; b = "Counting the votes…";
+  } else if (pending){
+    a = "Your answer is saved."; b = "It counts as soon as you're back online.";
   } else if (failed && (!read || read.kind === "loading")){
     a = "Your answer is in."; b = "Couldn't load the count. Pull down or tap Retry.";
   } else if (read.kind === "device"){
@@ -184,7 +190,8 @@ export async function vote(i, from){
   try{ sent = await ctx.backend.vote(day, i, q.answers.length, myPlace(), q.text); }catch{ sent = false; }
   if (!mine(day)){ revealing = false; paint(); return; }   // taken back (the outbox dropped it)
   revealing = false;
-  if (sent === false && ctx.backend.mode === "live"){
+  pending = sent === false && ctx.backend.mode === "live";
+  if (pending){
     toast("Saved. It'll send when you're back online.");
     document.dispatchEvent(new CustomEvent("verd:offline", { detail: true }));
   }
@@ -197,6 +204,7 @@ export async function vote(i, from){
 function reveal(t0){
   const m = mine(), read = m ? readOf(res, m.choice) : null;
   paint(); paintBelow();
+  if (pending) return;   // the reveal comes when the answer reaches the database
   if (read && ["early", "early-pct", "verdict"].includes(read.kind)){
     haptics.success();
     if (!calm()){
@@ -223,13 +231,15 @@ function keepShare(m, read){
 function onResults(r){
   if (r === null){ failed = true; paint(); document.dispatchEvent(new CustomEvent("verd:offline", { detail: true })); return; }
   failed = false; document.dispatchEvent(new CustomEvent("verd:offline", { detail: false }));
-  const had = res; res = r;
+  const had = res, was = pending; res = r;
+  if (r.mine != null) pending = false;
   // The database knows your answer from another phone: keep it here too.
   if (r.mine != null && !mine()){ saveVote(S.todayKey, { choice: r.mine, t: Date.now(), q: q.text }); }
   paintBelow();
   if (revealing) return;
   const m = mine(), before = had && m ? readOf(had, m.choice).kind : null, now = m ? readOf(r, m.choice).kind : null;
-  if (m && before && !["early", "early-pct", "verdict"].includes(before) && ["early", "early-pct", "verdict"].includes(now)) reveal();
+  const shows = k => ["early", "early-pct", "verdict"].includes(k);
+  if (m && ((before && !shows(before)) || (was && !pending)) && shows(now)) reveal();
   else { paint(); if (m && now) keepShare(m, readOf(r, m.choice)); }
   paintBelow();
 }
