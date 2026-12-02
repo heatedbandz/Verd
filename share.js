@@ -67,6 +67,15 @@ export async function askFriend(ctx){
 export function copyDayLink(ctx){
   copyOrShow(dayLink(S.todayKey), "Link copied.").then(() => ctx.emitEvent("share", { what: "link", day: S.todayKey }).catch(() => {}));
 }
+// A question someone asked the world (a post that's up): its own page and picture (/p/<id>). Your own goes with your
+// invite, anyone else's with just its link (Heaton, 2026-12-01). Friends' posts are never shared: they aren't here.
+export async function sharePost(ctx, p){
+  if (!p || p.scope === "friends" || (p.status && p.status !== "approved")) return;
+  const id = String(p.id).replace(/^p/, ""), link = CONFIG.sharePages ? siteUrl() + "p/" + id : siteUrl();
+  const url = p.mine ? inviteUrl(await inviteToken(ctx), link) : link;
+  if (await shareText(p.body + (p.mine ? " Answer it on Verd." : ""), url, "Link copied.")) ctx.emitEvent("share", { what: "post", id: +id }).catch(() => {});
+}
+
 export async function shareInvite(ctx){
   const tok = await inviteToken(ctx);
   const text = tok ? "Join me on Verd. One question a day, and we see how often we agree." : "Answer today's question on Verd, then we can see how often we agree.";

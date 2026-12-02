@@ -10,7 +10,7 @@ import { makeBackend, CONFIG, LIVE } from "./api.js";
 import { setEventSink, emitEvent } from "./events.js";
 import { tourCards } from "./tour.js";
 import { S, mine, saveVote, dropVote, qFor, learnQ, guessCountry, under13, myPlace } from "./state.js";
-import { mountToday, checkToday, tick as tickToday, loadExtras, todayQuestion, scopeOptions, setScope, retryToday, vote as voteToday } from "./today.js";
+import { mountToday, checkToday, tick as tickToday, loadExtras, todayQuestion, scopeOptions, setScope, retryToday, vote as voteToday, setPending } from "./today.js";
 import { openSheet, menu, sheetOpen } from "./sheet.js";
 import { catchEarly, startErrors } from "./errors.js";
 
@@ -320,12 +320,23 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- Starting ----------
+// Each step of the start is its own short task (a yield between them), so no task in the first seconds runs long
+// enough to hold up a tap: Today first, then the router, then the nav and the rest.
+const yieldNow = () => new Promise(r => "scheduler" in window && scheduler.yield ? scheduler.yield().then(r) : setTimeout(r, 0));
 (async function start(){
   mountToday(ctx);
+  await yieldNow();
   // A fresh open of "/" goes to the space you picked to land on (Thread 3's es_look.landing), when it's switched on.
   const land = (store.get("look", null) || {}).landing;
   if (location.pathname === "/" && !location.search && (land === "debates" || land === "friends") && flag(land === "debates" ? "FEATURE_DEBATES" : "FEATURE_FRIENDS"))
     history.replaceState(history.state, "", "/" + land);
+  // Links from before the rebuild, and the share pages: /?d=<day> is that day's results (today's is Today itself),
+  // /?p=<id> is a post. The #part (an invite) stays.
+  const old = new URLSearchParams(location.search), od = old.get("d") || "", op = old.get("p") || "";
+  if (location.pathname === "/" && /^\d{4}-\d{2}-\d{2}$/.test(od))
+    history.replaceState(history.state, "", (od === S.todayKey ? "/" : "/archive?d=" + od) + location.hash);
+  else if (location.pathname === "/" && /^[1-9]\d{0,17}$/.test(op))
+    history.replaceState(history.state, "", "/archive?tab=posts&p=" + op + location.hash);
   // Back from Google? Finish that first: it decides who "you" are for everything after.
   const back = backend.mode === "live" ? await backend.finishSignIn() : null;
   if (back === "away") return;
@@ -333,7 +344,9 @@ document.addEventListener("visibilitychange", () => {
     drawNav(); drawRail();
     if (how !== "start" && how !== "same"){ const m = $("main"); if (m && document.activeElement !== m && how === "nav") m.focus({ preventScroll: true }); }
   } });
+  await yieldNow();
   drawNav(); drawRail(); drawNet();
+  await yieldNow();
   runStarts(ctx);
   if (back) import("./signin.js").then(m => m.afterSignIn(ctx, back));
   takeInvite();
@@ -349,7 +362,8 @@ document.addEventListener("visibilitychange", () => {
   if (LIVE) day.then(() => {
     const m = mine(), q = todayQuestion();
     if (m && store.get("sent", "") !== S.todayKey && q && backend.outbox) backend.outbox.has("vote:" + S.todayKey).then(has => {
-      if (!has && (!m.q || m.q === q.text)) backend.vote(S.todayKey, m.choice, q.answers.length, myPlace(), q.text).catch(() => {});
+      if (has){ setPending(true); backend.outbox.flush().catch(() => {}); }   // saved with no signal before a reload
+      else if (!m.q || m.q === q.text) backend.vote(S.todayKey, m.choice, q.answers.length, myPlace(), q.text).catch(() => {});
       else if (!has && m.q && m.q !== q.text){ dropVote(S.todayKey); toast("Today's question changed. Tap your answer again."); }
     });
   });

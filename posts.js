@@ -7,7 +7,8 @@ import { myPlace } from "./state.js";
 const placeArgs = p => ({ cc: p.country || "XX", st: p.state || null, ci: p.city || null });
 const ago = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + "m ago" : m < 1440 ? Math.round(m / 60) + "h ago" : Math.round(m / 1440) + "d ago"; };
 
-export async function drawPosts(box, ctx){
+// focus: a post's id from a shared link (/p/<id> sends people to /archive?tab=posts&p=<id>): that post is shown first.
+export async function drawPosts(box, ctx, focus = null){
   const b = ctx.backend;
   box.replaceChildren();
   if (b.mode !== "live"){ box.append(el("p", "end", "This copy of Verd isn't connected to its database, so there are no posts.")); return; }
@@ -19,8 +20,11 @@ export async function drawPosts(box, ctx){
   try{ posts = (await b.rpc("get_posts", placeArgs(myPlace()))) || []; }catch{ ul.replaceChildren(el("p", "end", "Couldn't load posts. Check your connection.")); return; }
   posts = posts.filter(p => p.scope !== "friends");   // never friends' posts here
   ul.replaceChildren();
+  const want = focus && posts.find(p => String(p.id).replace(/^p/, "") === String(focus));
+  if (focus && !want) box.insertBefore(el("p", "note", "That question isn't up anymore."), ul);
+  if (want) posts = [want, ...posts.filter(p => p !== want)];
   if (!posts.length){ ul.append(el("p", "end", "No questions from people yet. Ask the first one.")); return; }
-  for (const p of posts) ul.append(card(p, ctx));
+  for (const p of posts){ const li = card(p, ctx); if (p === want) li.classList.add("is-focus"); ul.append(li); }
 }
 function card(p, ctx){
   const li = el("li"), a = el("article", "arc-item");
@@ -54,6 +58,11 @@ function card(p, ctx){
     bars.append(el("p", "arc-v", pluralize(total, "answer", "answers") + (p.close ? " · This one is splitting people." : "")));
   };
   paint();
+  if (p.scope === "world" && (!p.status || p.status === "approved")){
+    const s = el("button", "btn btn-text", "Share"); s.type = "button";
+    s.onclick = () => import("./share.js").then(m => m.sharePost(ctx, p));
+    a.append(s);
+  }
   if (!p.mine){
     const r = el("button", "btn btn-text", "Report"); r.type = "button";
     r.onclick = async () => { try{ await ctx.backend.ensureSession(); await ctx.backend.rpc("report_item", { what: "post", iid: +String(p.id).replace(/^p/, ""), ...placeArgs(myPlace()) }, true); li.remove(); toast("Reported. It's hidden for you."); }catch{ toast("Couldn't report it. Try again."); } };

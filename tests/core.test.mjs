@@ -247,3 +247,16 @@ test('days without their own question rerun the earlier ones in order, as the da
   assert.deepEqual([3, 4, 5, 6, 7, 8, 9, 10].map(n => questionFor(n, more)[0]), ['A', 'B', 'F', 'C', 'F', 'A', 'B', 'C']);
   assert.equal(questionFor(0, {}), null);
 });
+
+test('Los Angeles time by arithmetic matches the browser\'s time-zone data, every hour of 2026 to 2032', async () => {
+  const { laOffset, pacificDate, pacificMidnight } = await import('../core.js');
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+  const parts = t => Object.fromEntries(f.formatToParts(t).map(x => [x.type, x.value]));
+  for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2033, 0, 1); t += 36e5){
+    const p = parts(t), d = new Date(t + laOffset(t));
+    assert.equal(pacificDate(t), p.year + '-' + p.month + '-' + p.day, new Date(t).toISOString());
+    assert.equal(String(d.getUTCHours()).padStart(2, '0'), p.hour, new Date(t).toISOString());
+  }
+  for (const [date, utc] of [['2027-03-14', '2027-03-14T08:00:00Z'], ['2027-03-15', '2027-03-15T07:00:00Z'], ['2026-11-01', '2026-11-01T07:00:00Z'], ['2026-11-02', '2026-11-02T08:00:00Z']])
+    assert.equal(new Date(pacificMidnight(date)).toISOString(), utc.replace('Z', '.000Z'), date);
+});

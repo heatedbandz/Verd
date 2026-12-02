@@ -1,0 +1,52 @@
+{
+  "label": "after",
+  "measured_at": "2026-12-02T08:13:45.773Z",
+  "profile": "412x823 DPR 2.625, Slow 4G (150 ms RTT, 1.6 Mbps), CPU 4x",
+  "bytes": {
+    "html_gz": 17574,
+    "js_files": [
+      "assets/index-BXPJn81V.js",
+      "assets/util-DDBWIN9x.js"
+    ],
+    "js_raw": 70153,
+    "js_gz": 26800
+  },
+  "cold": {
+    "ttfb": 151,
+    "fcp": 268,
+    "lcp": 268,
+    "lcp_element": "H1#qText.q",
+    "cls": 0,
+    "long_tasks_first_5s": [],
+    "dom_content_loaded": 518,
+    "load": 522,
+    "marks": {
+      "time_to_question_visible": 258,
+      "today_ready": 517
+    },
+    "vote": {
+      "tap_to_next_frame_ms": 13,
+      "frames": 119,
+      "frames_over_34ms": 0,
+      "frames_over_50ms": 0,
+      "worst_frame_ms": 33
+    },
+    "wall_ms": 8065
+  },
+  "warm": {
+    "ttfb": 5,
+    "fcp": 136,
+    "lcp": 136,
+    "lcp_element": "H1#qText.q",
+    "cls": 0,
+    "long_tasks_first_5s": [],
+    "dom_content_loaded": 137,
+    "load": 143,
+    "marks": {
+      "time_to_question_visible": 71,
+      "today_ready": 136
+    },
+    "vote": null,
+    "wall_ms": 5664
+  }
+}

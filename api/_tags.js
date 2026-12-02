@@ -8,11 +8,11 @@ export const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<":
 // soon. (Days keep theirs a week: a question never changes. api/_verd.js)
 export const POST_CACHE = "public, max-age=600, s-maxage=3600";
 
-export const SITE_NAME = "What's the Verd?";
+export const SITE_NAME = "Verd";   // one name everywhere; "What's the Verd?" is only ever a line in a description
 // og/verd.png (tools/make-og.mjs draws it): Verd's own address and invite links, and a day's page when the database
 // can't be reached.
 export const SITE_IMAGE = "og/verd.png";
-export const SITE_ALT = "What's the Verd? Come answer today's question with me.";
+export const SITE_ALT = "Verd. Come answer today's question with me.";
 
 export function tags({ url, title, desc, img, alt }){
   return `<meta property="og:type" content="website"><meta property="og:site_name" content="${esc(SITE_NAME)}">

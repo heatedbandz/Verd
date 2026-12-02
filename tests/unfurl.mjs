@@ -139,7 +139,7 @@ test('every page has the whole set of link tags with whole https addresses, and 
         for (const k of ['og:url', 'og:image', 'twitter:image']) assert.match(t[k], /^https:\/\/[^/]+\//, `${what}: ${k} is a whole https address`);
         assert.equal(t['twitter:image'], t['og:image']); assert.equal(t['twitter:title'], t['og:title']); assert.equal(t['twitter:description'], t['og:description']);
         assert.deepEqual([t['og:type'], t['og:site_name'], t['og:image:type'], t['og:image:width'], t['og:image:height'], t['twitter:card']],
-          ['website', "What's the Verd?", 'image/png', '1200', '630', 'summary_large_image'], what);
+          ['website', 'Verd', 'image/png', '1200', '630', 'summary_large_image'], what);
       } else assert.deepEqual(t, first, `${what}: ${app} gets the same tags`);
     }
     console.log(`# ${what}: ${first['og:image']}`);
@@ -147,7 +147,7 @@ test('every page has the whole set of link tags with whole https addresses, and 
   // Verd's own address names its production address and og/verd.png; a day and a post name their own pictures.
   const site = tagsIn(await (await get('/')).text());
   assert.deepEqual([site['og:url'], site['og:image']], [`https://${PROD}/`, `https://${PROD}/og/verd.png`]);
-  assert.equal(site['og:image:alt'], "What's the Verd? Come answer today's question with me.");
+  assert.equal(site['og:image:alt'], "Verd. Come answer today's question with me.");
   assert.equal(tagsIn(await (await get('/q/' + today)).text())['og:image'], `${SERVED}/api/og?d=${today}`);
   assert.equal(tagsIn(await (await get('/p/' + w.friends)).text())['og:image'], `${SERVED}/api/og?p=${w.friends}`);
 });
