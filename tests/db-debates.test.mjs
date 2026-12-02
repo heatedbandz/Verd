@@ -248,6 +248,19 @@ test('day close crowns the Debate of the Day once and snapshots the board; runni
   assert.deepEqual(t2.r.day_close, t1.r.day_close);
 });
 
+test('a queued question promoted to a day tells its asker once (question_of_day)', async () => {
+  const asker = await user({ real: true });
+  const { id } = await one(`insert into public.queue_items (user_id, text, answers, norm) values ($1, 'Would you rather live by the sea or the mountains?',
+    array['Sea', 'Mountains'], 'wouldyouratherlivebytheseaorthemountains') returning id`, [asker]);
+  await admin(`update public.queue_items set upvotes = 3 where id = $1`, [id]);
+  assert.equal((await one(`select count(*)::int n from public.events where user_id = $1 and type = 'question_of_day'`, [asker])).n, 0, 'nothing until it is promoted');
+  await admin(`update public.queue_items set status = 'promoted', promoted_for = '2031-02-03' where id = $1`, [id]);
+  await admin(`update public.queue_items set status = 'promoted' where id = $1`, [id]);
+  const evs = (await admin(`select payload from public.events where user_id = $1 and type = 'question_of_day'`, [asker])).rows;
+  assert.equal(evs.length, 1, 'once');
+  assert.deepEqual([evs[0].payload.day, evs[0].payload.author_id, evs[0].payload.item_id], ['2031-02-03', asker, Number(id)]);
+});
+
 // ---------- Ranking and anti-gaming ----------
 
 test('rankings: a contested debate outranks a lopsided one with the same votes; authors cannot boost their own', async () => {
