@@ -1,5 +1,5 @@
 // What Verd may tell you, and when. No screen and no storage: tests/rewards.test.mjs runs it in Node, and the
-// database's outbox (supabase/migrations/20261202300500_notifications.sql) applies the same rules before anything
+// database's outbox (supabase/migrations/20261202300200_settings_and_notifications.sql) applies the same rules before anything
 // is sent, so a phone can't be nagged by a bug on either side.
 //
 // The rules: one push a day unless you choose more; only the kinds you leave on; nothing in your quiet hours;
