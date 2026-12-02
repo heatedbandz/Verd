@@ -1,0 +1,50 @@
+name: Friends checks
+# The Friends, rewards and customization tests (Thread 3), then Lighthouse on the Friends pages (mobile; budgets
+# Performance 90+ and Accessibility 95+), on a throwaway Postgres inside this run. Nothing here touches the live or
+# the test Supabase project, and nothing is deployed. Runs on pull requests that change Thread 3's files, and by hand
+# (Actions > Friends checks > Run workflow).
+on:
+  pull_request:
+    paths: [thread3.js, friends-data.js, friends.css, rewards.js, rewards.css, predict.js, me-rewards.js, settings-look.js, look-sync.js,
+            load-css.js, avatar.js, notify.js, metrics.js, share-card.js, theme.js, flags.js, tokens.css, 'routes/friends.js', 'routes/f.js',
+            'routes/admin.js', setup.sql, 'supabase/**', vercel.json, 'tests/*thread3*', tests/db-friends.test.mjs, tests/rewards.test.mjs,
+            tests/fake-supabase.mjs, tests/supabase-stub.sql, tools/thread3-review.mjs, .github/workflows/friends-checks.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: friends-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  friends:
+    name: Friends tests and Lighthouse
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          (cd tests && npm ci --no-audit --no-fund)
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: setup.sql matches the migrations
+        run: node tools/build-setup.mjs --check
+      - name: Rewards rules and the database (privacy included)
+        run: node --test --test-concurrency=1 tests/rewards.test.mjs tests/db-friends.test.mjs
+      - name: End to end, in a browser
+        run: node --test tests/e2e-thread3.mjs
+      - name: Lighthouse on the Friends pages
+        run: node tools/thread3-review.mjs --lighthouse --assert
