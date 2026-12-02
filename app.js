@@ -208,7 +208,7 @@ async function takeInvite(){
   if (!h.has("f")) return;
   history.replaceState(history.state, "", location.pathname + location.search);
   if (!/^[A-Z2-9]{6}$/.test(code) || backend.mode !== "live") return;
-  const name = String(h.get("n") || "").replace(/[^\p{L}\p{M} '’-]/gu, "").trim().slice(0, 24), tok = (h.get("i") || "").toLowerCase();
+  const name = String(h.get("n") || "").replace(/[^\p{L}\p{M}\p{N} '’@._-]/gu, "").trim().slice(0, 24), tok = (h.get("i") || "").toLowerCase();
   store.set("invite", { code, name, tok: /^[0-9a-f]{32}$/.test(tok) ? tok : null, at: Date.now() });
   inviteSheet();
 }

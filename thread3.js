@@ -30,6 +30,7 @@ registerRoute({ name: "admin", path: "/admin", title: "Numbers", load: () => imp
 registerStart(async c => {
   ctx = c;
   watchPage();
+  idle(addBackInvited);
   if (!on()) return;
   import("./look-sync.js").then(m => m.syncLook(c));
   installPrompt();
@@ -42,6 +43,13 @@ registerStart(async c => {
     friendsWaiting();
   });
 });
+// Whoever joined with your invite link is your friend from their side; your app adds them back the next time it opens,
+// as the link promised ("we're friends right away"). Never someone you declined or blocked: they aren't in requests.
+async function addBackInvited(){
+  if (!live() || !ctx.backend.signedIn() || !ctx.backend.myFriends) return;
+  let fr = null; try{ fr = await ctx.backend.myFriends(); }catch{ return; }
+  for (const r of (fr && fr.requests) || []) if (r.invited) await ctx.backend.addFriend(r.code).catch(() => {});
+}
 // The account's look, when it changes elsewhere, and calm mode turning the XP chip off and on.
 addEventListener("verd:look", e => {
   const slot = document.getElementById("xpSlot");

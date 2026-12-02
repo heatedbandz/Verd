@@ -16,6 +16,7 @@ import { SHARE_STYLES, shareStyleFor } from "../theme.js";
 import { avatarSvg, normalizeAvatar } from "../avatar.js";
 import { metric } from "../metrics.js";
 import { siteUrl } from "../api.js";
+import { cleanName } from "../state.js";
 
 const styled = loadCss(new URL("../friends.css", import.meta.url).href);
 const TABS = [["asks", "Asks"], ["circles", "Circles"], ["people", "People"]];
@@ -85,6 +86,9 @@ function setTab(t){
 // ---------- The page ----------
 function draw(){
   if (!root) return;
+  // What's being typed into a card (advice, a line on a take) survives the page redrawing around it.
+  const drafts = [...root.querySelectorAll("[data-token] textarea, [data-token] input")].filter(x => x.value)
+    .map(x => [x.closest("[data-token]").dataset.token, x.getAttribute("aria-label"), x.value, x === document.activeElement]);
   const page = el("div", "fx"), head = el("div", "fx-head");
   head.append(el("h1", "fx-h1", "Friends"));
   const ask = btn("Ask", "btn-primary", () => compose()); ask.prepend(iconEl("plus")); head.append(ask);
@@ -104,6 +108,11 @@ function draw(){
   else if (S.tab === "circles") circlesPanel(panel);
   else peoplePanel(panel);
   root.replaceChildren(page);
+  for (const [t, label, v, focused] of drafts){
+    const x = [...root.querySelectorAll("[data-token]")].find(c => c.dataset.token === t);
+    const i = x && [...x.querySelectorAll("textarea, input")].find(y => y.getAttribute("aria-label") === label);
+    if (i && !i.value){ i.value = v; i.hidden = false; i.dispatchEvent(new Event("input")); if (focused) i.focus({ preventScroll: true }); }
+  }
 }
 function notice(h, p, action){ const c = el("div", "fx-card fx-empty"); c.append(el("h2", "fx-h2", h), el("p", "fx-p", p)); if (action) c.append(action); return c; }
 const skeleton = n => { const f = document.createDocumentFragment(); for (let i = 0; i < n; i++) f.append(el("div", "fx-skel")); return f; };
@@ -410,7 +419,13 @@ function kinds(d, step){
   }
   return box;
 }
-function field(label, input, hint){ const f = el("label", "fx-field"); f.append(el("span", "", label), input); if (hint) f.append(hint); return f; }
+// A labelled field. A form control gets a <label>; a group of buttons (chips) gets a named group instead, so each
+// button keeps its own name.
+function field(label, input, hint){
+  const control = input.matches && input.matches("input,textarea,select");
+  const f = el(control ? "label" : "div", "fx-field"); if (!control){ f.setAttribute("role", "group"); f.setAttribute("aria-label", label); }
+  f.append(el("span", "", label), input); if (hint) f.append(hint); return f;
+}
 function form(d, close, step){
   const box = el("div"), k = KINDS[d.kind];
   const back = btn("Change kind", "btn-ghost", () => { d.kind = null; step(); }); back.prepend(iconEl("left"));
@@ -706,7 +721,9 @@ async function invite(qr){
   try{ [tok, me] = await Promise.all([F.myInvite().catch(() => null), me ? me : ctx.backend.account()]); S.me = me; }catch{}
   const code = me && me.code;
   if (!code){ toast("Your invite is ready after your first answer."); return; }
-  const url = siteUrl() + "#" + (tok ? "i=" + tok + "&" : "") + "f=" + code + (me.name ? "&n=" + encodeURIComponent(me.name) : "");
+  // The name the invite shows ("Maya invited you"): the first name you gave Verd, else your @name; nothing else of yours.
+  const shown = cleanName(store.get("myName", "")) || (me.username ? "@" + me.username : "");
+  const url = siteUrl() + "#" + (tok ? "i=" + tok + "&" : "") + "f=" + code + (shown ? "&n=" + encodeURIComponent(shown) : "");
   // The reward event (and, through it, the invite_created measurement).
   if (ctx.emitEvent) ctx.emitEvent("invite_created", { what: qr ? "qr" : "link" });
   if (!qr){
