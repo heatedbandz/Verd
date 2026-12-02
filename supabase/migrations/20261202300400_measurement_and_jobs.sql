@@ -6,7 +6,8 @@
 --
 -- Jobs: expire asks, settle predictions and the reward catch-up, the daily "yesterday's verdict" and Sunday's weekly
 -- recap notes, and the weekly and monthly seasons. Each is safe to run any number of times and is logged in
--- verd_private.job_runs. They run every 15 minutes from pg_cron where it's switched on, and lazily otherwise.
+-- verd_private.job_log, next to Debates' jobs (same table, same shape: whichever migration runs first makes it). They
+-- run every 15 minutes from pg_cron where it's switched on, and lazily otherwise.
 
 create table if not exists public.metric_events (
   id         bigint generated always as identity primary key,
@@ -26,15 +27,14 @@ create index if not exists metric_events_by_sid on public.metric_events (sid, da
 alter table public.metric_events enable row level security;
 revoke all on public.metric_events from public, anon, authenticated;
 
-create table if not exists verd_private.job_runs (
-  id       bigint generated always as identity primary key,
-  job      text not null,
-  started  timestamptz not null default now(),
-  finished timestamptz,
-  result   text,
-  error    text
+create table if not exists verd_private.job_log (
+  id     bigint generated always as identity primary key,
+  job    text not null,
+  ran_at timestamptz not null default now(),
+  ms     int,
+  result jsonb
 );
-create index if not exists job_runs_by_job on verd_private.job_runs (job, started desc);
+create index if not exists job_log_by_time on verd_private.job_log (ran_at);
 
 create table if not exists verd_private.season_closes (
   season    text primary key,     -- 2026-W49 or 2026-12
@@ -132,23 +132,24 @@ begin
                                  from (select day, name, count(*)::int as n from public.metric_events
                                         where day > verd_private.today() - span group by day, name) e
                                 group by e.day) d), '[]'::jsonb),
-    'jobs', coalesce((select jsonb_agg(jsonb_build_object('job', j.job, 't', verd_private.ms(j.started), 'result', j.result, 'error', j.error) order by j.started desc)
-                        from (select * from verd_private.job_runs order by started desc limit 10) j), '[]'::jsonb));
+    'jobs', coalesce((select jsonb_agg(jsonb_build_object('job', j.job, 't', verd_private.ms(j.ran_at), 'result', case when j.failed then null else j.result end,
+                                                        'error', case when j.failed then j.result ->> 'error' end) order by j.ran_at desc)
+                        from (select l.*, jsonb_typeof(l.result) = 'object' and l.result ? 'error' as failed
+                                from verd_private.job_log l order by l.ran_at desc limit 10) j), '[]'::jsonb));
 end $$;
 
 -- ---------- Jobs ----------
 create or replace function verd_private.job(name text, sql text) returns text
 language plpgsql volatile security definer set search_path = public as $$
 declare
-  rid bigint;
+  t0  timestamptz := clock_timestamp();
   res text;
 begin
-  insert into verd_private.job_runs (job) values (name) returning id into rid;
   begin
     execute sql into res;
-    update verd_private.job_runs set finished = now(), result = left(res, 200) where id = rid;
+    insert into verd_private.job_log (job, ms, result) values (name, extract(epoch from clock_timestamp() - t0) * 1000, to_jsonb(left(res, 200)));
   exception when others then
-    update verd_private.job_runs set finished = now(), error = left(sqlerrm, 300) where id = rid;
+    insert into verd_private.job_log (job, ms, result) values (name, extract(epoch from clock_timestamp() - t0) * 1000, jsonb_build_object('error', left(sqlerrm, 300)));
   end;
   return res;
 end $$;

@@ -941,6 +941,20 @@ const ADDED = {
       'save_settings(s jsonb)',
       'set_contact_hashes(hs text[])',
       'set_prediction(d date, g smallint, c smallint)']
+  },
+  // Thread 2 (Debates, ranks and Top 10): 20261202100000_debates.sql. Reading the arena needs no account.
+  thread2: {
+    anon: ['debates_board(board text)', 'debates_feed(f text, lim integer)', 'debates_search(q text)', 'get_debate(did bigint)',
+      'get_debate_public(did bigint)', 'hall_of_fame()'],
+    authenticated: [
+      'change_mind(aid bigint)', 'debate_mod_decide(kind text, iid bigint, decision text)', 'debate_mod_queue()', 'debates_board(board text)',
+      'debates_feed(f text, lim integer)', 'debates_search(q text)', 'edit_argument(aid bigint, body text)', 'get_debate(did bigint)',
+      'get_debate_public(did bigint)', 'hall_of_fame()', 'merge_solution(from_id bigint, into_id bigint)', 'mute_handle(h text, on_ boolean)',
+      'mute_user(c text, on_ boolean)', 'my_debater()', 'pick_side(did bigint, side smallint)', 'post_argument(did bigint, body text)',
+      'post_solution(did bigint, body text)', 'release_held_votes(did bigint)', 'report_debate_item(kind text, iid bigint, reason text)',
+      'set_fix_notes(sid bigint, notes text)', 'set_searchable(on_ boolean)', 'share_debate(did bigint)',
+      'start_debate(kind text, title text, side_a text, side_b text, topic text)', 'undo_mind(did bigint)',
+      'upvote_argument(aid bigint, on_ boolean)', 'vote_solution(sid bigint, on_ boolean)']
   }
 };
 const allowed = role => [...new Set([...CALLABLE[role], ...Object.values(ADDED).flatMap(t => t[role])])].sort();

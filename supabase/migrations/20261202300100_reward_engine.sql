@@ -65,6 +65,8 @@ create table if not exists public.predictions (
   scored_at  timestamptz,
   primary key (user_id, day)
 );
+-- A hit is within 10 points, the line that earns XP. Debates' Top Oracles board reads it.
+alter table public.predictions add column if not exists correct boolean generated always as (off <= 10) stored;
 create index if not exists predictions_unscored on public.predictions (day) where scored_at is null;
 create index if not exists predictions_by_time on public.predictions (created_at);
 
@@ -111,7 +113,7 @@ insert into public.badges (id, family, name, step, how) values
   ('peacemaker_1', 'peacemaker', 'Peacemaker', 1, 'Change 3 minds, or give 25 Respect upvotes'),
   ('advisor_5', 'advisor', 'Advisor', 5, '5 most-helpful replies'),
   ('first50_1', 'first50', 'First 50', 1, 'Vote within the first 50 on a question'),
-  ('top10_1', 'top10', 'Top 10', 1, 'Write a question that makes the Top 10'),
+  ('top10_1', 'top10', 'Top 10', 1, 'Write a question or start a debate that makes a Top 10'),
   ('qotd_1', 'qotd', 'Question of the Day', 1, 'Write the Question of the Day')
 on conflict (id) do update set family = excluded.family, name = excluded.name, step = excluded.step, how = excluded.how;
 

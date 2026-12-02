@@ -26,7 +26,7 @@ export const XP = {
   upvote_received:   { xp: 1,   group: "upvotes", who: "author", label: "Upvoted by your side" },
   mind_changed:      { xp: 10,  group: "minds",   who: "author", label: "Your argument changed a mind" },
   helpful_marked:    { xp: 8,   group: "helpful", who: "author", label: "Most helpful reply" },
-  top10_entered:     { xp: 30,  group: "top",     who: "author", label: "Your question made the Top 10" },
+  top10_entered:     { xp: 30,  group: "top",     who: "author", label: "You made a Top 10" },
   question_of_day:   { xp: 100, group: "top",     who: "author", label: "Question of the Day" }
 };
 // The most XP a group can give one person in one day. "votes" is the low-effort group: today's question (15)
@@ -213,7 +213,7 @@ export const BADGES = [
   { id: "peacemaker", name: "Peacemaker",       stat: s => Math.max(s.mindsChanged >= 3 ? 1 : 0, s.respectGiven >= 25 ? 1 : 0), steps: [1], unit: () => "Change 3 minds, or give 25 Respect upvotes" },
   { id: "advisor",    name: "Advisor",          stat: "helpful",      steps: [5],             unit: n => n + " most-helpful replies" },
   { id: "first50",    name: "First 50",         stat: "first50",      steps: [1],             unit: () => "Vote within the first 50 on a question" },
-  { id: "top10",      name: "Top 10",           stat: "top10",        steps: [1],             unit: () => "Write a question that makes the Top 10" },
+  { id: "top10",      name: "Top 10",           stat: "top10",        steps: [1],             unit: () => "Write a question or start a debate that makes a Top 10" },
   { id: "qotd",       name: "Question of the Day", stat: "qotd",      steps: [1],             unit: () => "Write the Question of the Day" }
 ];
 const statOf = (b, s) => typeof b.stat === "function" ? b.stat(s) : (s[b.stat] || 0);

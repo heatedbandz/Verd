@@ -597,5 +597,5 @@ test('jobs run safely any number of times', async () => {
   const b = await one('select verd_private.run_jobs() as r');
   assert.equal(typeof a.r, 'object');
   assert.deepEqual(Object.keys(a.r).sort(), Object.keys(b.r).sort());
-  assert.ok((await one('select count(*)::int as k from verd_private.job_runs where error is not null')).k === 0, 'no job failed');
+  assert.ok((await one("select count(*)::int as k from verd_private.job_log where jsonb_typeof(result) = 'object' and result ? 'error'")).k === 0, 'no job failed');
 });
