@@ -371,7 +371,8 @@ function makeScreen(root, ctx){
     for (const side of [0, 1]){
       const b = el("button", "db-chip", side ? d.side_b : d.side_a); b.type = "button"; b.setAttribute("aria-pressed", String(S.sideTab === side));
       b.onclick = () => { S.sideTab = side; paintArguments(page, d); }; sw.append(b);
-      const col = el("div", "db-col " + (side ? "b" : "a")); if (S.sideTab !== side) col.hidden = true;
+      // "db-away", not hidden: app.css makes [hidden] win everywhere, and wide pages show both sides side by side.
+      const col = el("div", "db-col " + (side ? "b" : "a") + (S.sideTab !== side ? " db-away" : ""));
       const list = sortArgs(d.arguments.filter(a => a.side === side), S.argTab);
       col.append(el("h3", "", (side ? d.side_b : d.side_a) + " · " + list.length));
       const ul = el("ul", "db-list"); ul.append(...list.map(a => { const li = el("li"); li.append(argCard(a, d, page)); return li; }));

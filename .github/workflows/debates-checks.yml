@@ -4,7 +4,7 @@ name: Debates checks
 # is deployed. Runs on pull requests that change Debates, and by hand (Actions > Debates checks > Run workflow).
 on:
   pull_request:
-    paths: [debates-core.js, 'debates/**', routes/debates.js, api/d.js, tokens.css, core.js, setup.sql, 'supabase/**', vercel.json,
+    paths: [debates-core.js, 'debates/**', routes/debates.js, api/d.js, tokens.css, app.css, app.js, core.js, setup.sql, 'supabase/**', vercel.json,
             'tests/*debate*', tests/fake-supabase.mjs, tests/supabase-stub.sql, tools/lighthouse-debates.mjs, .github/workflows/debates-checks.yml]
   workflow_dispatch:
 permissions:
@@ -43,5 +43,7 @@ jobs:
         run: node --test --test-concurrency=1 tests/debates-core.test.mjs tests/db-debates.test.mjs tests/debate-links.mjs tests/seed-debates.test.mjs tests/debates-guardrails.mjs
       - name: End to end, in a browser
         run: node --test tests/e2e-debates.mjs
+      - name: Layout in the real app, phone to big screen
+        run: node --test tests/e2e-debates-layout.mjs
       - name: Lighthouse on the Debates pages
         run: node tools/lighthouse-debates.mjs --assert

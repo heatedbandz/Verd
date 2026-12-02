@@ -78,7 +78,7 @@ registerRoute({ name: "debates", path: "/debates", flag: "FEATURE_DEBATES", titl
 - The registrations live in `routes/index.js`. `routes/debates.js` and `routes/friends.js` are stubs that Thread 2
   and Thread 3 replace.
 - Also there: `registerCreate({ space, label, flag, run })` (entries in the contextual `+` sheet),
-  `registerRail({ space, flag, render(el) })` (desktop right rail, 900 px and wider),
+  `registerRail({ space, flag, render(el) })` (desktop right rail, 1080 px and wider),
   `registerMeSection({ order, flag, render(sec, ctx) })` and `registerSettingsSection({ ... })` (cards on Me and
   Settings, by order: Thread 1's own are 10 to 40 on Me), `registerStart(fn(ctx), { flag })` (runs once after the
   router starts, for listeners and badges), and in `tour.js` `registerTourCard({ id, flag, order, title, body })`.
