@@ -108,34 +108,7 @@ document.addEventListener("verd:verdict", e => {
   });
 });
 
-// Below the verdict: friends waiting on you, the weekly recap on Sundays, and a reason to come back tomorrow.
-registerTodaySection({ id: "friends-waiting", order: 6, render(sec){
-  if (!on()) return false;
-  const w = store.get("friendsWaiting", null);
-  const sunday = new Date().toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Los_Angeles" }) === "Sun";
-  if (!(w && w.n) && !(sunday && w && w.friends)) return false;
-  // One row, like the other places under the question: who's waiting, and one tap to them.
-  const a = el("a", "tlink-card row-link"), t = el("span");
-  t.append(el("b", "", w.n ? (w.n === 1 ? (w.first || "A friend") + " is waiting for your take" : w.n + " friends' asks are waiting on you") : "Your week with friends"),
-    el("small", "", w.n ? "Answer their asks in Friends" : "See your Weekly Friends Recap"));
-  a.href = "/friends"; a.dataset.route = ""; a.innerHTML = icon("friends"); a.append(t);
-  if (w.n){ const n = el("b", "row-count", w.n > 9 ? "9+" : String(w.n)); a.append(n); }
-  a.insertAdjacentHTML("beforeend", icon("right"));
-  sec.classList.add("tcard-flat"); sec.append(a);
-} });
-registerTodaySection({ id: "tomorrow", order: 25, render(sec){
-  if (!on() || !mine() || calmMode()) return false;
-  const s = store.get("statsLite", null), reasons = [];
-  const pr = store.get("prediction", null);
-  if (pr && pr.day === S.todayKey) reasons.push("Your guess of " + pr.g + "% is scored at midnight.");
-  if (s){
-    if (s.streak) reasons.push("Answer tomorrow for a " + (s.streak + 1) + "-day streak" + (s.freezes ? " (" + s.freezes + (s.freezes === 1 ? " freeze" : " freezes") + " held)." : "."));
-    if (s.next_level && s.next_level - s.xp <= 60) reasons.push((s.next_level - s.xp) + " XP to level " + (s.level + 1) + (s.next_reward ? ": " + s.next_reward + "." : "."));
-  }
-  if (!reasons.length) return false;
-  const h = el("h2", "tcard-h"); h.innerHTML = icon("calendar") + "<span>Tomorrow</span>";
-  sec.append(h, el("p", "tcard-p", reasons.slice(0, 2).join(" ")));
-} });
+// Today's feed (today-feed.js) shows friends' asks in the Friends tab itself, so nothing extra sits under the question.
 
 // How many friends' asks wait on you, kept on this phone so Today can say so in its first paint.
 async function friendsWaiting(){
