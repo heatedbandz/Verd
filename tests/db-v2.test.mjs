@@ -870,6 +870,54 @@ const CALLABLE = {
     'set_friends(codes text[])', 'set_my_name(n text)', 'set_privacy(who_sees text, in_suggestions boolean)', 'set_username(n text)',
     'suggest_question(q text, answers text[])', 'unblock_user(c text)', 'unqueue_question(d date)', 'username_check(n text)'],
 };
+// Added by the rebuild threads. Each thread keeps its own list, so their changes never clash; the test compares the
+// union, sorted, with what the database allows.
+const ADDED = {
+  // Thread 1 (foundation): recording what only the page sees.
+  thread1: { anon: [], authenticated: ['record_event(t text, p jsonb)'] },
+  // Thread 3 (Friends, rewards, customization).
+  thread3: {
+    anon: ['ask_photos(t text)', 'link_ask(t text)', 'log_metrics(sid text, batch jsonb)'],
+    authenticated: [
+      'admin_metrics(days integer)',
+      'answer_ask(t text, c smallint, words text)',
+      'ask_link(t text, yes boolean)',
+      'ask_photos(t text)',
+      'badges_seen()',
+      'circle_invite(cid bigint, codes text[])',
+      'circle_notify(cid bigint, yes boolean)',
+      'circle_reply(cid bigint, yes boolean)',
+      'create_ask(kind text, body text, context text, opts jsonb, circle_ids bigint[], all_friends boolean, anonymous boolean, hours integer, ask_of text, imgs text[], link boolean)',
+      'delete_ask(t text)',
+      'delete_circle(cid bigint)',
+      'extend_ask(t text, hours integer)',
+      'friend_card(c text)',
+      'friends_feed()',
+      'friends_recap()',
+      'get_ask(t text)',
+      'leave_circle(cid bigint, c text)',
+      'link_answer(t text, c smallint, words text, nm text)',
+      'link_ask(t text)',
+      'log_metrics(sid text, batch jsonb)',
+      'mark_helpful(t text, rid bigint)',
+      'mute_friend(c text, yes boolean)',
+      'my_circles()',
+      'my_notifications()',
+      'my_seasons()',
+      'my_settings()',
+      'my_stats()',
+      'notifications_read()',
+      'nudge_friend(c text)',
+      'push_subscribe(endpoint text, p256dh text, auth_key text)',
+      'push_unsubscribe(endpoint text)',
+      'react_ask(t text, rid bigint, e text)',
+      'report_reply(rid bigint, why text)',
+      'save_circle(cid bigint, n text, col smallint, emo text)',
+      'save_settings(s jsonb)',
+      'set_prediction(d date, g smallint, c smallint)']
+  }
+};
+const allowed = role => [...new Set([...CALLABLE[role], ...Object.values(ADDED).flatMap(t => t[role])])].sort();
 
 test('every table is locked: row level security on, and no browser role can read or write one directly', async () => {
   const rels = (await admin(`select n.nspname as s, c.relname as t, c.relkind as k, c.relrowsecurity as rls
@@ -906,8 +954,8 @@ test('only the listed functions can be called from the browser, each runs with a
                                    p.prosecdef as definer, p.proconfig as cfg
                               from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                              where n.nspname = 'public' order by 1`)).rows;
-  assert.deepEqual(fns.filter(f => f.anon).map(f => f.f), CALLABLE.anon, 'signed out');
-  assert.deepEqual(fns.filter(f => f.auth).map(f => f.f), CALLABLE.authenticated, 'signed in (anonymous counts)');
+  assert.deepEqual(fns.filter(f => f.anon).map(f => f.f).sort(), allowed('anon'), 'signed out');
+  assert.deepEqual(fns.filter(f => f.auth).map(f => f.f).sort(), allowed('authenticated'), 'signed in (anonymous counts)');
   for (const f of fns) assert.ok(f.definer && (f.cfg || []).includes('search_path=public'), f.f + ' runs without a fixed search path');
   const hidden = (await admin(`select n.nspname || '.' || p.proname as f, has_function_privilege('anon', p.oid, 'execute') as anon,
                                       has_function_privilege('authenticated', p.oid, 'execute') as auth
