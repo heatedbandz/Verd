@@ -602,9 +602,14 @@ function makeScreen(root, ctx){
     clear(); box.replaceChildren(header("top"));
     const grid = el("div", "db-boards"); box.append(grid);
     const names = [["debates", "Top 10 Debates Today"], ["questions", "Top 10 Questions Today"], ["debaters", "Top Debaters This Week"], ["oracles", "Top Oracles This Week"]];
-    const cards = names.map(([k, title]) => { const c = el("section", "db-card"); c.append(el("h2", "", title), el("div", "db-skel")); grid.append(c); return [k, title, c]; });
-    await Promise.all(cards.map(async ([k, title, c]) => {
-      let b; try{ b = await rpc("debates_board", { board: k }); }catch(x){ c.replaceChildren(el("h2", "", title), el("p", "db-note", friendly(x))); return; }
+    // One placeholder, then every board at once: nothing on the page jumps as the boards arrive one by one.
+    grid.append(el("div", "db-skel"));
+    const got = await Promise.all(names.map(([k]) => rpc("debates_board", { board: k }).catch(x => ({ failed: x }))));
+    if (!S.alive) return;
+    const cards = names.map(([k, title], i) => [k, title, el("section", "db-card"), got[i]]);
+    grid.replaceChildren(...cards.map(x => x[2]));
+    cards.forEach(([k, title, c, b]) => {
+      if (b.failed){ c.replaceChildren(el("h2", "", title), el("p", "db-note", friendly(b.failed))); return; }
       const ready = b.ready;
       const h = el("h2", "", ready ? title : k === "debates" ? "Today's debates" : k === "questions" ? "Questions in the queue" : title);
       const parts = [h];
@@ -623,7 +628,7 @@ function makeScreen(root, ctx){
       parts.push(boardList(rows));
       if (k === "debaters" && b.items.some(p => p.me && p.rank)){ const me = b.items.find(p => p.me); parts.push(btn("small", `Share: I'm #${me.rank} this week`, () => shareCard("rank", { rank: me.rank, title: "Top Debaters this week" }, location.origin + "/debates/top", `I'm #${me.rank} on Verd's Top Debaters this week.`), "share")); }
       c.replaceChildren(...parts);
-    }));
+    });
   }
   async function renderHall(){
     clear(); box.replaceChildren(header("hall"));

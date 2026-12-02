@@ -1,5 +1,5 @@
 {
-  "when": "2026-12-02T03:09:57.073Z",
+  "when": "2026-12-02T07:46:57.267Z",
   "lighthouse": "12.6.1, mobile, simulated Slow 4G and 4x CPU",
   "budget": {
     "performance": 90,
@@ -12,9 +12,9 @@
       "performance": 100,
       "accessibility": 96,
       "best_practices": 100,
-      "fcp_ms": 906,
-      "lcp_ms": 1714,
-      "tbt_ms": 3,
+      "fcp_ms": 904,
+      "lcp_ms": 1727,
+      "tbt_ms": 18,
       "cls": 0,
       "transfer_kb": 32,
       "accessibility_issues": [
@@ -26,11 +26,11 @@
       "performance": 100,
       "accessibility": 96,
       "best_practices": 100,
-      "fcp_ms": 902,
-      "lcp_ms": 1576,
-      "tbt_ms": 6,
+      "fcp_ms": 901,
+      "lcp_ms": 1551,
+      "tbt_ms": 0,
       "cls": 0,
-      "transfer_kb": 29,
+      "transfer_kb": 30,
       "accessibility_issues": [
         "color-contrast"
       ]
@@ -40,9 +40,9 @@
       "performance": 100,
       "accessibility": 100,
       "best_practices": 100,
-      "fcp_ms": 902,
-      "lcp_ms": 1570,
-      "tbt_ms": 2,
+      "fcp_ms": 901,
+      "lcp_ms": 1543,
+      "tbt_ms": 0,
       "cls": 0,
       "transfer_kb": 28,
       "accessibility_issues": []
@@ -52,9 +52,9 @@
       "performance": 100,
       "accessibility": 95,
       "best_practices": 100,
-      "fcp_ms": 905,
-      "lcp_ms": 1573,
-      "tbt_ms": 5,
+      "fcp_ms": 901,
+      "lcp_ms": 1547,
+      "tbt_ms": 0,
       "cls": 0,
       "transfer_kb": 28,
       "accessibility_issues": [
@@ -63,13 +63,13 @@
     },
     "top10": {
       "url": "/debates/top",
-      "performance": 95,
+      "performance": 100,
       "accessibility": 100,
       "best_practices": 100,
-      "fcp_ms": 902,
-      "lcp_ms": 1718,
-      "tbt_ms": 2,
-      "cls": 0.137,
+      "fcp_ms": 904,
+      "lcp_ms": 1585,
+      "tbt_ms": 0,
+      "cls": 0,
       "transfer_kb": 30,
       "accessibility_issues": []
     }
