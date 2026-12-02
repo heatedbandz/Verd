@@ -4494,6 +4494,23 @@ create table if not exists verd_private.job_log (
   result jsonb
 );
 create index if not exists job_log_by_time on verd_private.job_log (ran_at);
+-- Boards that are costly to work out (Top Debaters this week), kept for five minutes: the ranking job refreshes
+-- them, and a board older than that is refreshed by the next person who opens it.
+-- Everyone's place on this week's Top Debaters, from the same refresh, so "you're #N" costs one lookup.
+create table if not exists verd_private.debater_standings (
+  user_id uuid primary key,
+  place   int not null,
+  pts     int not null,
+  minds   int not null,
+  respect int not null
+);
+create table if not exists verd_private.board_cache (
+  board       text primary key,
+  period      text not null,
+  qualifying  int not null,
+  items       jsonb not null,
+  computed_at timestamptz not null default now()
+);
 
 alter table public.debates               enable row level security;
 alter table public.debate_votes          enable row level security;
@@ -4509,7 +4526,7 @@ alter table public.leaderboard_snapshots enable row level security;
 revoke all on public.debates, public.debate_votes, public.arguments, public.argument_votes, public.mind_changes,
   public.solutions, public.solution_votes, public.debate_reports, public.mutes, public.debate_shares,
   public.leaderboard_snapshots from public, anon, authenticated;
-revoke all on verd_private.job_runs, verd_private.job_log from public, anon, authenticated;
+revoke all on verd_private.job_runs, verd_private.job_log, verd_private.board_cache, verd_private.debater_standings from public, anon, authenticated;
 revoke all on sequence public.debates_id_seq, public.arguments_id_seq, public.solutions_id_seq, verd_private.job_log_id_seq
   from public, anon, authenticated;
 
@@ -4554,8 +4571,10 @@ $$;
 -- A hash of the network a request came from, for per-network limits. The address itself is never kept.
 create or replace function verd_private.net_key() returns text
 language sql stable as $$
-  select left(md5('verd-net:' || coalesce(split_part(
-    coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb ->> 'x-forwarded-for', ',', 1), '')), 16)
+  -- '' when the request names no address, so callers without one never share a network's limit.
+  select case when ip = '' then '' else left(md5('verd-net:' || ip), 16) end
+    from (select btrim(coalesce(split_part(
+      coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb ->> 'x-forwarded-for', ',', 1), '')) as ip) x
 $$;
 
 -- Screening for topics, arguments and solutions. 'ok', 'review' (a moderator looks first) or 'block:<reason>'.
@@ -4646,19 +4665,21 @@ $$;
 create or replace function verd_private.debate_counts(did bigint) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
-    'a', (select count(*) from public.debate_votes v where v.debate_id = did and v.side = 0 and not v.held),
-    'b', (select count(*) from public.debate_votes v where v.debate_id = did and v.side = 1 and not v.held),
+    'a', v.a, 'b', v.b,
     'args', (select count(*) from public.arguments x where x.debate_id = did and x.status = 'live'
                and (x.reports < verd_private.cfg('debate_hide_at') or x.kept_at is not null)),
     'solutions', (select count(*) from public.solutions s where s.debate_id = did and s.status = 'live' and s.merged_into is null),
     'minds', (select count(*) from public.mind_changes m where m.debate_id = did),
-    'recent', (select count(*) from public.debate_votes v where v.debate_id = did and not v.held and v.created_at > now() - interval '10 minutes'))
+    'recent', v.recent)
+  from (select count(*) filter (where x.side = 0) as a, count(*) filter (where x.side = 1) as b,
+               count(*) filter (where x.created_at > now() - interval '10 minutes') as recent
+          from public.debate_votes x where x.debate_id = did and not x.held) v
 $$;
 
 create or replace function verd_private.debate_card(d public.debates, viewer uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('id', d.id, 'kind', d.kind, 'title', d.title, 'side_a', d.side_a, 'side_b', d.side_b,
-    'topic', d.topic, 'status', d.status, 'by', verd_private.handle(d.author_id), 'verd', d.author_id is null,
+    'topic', d.topic, 'status', d.status, 'by', case when d.author_id is not null then verd_private.handle(d.author_id) end, 'verd', d.author_id is null,
     'mine', d.author_id = viewer, 'opens_at', verd_private.ms(d.opens_at), 'closes_at', verd_private.ms(d.closes_at),
     'rank', d.rank_now, 'rank_prev', d.rank_prev, 'spark', coalesce(d.rank_snapshot, '[]'::jsonb), 'heat', d.heat,
     'crowned_on', d.crowned_on, 'counts', verd_private.debate_counts(d.id),
@@ -4680,6 +4701,24 @@ $$;
 -- even on a database without pg_cron.
 
 -- Rankings: every open debate's score from the formula, then ranks, movement and the sparkline.
+-- Top Debaters this week (Monday to Sunday, Pacific): 3 points per mind changed plus Respect, as debater_points.
+create or replace function verd_private.refresh_debaters_board() returns void
+language plpgsql security definer set search_path = public as $$
+declare wk_start timestamptz := (date_trunc('week', (now() at time zone 'America/Los_Angeles'))) at time zone 'America/Los_Angeles';
+begin
+  if not pg_try_advisory_xact_lock(hashtext('verd debaters board')) then return; end if;
+  -- Places count only people with an @name (the ones the board can show).
+  delete from verd_private.debater_standings;
+  insert into verd_private.debater_standings (user_id, place, pts, minds, respect)
+  select x.uid, row_number() over (order by x.pts desc, x.minds desc, x.uid), x.pts, x.minds, x.respect
+    from verd_private.debater_points(wk_start, now()) x where x.pts > 0 and verd_private.handle(x.uid) is not null;
+  insert into verd_private.board_cache (board, period, qualifying, items, computed_at)
+  select 'debaters', to_char(verd_private.today(), 'IYYY-"W"IW'), (select count(*) from verd_private.debater_standings),
+    coalesce((select jsonb_agg(jsonb_build_object('rank', st.place, 'uid', st.user_id, 'minds', st.minds, 'respect', st.respect, 'points', st.pts) order by st.place)
+                from verd_private.debater_standings st where st.place <= 10), '[]'::jsonb), now()
+  on conflict (board) do update set period = excluded.period, qualifying = excluded.qualifying, items = excluded.items, computed_at = excluded.computed_at;
+end $$;
+
 create or replace function verd_private.job_refresh_ranks() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -4739,6 +4778,7 @@ begin
   end if;
   -- Debates that left the open list keep their last rank in their verdict; clear the live numbers.
   update public.debates set rank_now = null, heat = false where status <> 'open' and rank_now is not null;
+  perform verd_private.refresh_debaters_board();
   insert into verd_private.job_log (job, ms, result) values ('refresh_ranks', extract(epoch from clock_timestamp() - t0) * 1000, jsonb_build_object('ranked', n));
   return jsonb_build_object('ranked', n);
 end $$;
@@ -4892,6 +4932,18 @@ language sql stable security definer set search_path = public as $$
    where not verd_private.banned(coalesce(m.uid, r.uid))
 $$;
 
+-- The same for one person, using their own rows only (the "my debater" card).
+create or replace function verd_private.debater_points_of(who uuid, t_from timestamptz, t_to timestamptz)
+returns table (minds int, respect int, pts int)
+language sql stable security definer set search_path = public as $$
+  with m as (select count(*)::int as n from public.arguments a join public.mind_changes mc on mc.argument_id = a.id
+              where a.user_id = who and a.status = 'live' and mc.created_at >= t_from and mc.created_at < t_to),
+       r as (select coalesce(sum(least(x.n, verd_private.cfg('respect_per_day'))), 0)::int as n from (
+              select verd_private.day_of(v.created_at), count(*) as n from public.argument_votes v
+               where v.user_id = who and v.other and v.created_at >= t_from and v.created_at < t_to group by 1) x)
+  select m.n, r.n, 3 * m.n + r.n from m, r where not verd_private.banned(who)
+$$;
+
 -- Anti-gaming: votes held in a burst are counted once their accounts are a day old and not banned. Arguments by
 -- banned accounts leave the rankings. Nothing is deleted: suspicious items are flagged for a moderator.
 create or replace function verd_private.job_antigaming() returns jsonb
@@ -4982,12 +5034,14 @@ update public.debates d set verdict = verd_private.compute_verdict(d.id) - 'mvp_
 create or replace function public.debates_feed(f text default 'hot', lim int default 30)
 returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare viewer uuid := auth.uid(); out jsonb;
+declare viewer uuid := auth.uid(); out jsonb; hide int := coalesce(verd_private.cfg('debate_hide_at'), 3);
 begin
   if not verd_private.debates_open() then return jsonb_build_object('off', true, 'items', '[]'::jsonb); end if;
   perform verd_private.maybe_tick();
   lim := least(greatest(coalesce(lim, 30), 1), 60);
-  select coalesce(jsonb_agg(verd_private.debate_card(d, viewer) order by o.k1 desc, o.k2 desc, d.id desc), '[]'::jsonb) into out
+  -- The page is picked first (ordered, limited), then only those cards are built.
+  select coalesce(jsonb_agg(verd_private.debate_card(p.d, viewer) order by p.n), '[]'::jsonb) into out from (
+  select d, row_number() over (order by o.k1 desc, o.k2 desc, d.id desc) as n
     from public.debates d
     cross join lateral (select
       case f when 'new' then extract(epoch from d.opens_at)
@@ -4996,14 +5050,18 @@ begin
              when 'closed' then extract(epoch from d.closes_at)
              else d.score end as k1,
       case f when 'rising' then d.score else extract(epoch from d.opens_at) end as k2) o
-   where verd_private.debate_visible(d, viewer)
+   -- debate_visible, written out so it's cheap on every row.
+   where ((d.status in ('open', 'closed') and (d.reports < hide or d.kept_at is not null)
+           and (viewer is null or d.author_id is null or not verd_private.unseen(viewer, d.author_id)))
+          or (d.status = 'review' and d.author_id = viewer))
      and case f when 'closed' then d.status = 'closed'
                 when 'fixit' then d.kind = 'fixit' and d.status in ('open', 'review')
                 when 'versus' then d.kind = 'versus' and d.status in ('open', 'review')
                 when 'top' then d.status = 'open' and d.rank_now is not null
                 when 'rising' then d.status = 'open' and d.rank_now is not null and d.rank_prev is not null and d.rank_prev > d.rank_now
                 else d.status in ('open', 'review') end
-   limit lim;
+   order by o.k1 desc, o.k2 desc, d.id desc
+   limit lim) p;
   return jsonb_build_object('items', out, 'open', (select count(*) from public.debates d where d.status = 'open' and not verd_private.debate_hidden(d)),
     'ranked', (select count(*) from public.debates d where d.status = 'open' and d.rank_now is not null),
     'board_ready', (select count(*) from public.debates d where d.status = 'open' and d.rank_now is not null) >= 10);
@@ -5396,7 +5454,7 @@ end $$;
 create or replace function public.debates_board(board text)
 returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare viewer uuid := auth.uid(); items jsonb; n int; wk_start timestamptz;
+declare viewer uuid := auth.uid(); items jsonb; n int; c verd_private.board_cache;
 begin
   perform verd_private.maybe_tick();
   if board = 'debates' then
@@ -5408,12 +5466,15 @@ begin
   elsif board = 'questions' then
     return verd_private.questions_board(viewer);
   elsif board = 'debaters' then
-    wk_start := (date_trunc('week', (now() at time zone 'America/Los_Angeles'))) at time zone 'America/Los_Angeles';
-    select count(*) into n from verd_private.debater_points(wk_start, now()) p where p.pts > 0;
-    select coalesce(jsonb_agg(jsonb_build_object('rank', r, 'by', verd_private.handle(uid), 'minds', minds, 'respect', respect, 'points', pts, 'me', uid = viewer) order by r), '[]'::jsonb) into items
-      from (select p.*, row_number() over (order by p.pts desc, p.minds desc, p.uid) r from verd_private.debater_points(wk_start, now()) p
-             where p.pts > 0 and verd_private.handle(p.uid) is not null order by p.pts desc limit 10) x;
-    return jsonb_build_object('board', board, 'ready', n >= 10, 'qualifying', n, 'items', items);
+    select * into c from verd_private.board_cache where board_cache.board = 'debaters';
+    if not found or c.computed_at < now() - interval '5 minutes' or c.period <> to_char(verd_private.today(), 'IYYY-"W"IW') then
+      perform verd_private.refresh_debaters_board();
+      select * into c from verd_private.board_cache where board_cache.board = 'debaters';
+    end if;
+    select coalesce(jsonb_agg((x - 'uid') || jsonb_build_object('by', verd_private.handle((x ->> 'uid')::uuid), 'me', (x ->> 'uid')::uuid = viewer)
+             order by (x ->> 'rank')::int), '[]'::jsonb) into items
+      from jsonb_array_elements(coalesce(c.items, '[]'::jsonb)) x;
+    return jsonb_build_object('board', board, 'ready', coalesce(c.qualifying, 0) >= 10, 'qualifying', coalesce(c.qualifying, 0), 'items', items);
   elsif board = 'oracles' then
     return verd_private.oracles_board(viewer);
   end if;
@@ -5508,9 +5569,13 @@ declare uid uuid := auth.uid(); all_t record; wk record; wk_start timestamptz; p
 begin
   if uid is null then return null; end if;
   wk_start := (date_trunc('week', (now() at time zone 'America/Los_Angeles'))) at time zone 'America/Los_Angeles';
-  select * into all_t from verd_private.debater_points('-infinity', 'infinity') p where p.uid = auth.uid();
-  select * into wk from verd_private.debater_points(wk_start, now()) p where p.uid = auth.uid();
-  select r into place from (select p.uid, row_number() over (order by p.pts desc, p.minds desc, p.uid) r from verd_private.debater_points(wk_start, now()) p where p.pts > 0) x where x.uid = auth.uid();
+  select * into all_t from verd_private.debater_points_of(uid, '-infinity', 'infinity');
+  select * into wk from verd_private.debater_points_of(uid, wk_start, now());
+  -- Your place as of the last refresh (every five minutes, with the board).
+  if not exists (select 1 from verd_private.board_cache c where c.board = 'debaters' and c.computed_at > now() - interval '10 minutes') then
+    perform verd_private.refresh_debaters_board();
+  end if;
+  select st.place into place from verd_private.debater_standings st where st.user_id = uid;
   return jsonb_build_object('minds', coalesce(all_t.minds, 0), 'respect', coalesce(all_t.respect, 0),
     'week', jsonb_build_object('minds', coalesce(wk.minds, 0), 'respect', coalesce(wk.respect, 0), 'place', place),
     'challenge', jsonb_build_object('name', 'Change 3 minds this week', 'goal', 3, 'done', least(3, coalesce(wk.minds, 0))),
