@@ -41,29 +41,49 @@ export function award(kind, givenToday = 0){
 
 // ---------- Levels ----------
 // Fast early, slower later: level L starts at 40·(L-1)^1.7 XP, rounded to fives. Level 2 comes on the first day,
-// level 5 in about ten days of answering, level 10 in about six weeks.
-export const MAX_LEVEL = 50;
+// level 5 in about ten days of answering, level 10 in about six weeks, level 30 (the top) in about a year.
+export const MAX_LEVEL = 30;
 export const levelStart = L => L <= 1 ? 0 : Math.round(40 * Math.pow(L - 1, 1.7) / 5) * 5;
 export function levelFor(xp){
   let L = 1; while (L < MAX_LEVEL && xp >= levelStart(L + 1)) L++;
   const from = levelStart(L), to = L < MAX_LEVEL ? levelStart(L + 1) : from;
   return { level: L, xp, from, to, into: xp - from, need: Math.max(0, to - xp), progress: to > from ? (xp - from) / (to - from) : 1 };
 }
-// Every level gives something to use: a theme, a title, an avatar piece or an accent. All earned, never sold.
+// The name for a level's stretch (the database's tier_for says the same).
+export const tierFor = L => L >= 30 ? "Icon" : L >= 25 ? "Legend" : L >= 15 ? "Sage" : L >= 10 ? "Veteran" : L >= 4 ? "Regular" : "Newcomer";
+// Every level from 2 to 30 gives one thing to use: a theme, an accent, a title, an avatar piece or a share-card
+// style. All earned by playing, never sold. Each id is the item's own (theme.js, avatar.js), opening at this level;
+// tests/rewards.test.mjs checks every level has one and every item really opens there.
 export const LEVEL_REWARDS = {
-  2:  { kind: "avatar", id: "shades",  label: "Shades for your avatar" },
+  2:  { kind: "avatar", part: "extra", id: "shades",   label: "Shades for your avatar" },
   3:  { kind: "theme",  id: "aurora",  label: "The Aurora theme" },
   4:  { kind: "title",  id: "regular", label: "The title Regular" },
   5:  { kind: "theme",  id: "sunset",  label: "The Sunset theme" },
-  6:  { kind: "avatar", id: "cap",     label: "A cap for your avatar" },
+  6:  { kind: "avatar", part: "extra", id: "cap",      label: "A cap for your avatar" },
   7:  { kind: "theme",  id: "forest",  label: "The Forest theme" },
-  8:  { kind: "accent", id: "gold",    label: "The gold accent" },
+  8:  { kind: "accent", id: "gold",    label: "The Gold accent" },
   9:  { kind: "theme",  id: "mono",    label: "The Mono theme" },
   10: { kind: "title",  id: "veteran", label: "The title Veteran" },
-  12: { kind: "avatar", id: "crown",   label: "A crown for your avatar" },
+  11: { kind: "accent", id: "rose",    label: "The Rose accent" },
+  12: { kind: "avatar", part: "extra", id: "crown",    label: "A crown for your avatar" },
+  13: { kind: "avatar", part: "shape", id: "hex",      label: "The hexagon avatar shape" },
+  14: { kind: "share",  id: "minimal", label: "The Minimal share card" },
   15: { kind: "title",  id: "sage",    label: "The title Sage" },
-  20: { kind: "avatar", id: "halo",    label: "A halo for your avatar" },
-  25: { kind: "title",  id: "legend",  label: "The title Legend" }
+  16: { kind: "avatar", part: "eyes",  id: "stars",    label: "Starry eyes for your avatar" },
+  17: { kind: "accent", id: "ice",     label: "The Ice accent" },
+  18: { kind: "avatar", part: "color", id: "8",        label: "The Silver avatar colour" },
+  19: { kind: "accent", id: "lime",    label: "The Lime accent" },
+  20: { kind: "avatar", part: "extra", id: "halo",     label: "A halo for your avatar" },
+  21: { kind: "avatar", part: "mouth", id: "tongue",   label: "A cheeky grin for your avatar" },
+  22: { kind: "avatar", part: "extra", id: "bow",      label: "A bow for your avatar" },
+  23: { kind: "accent", id: "dusk",    label: "The Dusk accent" },
+  24: { kind: "avatar", part: "shape", id: "blob",     label: "The blob avatar shape" },
+  25: { kind: "title",  id: "legend",  label: "The title Legend" },
+  26: { kind: "avatar", part: "color", id: "9",        label: "The Charcoal avatar colour" },
+  27: { kind: "share",  id: "bold",    label: "The Bold share card" },
+  28: { kind: "avatar", part: "extra", id: "antenna",  label: "An antenna for your avatar" },
+  29: { kind: "avatar", part: "eyes",  id: "hearts",   label: "Heart eyes for your avatar" },
+  30: { kind: "title",  id: "icon",    label: "The title Icon" }
 };
 // The reward for each level from..to (a jump of several levels gets all of them).
 export const rewardsBetween = (from, to) => Object.entries(LEVEL_REWARDS).filter(([L]) => +L > from && +L <= to).map(([L, r]) => ({ level: +L, ...r }));

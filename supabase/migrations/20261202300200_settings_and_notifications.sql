@@ -163,7 +163,7 @@ create or replace function verd_private.earned_titles(uid uuid) returns text[]
 language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(t order by t), '{}') from (
     select unnest(array[case when s.level >= 4 then 'regular' end, case when s.level >= 10 then 'veteran' end,
-                        case when s.level >= 15 then 'sage' end, case when s.level >= 25 then 'legend' end,
+                        case when s.level >= 15 then 'sage' end, case when s.level >= 25 then 'legend' end, case when s.level >= 30 then 'icon' end,
                         case s.opinion_type when 'crowd' then 'crowd_pleaser' else s.opinion_type end]) as t
       from public.user_stats s where s.user_id = uid
     union

@@ -4494,11 +4494,11 @@ language sql immutable as $$
 $$;
 create or replace function verd_private.level_for(xp int) returns int
 language sql immutable as $$
-  select coalesce(max(l), 1) from generate_series(1, 50) l where verd_private.level_start(l) <= greatest(xp, 0)
+  select coalesce(max(l), 1) from generate_series(1, 30) l where verd_private.level_start(l) <= greatest(xp, 0)
 $$;
 create or replace function verd_private.tier_for(l int) returns text
 language sql immutable as $$
-  select case when l >= 25 then 'Legend' when l >= 15 then 'Sage' when l >= 10 then 'Veteran' when l >= 4 then 'Regular' else 'Newcomer' end
+  select case when l >= 30 then 'Icon' when l >= 25 then 'Legend' when l >= 15 then 'Sage' when l >= 10 then 'Veteran' when l >= 4 then 'Regular' else 'Newcomer' end
 $$;
 
 -- ---------- Streaks (rewards.js streakFrom) ----------
@@ -4806,7 +4806,7 @@ begin
   select * into y from public.predictions p where p.user_id = uid and p.off is not null order by p.day desc limit 1;
   return jsonb_build_object(
     'xp', s.xp, 'level', s.level, 'tier', s.tier, 'level_start', verd_private.level_start(s.level),
-    'next_level', case when s.level < 50 then verd_private.level_start(s.level + 1) end,
+    'next_level', case when s.level < 30 then verd_private.level_start(s.level + 1) end,
     'streak', s.streak, 'longest', s.longest_streak, 'freezes', s.freezes, 'last_day', s.last_day, 'answered', s.answered,
     'respect', s.respect, 'minds_changed', s.minds_changed, 'advisor', s.advisor_score, 'minority', s.minority,
     'first50', s.first50, 'top10', s.top10, 'qotd', s.qotd, 'oracle_accuracy', s.oracle_accuracy, 'oracle_n', s.oracle_n, 'oracle3', s.oracle3,
@@ -5015,7 +5015,7 @@ create or replace function verd_private.earned_titles(uid uuid) returns text[]
 language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(t order by t), '{}') from (
     select unnest(array[case when s.level >= 4 then 'regular' end, case when s.level >= 10 then 'veteran' end,
-                        case when s.level >= 15 then 'sage' end, case when s.level >= 25 then 'legend' end,
+                        case when s.level >= 15 then 'sage' end, case when s.level >= 25 then 'legend' end, case when s.level >= 30 then 'icon' end,
                         case s.opinion_type when 'crowd' then 'crowd_pleaser' else s.opinion_type end]) as t
       from public.user_stats s where s.user_id = uid
     union

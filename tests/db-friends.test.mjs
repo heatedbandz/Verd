@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { XP, DAILY_CAP, levelStart, opinionType } from '../rewards.js';
+import { XP, DAILY_CAP, levelStart, levelFor, tierFor, MAX_LEVEL, opinionType } from '../rewards.js';
 
 const ADMIN_URL = process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/postgres';
 const DB = 'verd_test_friends';
@@ -397,9 +397,12 @@ test('the database\'s XP table and caps are the ones rewards.js shows', async ()
     Object.entries(XP).sort(([a], [b]) => a < b ? -1 : 1).map(([k, r]) => [k, r.xp, r.group, r.who]));
   const caps = Object.fromEntries((await admin('select grp, cap from verd_private.reward_caps')).rows.map(r => [r.grp, r.cap]));
   assert.deepEqual(caps, DAILY_CAP);
-  for (const L of [1, 2, 3, 5, 10, 25, 50]) {
+  for (const L of [1, 2, 3, 5, 10, 25, 30]) {
     assert.equal((await one('select verd_private.level_start($1) as s', [L])).s, levelStart(L), 'level ' + L);
+    assert.equal((await one('select verd_private.level_for($1) as l', [levelStart(L)])).l, levelFor(levelStart(L)).level, 'level for ' + L);
+    assert.equal((await one('select verd_private.tier_for($1) as t', [L])).t, tierFor(L), 'tier ' + L);
   }
+  assert.equal((await one('select verd_private.level_for(1000000000) as l')).l, MAX_LEVEL, 'the top level');
 });
 
 test('each event pays once, however often it is processed, and the daily cap holds', async () => {

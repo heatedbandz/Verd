@@ -39,11 +39,11 @@ export const ACCENTS = {
   sky:    { name: "Sky",    dark: "#5ab8ff", light: "#0b5fa5" },
   violet: { name: "Violet", dark: "#b39dff", light: "#5b3df5" },
   coral:  { name: "Coral",  dark: "#ff8a7a", light: "#b4361f" },
-  lime:   { name: "Lime",   dark: "#b9e85a", light: "#4d6b06" },
-  rose:   { name: "Rose",   dark: "#ff92bd", light: "#a8245c" },
+  lime:   { name: "Lime",   dark: "#b9e85a", light: "#4d6b06", level: 19 },
+  rose:   { name: "Rose",   dark: "#ff92bd", light: "#a8245c", level: 11 },
   gold:   { name: "Gold",   dark: "#f5c451", light: "#8a5a00", level: 8 },
-  ice:    { name: "Ice",    dark: "#c9d6ea", light: "#3d4a5c" },
-  dusk:   { name: "Dusk",   dark: "#7c8db0", light: "#45536f" },
+  ice:    { name: "Ice",    dark: "#c9d6ea", light: "#3d4a5c", level: 17 },
+  dusk:   { name: "Dusk",   dark: "#7c8db0", light: "#45536f", level: 23 },
   ocean:  { name: "Ocean",  dark: "#2f6fd1", light: "#1d4ed8" },   // too dark to read on the dark themes
   sun:    { name: "Sun",    dark: "#ffd84d", light: "#c9a200" }    // too pale to read on Light
 };
@@ -65,14 +65,21 @@ export const DENSITIES = { comfy: "Comfy", compact: "Compact" };
 // Text size is a share of the phone's own size, so a larger system text size still makes Verd larger.
 export const TEXT_SIZES = { small: ["Small", 90], default: ["Default", 100], large: ["Large", 112.5], xl: ["Extra large", 125] };
 export const MOTIONS = { full: "Full", reduced: "Reduced" };
-export const SHARE_STYLES = { theme: "Matches my theme", minimal: "Minimal", bold: "Bold" };
+// Share cards: your theme's colours, or one of two fixed looks that open with levels (both pass AA for every line).
+export const SHARE_STYLES = {
+  theme:   { name: "Matches my theme" },
+  minimal: { name: "Minimal", level: 14, colors: { bg: "#ffffff", bg2: "#f2f5fa", ink: "#0b1426", muted: "#4a5872", accent: "#0b7a4b", onAccent: "#ffffff", bar: "#e3e9f2" } },
+  bold:    { name: "Bold", level: 27, colors: { bg: "#04170e", bg2: "#0b3a24", ink: "#ffffff", muted: "#c8f2dc", accent: "#3fe39a", onAccent: "#04170e", bar: "#14502f" } }
+};
+// A share style someone at `level` can use: theirs if it's open to them, else their theme's.
+export const shareStyleFor = (id, level = 1) => SHARE_STYLES[id] && (!SHARE_STYLES[id].level || level >= SHARE_STYLES[id].level) ? id : "theme";
 export const APP_ICONS = { mint: "Mint", white: "White", black: "Black" };
 export const LANDINGS = { today: "Today", debates: "Debates", friends: "Friends" };
 export const EXTRAS = [["yesterday", "Yesterday's verdict"], ["queue", "Tomorrow's queue"], ["archive", "Past questions"]];
 
 export const DEFAULT_LOOK = {
   theme: "midnight", accent: "mint", card: "glass", density: "comfy", text: "default", motion: "full",
-  haptics: true, sound: false, counts: "after", calm: false, weekend: false,
+  haptics: true, sound: false, counts: "after", calm: false, weekend: false, predict: true,
   landing: "today", scope: "world", extras: ["yesterday", "queue", "archive"], hidden: [],
   icon: "mint", share: "theme"
 };
@@ -86,7 +93,7 @@ export function normalizeLook(l = {}){
   const known = EXTRAS.map(e => e[0]);
   o.extras = [...new Set([...(Array.isArray(o.extras) ? o.extras : []).filter(x => known.includes(x)), ...known])];
   o.hidden = (Array.isArray(o.hidden) ? o.hidden : []).filter(x => known.includes(x));
-  for (const k of ["haptics", "sound", "calm", "weekend"]) o[k] = !!o[k];
+  for (const k of ["haptics", "sound", "calm", "weekend", "predict"]) o[k] = !!o[k];
   return o;
 }
 

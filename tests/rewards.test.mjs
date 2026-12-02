@@ -2,12 +2,12 @@
 //   cd tests && node --test rewards.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { XP, DAILY_CAP, award, levelFor, levelStart, LEVEL_REWARDS, rewardsBetween, FREEZE, NEW_STREAK, answer, streakAt, streakFrom,
+import { XP, DAILY_CAP, award, levelFor, levelStart, LEVEL_REWARDS, MAX_LEVEL, tierFor, rewardsBetween, FREEZE, NEW_STREAK, answer, streakAt, streakFrom,
   streakLine, freezeNote, isWeekend, missedBetween, predictScore, accuracy, bestOracle, verdictFlair, opinionType, typeFor, TYPE_EVERY,
   badgeBook, newBadges, BADGES, weeklyRecap } from '../rewards.js';
 import { plan, group, normalize, inQuiet, allowed, DEFAULT_NOTIFY, IGNORED_STOP, mayNudge, nudgeText } from '../notify.js';
-import { THEMES, ACCENTS, accentCheck, contrast, tokensFor, normalizeLook, DEFAULT_LOOK, AA, paletteOf } from '../theme.js';
-import { avatarSvg, normalizeAvatar, pieceOpen, EXTRAS } from '../avatar.js';
+import { THEMES, ACCENTS, accentCheck, contrast, tokensFor, normalizeLook, DEFAULT_LOOK, AA, paletteOf, SHARE_STYLES, shareStyleFor } from '../theme.js';
+import { avatarSvg, normalizeAvatar, pieceOpen, partOpen, EXTRAS, LOCKS, EYES, MOUTHS, SHAPES } from '../avatar.js';
 
 // ---------- XP and daily caps ----------
 test('the XP table is the one in the brief', () => {
@@ -37,9 +37,32 @@ test('levels come fast early and slower later, and every threshold lands where i
   assert.equal(levelStart(10), 1675);
   for (let L = 2; L < 30; L++) assert.ok(levelStart(L + 1) - levelStart(L) > levelStart(L) - levelStart(L - 1), 'each level takes longer than the one before (' + L + ')');
   const l = levelFor(200); assert.equal(l.level, 3); assert.equal(l.into, 70); assert.equal(l.need, 60); assert.ok(l.progress > .5 && l.progress < .6);
-  assert.equal(levelFor(1e9).level, 50);
+  assert.equal(levelFor(1e9).level, MAX_LEVEL); assert.equal(MAX_LEVEL, 30);
   assert.deepEqual(rewardsBetween(1, 3).map(r => r.id), ['shades', 'aurora']);
-  for (const r of Object.values(LEVEL_REWARDS)) assert.ok(['theme', 'title', 'avatar', 'accent'].includes(r.kind));
+  for (const r of Object.values(LEVEL_REWARDS)) assert.ok(['theme', 'title', 'avatar', 'accent', 'share'].includes(r.kind));
+});
+
+test('every level from 2 to the top gives one thing, and each one really opens at that level', () => {
+  for (let L = 2; L <= MAX_LEVEL; L++) assert.ok(LEVEL_REWARDS[L], 'level ' + L + ' has a reward');
+  assert.equal(Object.keys(LEVEL_REWARDS).length, MAX_LEVEL - 1);
+  const titles = { regular: 4, veteran: 10, sage: 15, legend: 25, icon: 30 };
+  for (const [Ls, r] of Object.entries(LEVEL_REWARDS)){
+    const L = +Ls, at = r.kind === 'theme' ? THEMES[r.id] && THEMES[r.id].level
+      : r.kind === 'accent' ? ACCENTS[r.id] && ACCENTS[r.id].level
+      : r.kind === 'share' ? SHARE_STYLES[r.id] && SHARE_STYLES[r.id].level
+      : r.kind === 'title' ? titles[r.id]
+      : r.part === 'extra' ? EXTRAS[r.id] && EXTRAS[r.id].level : LOCKS[r.part] && LOCKS[r.part][r.id];
+    assert.equal(at, L, r.label + ' opens at level ' + L);
+    if (r.kind === 'avatar' && r.part !== 'extra') { assert.ok(!partOpen(r.part, r.id, L - 1)); assert.ok(partOpen(r.part, r.id, L)); }
+  }
+  // Nothing locked is left without a level that opens it.
+  for (const [id, t] of Object.entries(THEMES)) if (t.level) assert.equal(LEVEL_REWARDS[t.level].id, id);
+  for (const [id, a] of Object.entries(ACCENTS)) if (a.level) assert.equal(LEVEL_REWARDS[a.level].id, id);
+  for (const [id, x] of Object.entries(SHARE_STYLES)) if (x.level) assert.equal(LEVEL_REWARDS[x.level].id, id);
+  for (const [id, x] of Object.entries(EXTRAS)) if (x.level) assert.equal(LEVEL_REWARDS[x.level].id, id);
+  for (const [part, ids] of Object.entries(LOCKS)) for (const [id, L] of Object.entries(ids)) assert.equal(LEVEL_REWARDS[L].id, id, part + ' ' + id);
+  assert.equal(tierFor(1), 'Newcomer'); assert.equal(tierFor(4), 'Regular'); assert.equal(tierFor(30), 'Icon');
+  assert.equal(shareStyleFor('bold', 26), 'theme'); assert.equal(shareStyleFor('bold', 27), 'bold'); assert.equal(shareStyleFor('nope', 30), 'theme');
 });
 
 // ---------- Streaks and freezes ----------
@@ -223,4 +246,11 @@ test('the avatar: pieces open with levels and badges, and anything locked or unk
   const svg = avatarSvg({ extra: 'shades' }, 'Your avatar');
   assert.match(svg, /^<svg[^>]+role="img" aria-label="Your avatar"/);
   for (const id of Object.keys(EXTRAS)) assert.ok(avatarSvg({ extra: id }).includes('</svg>'));
+  for (const id of Object.keys(EYES)) assert.ok(avatarSvg({ eyes: id }).includes('</svg>'));
+  for (const id of Object.keys(MOUTHS)) assert.ok(avatarSvg({ mouth: id }).includes('</svg>'));
+  assert.equal(normalizeAvatar({ shape: 'hex', eyes: 'hearts', mouth: 'tongue', color: 9 }, 12).shape, 'circle', 'a locked shape falls back');
+  const top = normalizeAvatar({ shape: 'hex', eyes: 'hearts', mouth: 'tongue', color: 9 }, 30);
+  assert.deepEqual([top.shape, top.eyes, top.mouth, top.color], ['hex', 'hearts', 'tongue', 9]);
+  assert.equal(normalizeAvatar({ color: 8 }, 17).color, 0); assert.equal(normalizeAvatar({ color: 8 }, 18).color, 8);
+  assert.ok(Object.keys(SHAPES).length >= 4);
 });
