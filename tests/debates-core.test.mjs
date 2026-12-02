@@ -115,7 +115,13 @@ test('screening: clean passes, bad is blocked with a reason, borderline waits', 
   assert.ok(screen('BUY NOW BUY NOW BUY NOW CHEAP').reasons.includes('spam'));
   assert.ok(screen('this this this this this is great').reasons.includes('spam'));
   assert.ok(screen('Is my teacher Mr Lopez the worst?', 'topic').reasons.includes('private_person'));
-  assert.ok(screen('Jake from my class is annoying, agree?', 'topic').reasons.includes('private_person'));
+  assert.ok(screen('My teacher Mr Lopez gives too much homework, agree?', 'topic').reasons.includes('private_person'), 'capitalized at the start too');
+  assert.ok(screen('Is Jake from my class annoying?', 'topic').reasons.includes('private_person'));
+  // Maybe a private person, maybe a celebrity, a brand or a plain noun: a moderator decides.
+  for (const t of ['Jake from my class is annoying, agree?', 'Is Emma ugly?', 'Are Crocs ugly?'])
+    assert.deepEqual([screen(t, 'topic').decision, screen(t, 'topic').reasons], ['review', ['maybe_private']], t);
+  for (const t of ['Should kids in my class get phones?', 'my coach gives us too many laps', 'Is homework at my school too much?'])
+    assert.equal(screen(t, 'topic').decision, 'ok', t);
   assert.equal(screen('Is LeBron the best player ever?', 'topic').decision, 'ok', 'public figures are fine');
   assert.equal(screen('Anyone who disagrees is an idiot').decision, 'review');
   assert.ok(screen('n1gg3r').decision === 'block');

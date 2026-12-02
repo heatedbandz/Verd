@@ -95,13 +95,23 @@ const SELF_HARM = [/\b(kill|hurt|cut|harm)\s*(my|your)\s*sel(f|ves)\b/i, /\bsuic
 const THREATS = [/\b(i('| a)?m|i will|ima|gonna)\s+(going to\s+)?(kill|shoot|stab|beat|hurt|find)\s+(you|u|him|her|them)\b/i, /\byou('re| are)? (dead|going to die)\b/i, /\bbomb\b/i];
 const SEXUAL = [/\b(sex|sexy|naked|nude|boobs?|dick|pussy|cock|cum|blowjob|horny|porn)\b/i];
 const DOXX = [/\b\d{1,5}\s+\w+\s+(st|street|ave|avenue|rd|road|blvd|lane|ln|dr|drive|ct|court)\b/i, /\b\d{3}[-.\s]?\d{2}[-.\s]?\d{4}\b/, /[\w.+-]+@[\w-]+\.[a-z]{2,}/i];
-// Topics about one private person: "my teacher Mr Lopez", "Jake from my class", "is Emma ugly". Public figures are
-// fine ("Is LeBron the best ever?"), so this looks for the private framing, not for names.
-const PRIVATE_PERSON = [
-  /\b(my|our|his|her|their)\s+(teacher|coach|boss|ex|neighbou?r|classmate|cousin|sister|brother|mom|mum|dad|step\w*|friend|bf|gf|boyfriend|girlfriend|crush|roommate|principal|manager)\s+(mr\.?|mrs\.?|ms\.?|miss\s+)?[A-Z][a-z]+/,
-  /\b[A-Z][a-z]+\s+(from|in|at)\s+(my|our)\s+(class|school|grade|team|work|office|street|building|church)\b/i,
-  /\b(is|are)\s+[A-Z][a-z]+\s+(ugly|fat|dumb|stupid|a loser|a slut|annoying|weird)\b/
-];
+// Topics about one private person: "my teacher Mr Lopez", "Is Jake from my class...", "is Emma ugly". Public
+// figures are fine ("Is LeBron the best ever?"), so this looks for the private framing around a capitalized name.
+// The clear cases are refused; the ones that could be a celebrity or a brand ("Is Emma ugly?", "Are Crocs ugly?")
+// or a plain noun at the start ("Kids from my class...") wait for a moderator. setup.sql's screen_text matches.
+const RELATIONS = "teacher|coach|boss|ex|neighbou?r|classmate|cousin|sister|brother|mom|mum|dad|step\\w*|friend|bf|gf|boyfriend|girlfriend|crush|roommate|principal|manager";
+const P_RELATION = new RegExp(`\\b(?:my|our|his|her|their)\\s+(?:${RELATIONS})\\s+(?:mrs?\\.?\\s+|ms\\.?\\s+|miss\\s+)?([a-z]+)`, "gi");
+const P_PLACE = /\b([a-z]+)\s+(?:from|in|at)\s+(?:my|our)\s+(?:class|school|grade|team|work|office|street|building|church)\b/gi;
+const P_INSULT = /\b(?:is|are)\s+([a-z]+)\s+(?:ugly|fat|dumb|stupid|a loser|a slut|annoying|weird)\b/gi;
+const NAME = /^[A-Z][a-z]+$/;
+// "block", "review" or null.
+export function privatePerson(t){
+  if ([...t.matchAll(P_RELATION)].some(m => NAME.test(m[1]))) return "block";
+  const place = [...t.matchAll(P_PLACE)].filter(m => NAME.test(m[1]));
+  if (place.some(m => m.index > 0)) return "block";
+  if (place.length || [...t.matchAll(P_INSULT)].some(m => NAME.test(m[1]))) return "review";
+  return null;
+}
 const BORDERLINE = [/\b(hate|stupid|idiots?|dumb|trash|garbage|losers?)\b/i, /\b(all|every)\s+(men|women|boys|girls)\s+(are|is)\b/i];
 
 export const LIMITS = { topic: [8, 120], side: [1, 40], argument: [2, 280], solution: [4, 140], notes: [0, 500] };
@@ -118,10 +128,12 @@ export function screen(text, kind = "argument"){
   if (SEXUAL.some(r => r.test(t) || r.test(u))) reasons.push("sexual");
   if (DOXX.some(r => r.test(t))) reasons.push("doxxing");
   if (spammy(t)) reasons.push("spam");
-  if (kind === "topic" && PRIVATE_PERSON.some(r => r.test(t))) reasons.push("private_person");
+  const who = kind === "topic" ? privatePerson(t) : null;
+  if (who === "block") reasons.push("private_person");
   const hard = reasons.filter(r => r !== "borderline");
   // Self-harm gets its own answer first: someone who wrote it should see where help is, not a filter message.
   if (hard.length) return { decision: "block", reasons: hard, help: HELP[hard.includes("self_harm") ? "self_harm" : hard[0]] || HELP.blocked_terms };
+  if (who === "review") return { decision: "review", reasons: ["maybe_private"], help: "A moderator will look at this first: debates about someone who isn't a public figure aren't allowed." };
   if (BORDERLINE.some(r => r.test(t))) return { decision: "review", reasons: ["borderline"], help: "A moderator will look at this before it shows." };
   return { decision: "ok", reasons: [] };
 }

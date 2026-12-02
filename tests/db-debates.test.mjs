@@ -384,3 +384,22 @@ test('old feed posts become debates with their votes; friends posts never do', a
   await admin(readFileSync(here('../setup.sql'), 'utf8'));
   assert.equal((await one(`select count(*)::int n from public.debates where from_post = any($1::bigint[])`, [[pub, usa, fr]])).n, 2, 'running it again moves nothing twice');
 });
+
+test('screening: the database and the composer (debates-core.js screen) decide the same, on every kind of item', async () => {
+  const { screen } = await import('../debates-core.js');
+  const items = [
+    ['topic', 'Should school start at 9 instead of 8?'], ['topic', 'Is LeBron the greatest basketball player ever?'],
+    ['topic', 'Is my teacher Mr Lopez the worst?'], ['topic', 'My teacher Mr Lopez gives too much homework, agree?'],
+    ['topic', 'Is Jake from my class annoying?'], ['topic', 'Jake from my class is annoying, agree?'], ['topic', 'Is Emma ugly?'],
+    ['topic', 'Are Crocs ugly?'], ['topic', 'Should kids in my class get phones?'], ['topic', 'my coach gives us too many laps'],
+    ['topic', 'Pineapple pizza is garbage, change my mind'], ['topic', 'Is it true that all girls are bad at video games?'],
+    ['argument', 'Kids learn better when they sleep more.'], ['argument', 'Anyone who disagrees is an idiot.'],
+    ['argument', "I'm going to find you after school"], ['argument', 'He lives at 42 Oak Street, go ask him'],
+    ['argument', 'Sometimes I just want to die'], ['argument', 'WAKE UP PEOPLE THIS IS OBVIOUS'], ['argument', 'this this this this this is great'],
+    ['solution', "Text me at 555-201-3344 and I'll explain"], ['solution', 'Open a second grab-and-go line']
+  ];
+  for (const [kind, t] of items) {
+    const js = screen(t, kind).decision, db = (await one('select verd_private.screen_text($1, $2) as s', [t, kind])).s;
+    assert.equal(db.startsWith('block') ? 'block' : db, js, `${kind}: ${t}`);
+  }
+});

@@ -330,10 +330,17 @@ begin
   for w, n in select x, count(*) from regexp_split_to_table(lower(coalesce(t, '')), '[^a-z'']+') x where char_length(x) > 2 group by x loop
     if n >= 5 then return 'block:spam'; end if;
   end loop;
-  if kind = 'topic' and (
-       t ~ '\m(my|our|his|her|their)\s+(teacher|coach|boss|ex|neighbou?r|classmate|cousin|sister|brother|mom|mum|dad|step\w*|friend|bf|gf|boyfriend|girlfriend|crush|roommate|principal|manager)\s+(mr\.?|mrs\.?|ms\.?|miss\s+)?[A-Z][a-z]+'
-    or t ~* '\m[a-z]+\s+(from|in|at)\s+(my|our)\s+(class|school|grade|team|work|office|street|building|church)\M'
-    or t ~ '\m(is|are)\s+[A-Z][a-z]+\s+(ugly|fat|dumb|stupid|a loser|a slut|annoying|weird)\M') then return 'block:private_person'; end if;
+  -- A private person (debates-core.js privatePerson): the clear cases are refused, the maybes wait for a moderator.
+  if kind = 'topic' then
+    if exists (select 1 from regexp_matches(t, '\m(?:my|our|his|her|their)\s+(?:teacher|coach|boss|ex|neighbou?r|classmate|cousin|sister|brother|mom|mum|dad|step\w*|friend|bf|gf|boyfriend|girlfriend|crush|roommate|principal|manager)\s+(?:mrs?\.?\s+|ms\.?\s+|miss\s+)?([a-z]+)', 'gi') m
+                where m[1] ~ '^[A-Z][a-z]+$')
+       or exists (select 1 from regexp_matches(t, '(^|.)\m([a-z]+)\s+(?:from|in|at)\s+(?:my|our)\s+(?:class|school|grade|team|work|office|street|building|church)\M', 'gi') m
+                   where m[2] ~ '^[A-Z][a-z]+$' and m[1] <> '') then return 'block:private_person'; end if;
+    if exists (select 1 from regexp_matches(t, '(^|.)\m([a-z]+)\s+(?:from|in|at)\s+(?:my|our)\s+(?:class|school|grade|team|work|office|street|building|church)\M', 'gi') m
+                where m[2] ~ '^[A-Z][a-z]+$')
+       or exists (select 1 from regexp_matches(t, '\m(?:is|are)\s+([a-z]+)\s+(?:ugly|fat|dumb|stupid|a loser|a slut|annoying|weird)\M', 'gi') m
+                   where m[1] ~ '^[A-Z][a-z]+$') then return 'review'; end if;
+  end if;
   if t ~* '\m(hate|stupid|idiots?|dumb|trash|garbage|losers?)\M' or t ~* '\m(all|every)\s+(men|women|boys|girls)\s+(are|is)\M' then return 'review'; end if;
   return 'ok';
 end $$;
