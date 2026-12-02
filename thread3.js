@@ -1,0 +1,158 @@
+// Thread 3's hooks into the app: Friends, rewards and customization, plugged into the contract Thread 1 left
+// (CHANGELOG-thread-1.md). routes/index.js imports this file; it stays small, and everything with any weight
+// (Predict, the XP chip, Me's cards, Settings' sections, the pages) downloads only when it's first needed.
+//
+// All of it sits behind FEATURE_FRIENDS (flags.js), so nothing here shows until that flag is on. Measurement
+// (metrics.js) is the exception: it runs whatever the flag, so the KPIs have a baseline from before Friends.
+import { registerRoute, registerMeSection, registerSettingsSection, registerStart } from "./router.js";
+import { registerBeforeReveal, registerTodaySection } from "./today.js";
+import { registerTourCard } from "./tour.js";
+import { flag } from "./flags.js";
+import { el, icon, store, idle } from "./util.js";
+import { S, mine, answeredDays } from "./state.js";
+import { watchPage } from "./metrics.js";
+
+const ON = "FEATURE_FRIENDS", on = () => flag(ON);
+let ctx = null;
+const live = () => ctx && ctx.backend && ctx.backend.mode === "live";
+// The look as this phone has it (look-sync.js keeps it; read raw here so Today's first download stays small).
+const localLook = () => store.get("look", null) || {};
+const calmMode = () => !!localLook().calm;
+const predictJs = () => import("./predict.js");
+const meJs = () => import("./me-rewards.js");
+const settingsJs = () => import("./settings-look.js");
+
+// ---------- Pages ----------
+registerRoute({ name: "friend-link", path: "/f", flag: ON, title: "A friend's ask", load: () => import("./routes/friend-link.js") });
+registerRoute({ name: "admin", path: "/admin", title: "Numbers", load: () => import("./routes/admin.js") });
+
+// ---------- At start ----------
+registerStart(async c => {
+  ctx = c;
+  watchPage();
+  if (!on()) return;
+  import("./look-sync.js").then(m => m.syncLook(c));
+  installPrompt();
+  idle(async () => {
+    if (!live() || !c.backend.signedIn()) return;
+    predictJs();   // so Predict opens at once on the first tap
+    if (!calmMode()) (await predictJs()).xpChip(c);
+    // Opening Verd counts as opening its notifications (they stop after 3 days of not being opened).
+    c.backend.rpc("my_notifications", {}, true).catch(() => {});
+    friendsWaiting();
+  });
+});
+// The account's look, when it changes elsewhere, and calm mode turning the XP chip off and on.
+addEventListener("verd:look", e => {
+  const slot = document.getElementById("xpSlot");
+  if (!slot) return;
+  if (e.detail && e.detail.calm) slot.replaceChildren();
+  else if (live() && ctx.backend.signedIn() && !slot.childNodes.length) predictJs().then(m => m.xpChip(ctx));
+});
+
+// ---------- Today: Predict the split, then the verdict's texture ----------
+registerBeforeReveal(async (slot, info) => {
+  if (!on() || !live() || localLook().predict === false) return;
+  const m = await predictJs();
+  return m.runPredict(slot, info, ctx);
+});
+document.addEventListener("verd:verdict", e => {
+  if (!on()) return;
+  predictJs().then(m => {
+    m.texture(e.detail || {});
+    if (!calmMode()) setTimeout(() => m.xpChip(ctx, { after: true }), 900);
+    maybeInstall();
+  });
+});
+
+// Below the verdict: friends waiting on you, the weekly recap on Sundays, and a reason to come back tomorrow.
+registerTodaySection({ id: "friends-waiting", order: 15, render(sec){
+  if (!on()) return false;
+  const w = store.get("friendsWaiting", null);
+  const sunday = new Date().toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Los_Angeles" }) === "Sun";
+  if (!(w && w.n) && !(sunday && w && w.friends)) return false;
+  const h = el("h2", "tcard-h"); h.innerHTML = icon("friends") + "<span>" + (w.n ? "Friends are waiting on you" : "Your week with friends") + "</span>";
+  const a = el("a", "tlink", !w.n ? "See your Weekly Friends Recap" : w.n === 1 ? (w.first || "A friend") + " is waiting for your take" : w.n + " asks are waiting for your take, oldest first");
+  a.href = "/friends"; a.dataset.route = "";
+  sec.append(h, a);
+} });
+registerTodaySection({ id: "tomorrow", order: 25, render(sec){
+  if (!on() || !mine() || calmMode()) return false;
+  const s = store.get("statsLite", null), reasons = [];
+  const pr = store.get("prediction", null);
+  if (pr && pr.day === S.todayKey) reasons.push("Your guess of " + pr.g + "% is scored at midnight.");
+  if (s){
+    if (s.streak) reasons.push("Answer tomorrow for a " + (s.streak + 1) + "-day streak" + (s.freezes ? " (" + s.freezes + (s.freezes === 1 ? " freeze" : " freezes") + " held)." : "."));
+    if (s.next_level && s.next_level - s.xp <= 60) reasons.push((s.next_level - s.xp) + " XP to level " + (s.level + 1) + (s.next_reward ? ": " + s.next_reward + "." : "."));
+  }
+  if (!reasons.length) return false;
+  const h = el("h2", "tcard-h"); h.innerHTML = icon("calendar") + "<span>Tomorrow</span>";
+  sec.append(h, ...reasons.slice(0, 2).map(t => el("p", "tcard-p", t)));
+} });
+
+// How many friends' asks wait on you, kept on this phone so Today can say so in its first paint.
+async function friendsWaiting(){
+  try{
+    const { friendsData } = await import("./friends-data.js");
+    const f = await friendsData(ctx.backend).feed();
+    const w = (f && f.waiting) || [];
+    store.set("friendsWaiting", { n: w.length, first: w[0] && w[0].author && (w[0].author.name || (w[0].author.username ? "@" + w[0].author.username : null)), friends: !!(f && f.friends), t: Date.now() });
+  }catch{}
+}
+
+// ---------- Me and Settings ----------
+const lazy = (load, name, opts = {}) => (root, c) => {
+  if (opts.calmNote && calmMode()){ const card = el("section", "rw-card"); card.append(el("p", "rw-p", "Calm mode is on: streaks, XP and badges are hidden. Turn it off in Settings, under Feel.")); root.replaceChildren(card); return; }
+  if (opts.hideInCalm && calmMode()) return false;
+  const sk = el("section", "rw-card"); sk.append(el("div", "fx-skel")); sk.setAttribute("aria-busy", "true"); root.replaceChildren(sk);
+  load().then(m => m[name](root, c)).catch(() => root.replaceChildren());
+};
+registerMeSection({ id: "level", order: 45, flag: ON, render: lazy(meJs, "renderLevel", { calmNote: true }) });
+registerMeSection({ id: "badges", order: 46, flag: ON, render: lazy(meJs, "renderBadges", { hideInCalm: true }) });
+registerMeSection({ id: "stats", order: 47, flag: ON, render: lazy(meJs, "renderStats", { hideInCalm: true }) });
+registerMeSection({ id: "type", order: 48, flag: ON, render: lazy(meJs, "renderType") });
+
+const section = (title, sub, name) => (root, c) => {
+  const card = el("section", "rw-card"), h = el("h2", "rw-h", title), body = el("div");
+  if (sub) h.append(el("small", "", sub));
+  card.id = "settings-" + name.replace(/^render/, "").toLowerCase(); card.append(h, body); root.replaceChildren(card);
+  settingsJs().then(m => m[name](body, c)).catch(() => body.append(el("p", "rw-p", "Couldn't load this. Check your connection.")));
+};
+registerSettingsSection({ id: "look", order: 45, flag: ON, render: section("Look", "Themes and accents unlock as you level up", "renderLook") });
+registerSettingsSection({ id: "avatar", order: 46, flag: ON, render: section("Avatar and profile", "What friends see next to your name", "renderAvatar") });
+registerSettingsSection({ id: "home", order: 47, flag: ON, render: section("Home", "Where Verd opens and what's under the question", "renderHome") });
+registerSettingsSection({ id: "feel", order: 48, flag: ON, render: section("Feel", null, "renderFeel") });
+registerSettingsSection({ id: "notify", order: 49, flag: ON, render: section("Notifications", "One a day at most, unless you choose more", "renderNotify") });
+
+// ---------- The first-run tour ----------
+registerTourCard({ id: "friends", flag: ON, order: 4, title: "Friends", body: "Ask your friends anything: approve me, pick for me, advice. Only the people you pick see it." });
+registerTourCard({ id: "rewards", flag: ON, order: 8, title: "Earn as you go", body: "Answers earn XP. Levels unlock themes, titles and avatar pieces. Nothing is for sale." });
+
+// ---------- Add to home screen: after your third day, asked at most twice ----------
+let deferred = null;
+function installPrompt(){
+  addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferred = e; });
+  addEventListener("appinstalled", () => { store.set("installAsked", 9); deferred = null; });
+}
+const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const ios = () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
+function maybeInstall(){
+  const asked = store.get("installAsked", 0), last = store.get("installAskedAt", 0);
+  if (standalone() || asked >= 2 || answeredDays() < 3 || Date.now() - last < 3 * 864e5) return;
+  if (!deferred && !ios()) return;
+  setTimeout(async () => {
+    if (!ctx || !ctx.openSheet) return;
+    store.set("installAsked", asked + 1); store.set("installAskedAt", Date.now());
+    ctx.openSheet({ title: "Put Verd on your home screen", sub: "One tap to today's question, and it opens like an app.",
+      build(body, close){
+        if (deferred){
+          const add = el("button", "btn btn-primary", "Add Verd"); add.type = "button";
+          add.onclick = async () => { const d = deferred; deferred = null; close(); try{ await d.prompt(); }catch{} };
+          body.append(add);
+        } else {
+          body.append(el("p", "rw-p", "Tap the Share button at the bottom of Safari, then “Add to Home Screen”."));
+        }
+        const no = el("button", "btn btn-ghost", "Not now"); no.type = "button"; no.onclick = close; body.append(no);
+      } });
+  }, 2500);
+}

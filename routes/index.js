@@ -22,3 +22,4 @@ registerCreate({ space: "debates", id: "fix-issue", flag: "FEATURE_DEBATES", lab
   run: ctx => ctx.navigate("/debates?new=fix") });
 registerCreate({ space: "friends", id: "ask-friends", flag: "FEATURE_FRIENDS", label: "Ask my friends", sub: "Only your friends see it.", icon: "friends",
   run: ctx => ctx.navigate("/friends?new=ask") });
+import "../thread3.js";   // Thread 3: Friends, rewards and customization (its pages, sections and start hooks)

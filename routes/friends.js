@@ -707,7 +707,7 @@ async function invite(qr){
   if (!code){ toast("Your invite is ready after your first answer."); return; }
   const url = siteUrl() + "#" + (tok ? "i=" + tok + "&" : "") + "f=" + code + (me.name ? "&n=" + encodeURIComponent(me.name) : "");
   // The reward event (and, through it, the invite_created measurement).
-  if (ctx.emitEvent) ctx.emitEvent(null, "invite_created", { what: qr ? "qr" : "link" });
+  if (ctx.emitEvent) ctx.emitEvent("invite_created", { what: qr ? "qr" : "link" });
   if (!qr){
     try{ if (navigator.share){ await navigator.share({ title: "Verd", text: "Join me on Verd. Sign in and we're friends right away.", url }); return; } }catch(e){ if (e && e.name === "AbortError") return; }
     try{ await navigator.clipboard.writeText(url); toast("Invite link copied."); }catch{ toast(url); }
