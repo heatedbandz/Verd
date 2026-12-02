@@ -160,7 +160,7 @@ async function editors(sec){
       };
       li.append(t, del); list.append(li);
     }
-    if (q.queue.length > 14){ const m = el("button", "btn btn-text", all ? "Show the next 14 days" : "Show all " + q.queue.length + " days"); m.type = "button"; m.onclick = () => { all = !all; show(q); }; list.append(m); }
+    if (q.queue.length > 14){ const m = el("button", "btn btn-text", all ? "Show the next 14 days" : "Show all " + q.queue.length + " days"); m.type = "button"; m.onclick = () => { all = !all; show(q); }; const li = el("li", "item"); li.append(m); list.append(li); }
   };
   try{ show(await ctx.backend.editors.list()); }catch{ note.textContent = "Couldn't load the schedule. Check your connection."; }
   const df = el("label", "field"), day = el("input", "input"); day.type = "date"; day.min = dayKey(S.today + 1); day.value = dayKey(S.today + 1); df.append(el("span", "field-l", "Day"), day);
