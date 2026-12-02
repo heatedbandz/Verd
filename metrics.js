@@ -85,7 +85,8 @@ export function watchPage(){
   addEventListener("verd:event", e => {
     const d = e.detail || {};
     if (d.type === "share") metric("share_tap", { what: (d.payload && d.payload.what) || "verdict" });
-    if (d.type === "invite_created") metric("invite_created", { what: (d.payload && d.payload.what) || "link" });
+    // Thread 1 names the kind of invite "kind" (link, qr, ask_friend, joined); Friends names it "what".
+    if (d.type === "invite_created"){ const p = d.payload || {}; metric("invite_created", { what: p.what || p.kind || "link" }); }
     if (d.type === "queue_submit") metric("queue_submit");
     if (d.type === "queue_upvote") metric("queue_upvote");
   });

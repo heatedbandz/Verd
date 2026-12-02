@@ -61,7 +61,7 @@ export async function renderLook(root, ctx){
       const chk = accentCheck(id, l.theme), locked = a.level && level < a.level;
       const b = el("button", "st-dot"); b.type = "button"; b.style.background = a[modeOf(l.theme)];
       b.setAttribute("aria-pressed", String(l.accent === id)); b.disabled = !chk.ok || !!locked;
-      b.setAttribute("aria-label", a.name + (locked ? ", opens at level " + a.level : !chk.ok ? ", " + chk.why.toLowerCase() : ""));
+      b.setAttribute("aria-label", a.name + (locked ? ", opens at level " + a.level : !chk.ok ? ", " + chk.why[0].toLowerCase() + chk.why.slice(1) : ""));
       b.title = locked ? "Level " + a.level : chk.ok ? a.name : chk.why;
       if (l.accent === id) b.innerHTML = icon("check");
       b.onclick = () => { setLook(ctx, { accent: id }); draw2(); };
