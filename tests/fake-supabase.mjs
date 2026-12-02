@@ -25,7 +25,10 @@ export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = '
   const flows = new Map(), codes = new Map();   // Google sign-ins under way, and one-time codes waiting for their verifier
   let offline = false, google = true, manualLinking = true;
   const issue = (uid, anonymous = true) => {
-    const at = 'at-' + randomUUID(), rt = 'rt-' + randomUUID();
+    // Shaped like Supabase's: a JWT the app can read its own user id and kind from (it never checks the signature).
+    const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const at = b64({ alg: 'none', typ: 'JWT' }) + '.' + b64({ sub: uid, role: 'authenticated', is_anonymous: anonymous, exp: Math.floor(Date.now() / 1000) + 3600 }) + '.' + randomUUID().replace(/-/g, '');
+    const rt = 'rt-' + randomUUID();
     tokens.set(at, uid); refresh.set(rt, uid);
     return { access_token: at, refresh_token: rt, token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: uid, is_anonymous: anonymous } };
   };
