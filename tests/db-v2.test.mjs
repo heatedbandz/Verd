@@ -164,13 +164,13 @@ test('the streak counts an answer cast late on its Pacific day, and follows whic
 const builtIn = () => JSON.parse(readFileSync(here('../index.html'), 'utf8').match(/<script[^>]*id="verd-data"[^>]*>([\s\S]*?)<\/script>/)[1]);
 const realAccount = async () => user(true);
 
-// The page holds the same 104, so it can paint today's question before the database answers, and it agrees with the
+// The page holds the same 164, so it can paint today's question before the database answers, and it agrees with the
 // database on every day until an editor queues something new.
-test('the database has the questions the site asked, on the days it asked them, then the sharper ones to February 28, and so does the page', async () => {
+test('the database has the questions the site asked, on the days it asked them, then the sharper ones to February 28, then 60 more to April 29, and so does the page', async () => {
   const data = builtIn();
-  assert.equal(data.questions.length, 104);
+  assert.equal(data.questions.length, 164);
   const { rows } = await admin(`select active_date::text as d, text, answers, topic from public.questions order by active_date`);
-  assert.equal(rows.length, 104);
+  assert.equal(rows.length, 164);
   data.questions.forEach(([text, answers, topic], i) => {
     assert.deepEqual(rows[i], { d: day(data.start, i), text, answers, topic }, 'built-in question ' + (i + 1));
   });
@@ -178,6 +178,8 @@ test('the database has the questions the site asked, on the days it asked them, 
   assert.equal(rows[14].d, '2026-12-01');
   assert.equal(rows[14].text, 'Would you want to know what everyone really thinks of you?');
   assert.equal(rows[103].d, '2027-02-28');
+  assert.equal(rows[163].d, '2027-04-29', 'the seed questions (scripts/seed-questions.mjs) run to April 29');
+  assert.equal(new Set(rows.map(r => r.text.toLowerCase())).size, rows.length, 'no question twice');
   assert.ok(!rows.some(r => /^(Summer or winter|Tea or coffee|Books or movies|Is water wet|Pancakes or waffles)\?$/.test(r.text)), 'the plain this-or-that picks are gone');
 });
 
@@ -231,14 +233,14 @@ test('anyone can read today\'s question and earlier ones, but not the days still
 
 test('a day nobody queued reruns an older question, the same one for everyone, and says so', async () => {
   const at = async d => one(`select text, rerun_of::text as r from verd_private.question_for($1)`, [d]);
-  assert.deepEqual(await at('2027-03-01'), { text: 'Would you rather be able to fly or be invisible?', r: '2026-11-17' });
-  assert.deepEqual(await at('2027-03-02'), { text: 'Cats or dogs?', r: '2026-11-18' });
-  assert.deepEqual(await at('2027-03-01'), await at('2027-03-01'));
-  assert.equal((await at('2027-02-28')).r, null, 'a queued day is not a rerun');
+  assert.deepEqual(await at('2027-04-30'), { text: 'Would you rather be able to fly or be invisible?', r: '2026-11-17' });
+  assert.deepEqual(await at('2027-05-01'), { text: 'Cats or dogs?', r: '2026-11-18' });
+  assert.deepEqual(await at('2027-04-30'), await at('2027-04-30'));
+  assert.equal((await at('2027-04-29')).r, null, 'a queued day is not a rerun');
 });
 
 test('the page works out every day the way the database does, before and after an editor queues one', async () => {
-  const { questionFor, dayIndex } = await import('../core.js');
+  const { questionFor } = await import('../core.js');
   const data = builtIn(), rows = Object.fromEntries(data.questions.map((q, i) => [i, q]));
   const check = async (rows, from, to, why) => {
     for (let n = from; n <= to; n++){
@@ -246,10 +248,10 @@ test('the page works out every day the way the database does, before and after a
       assert.deepEqual({ text: q[0], answers: q[1], topic: q[2] }, db, why + ', day ' + n);
     }
   };
-  await check(rows, 0, 160, 'built in');
+  await check(rows, 0, 200, 'built in');
   // A phone learns a queued day from the database (es_rows); after that it agrees on that day and every one after it.
   const ed = await realAccount(); await admin('insert into public.editors (user_id) values ($1)', [ed]);
-  const n = dayIndex(today, data.start) + 120, d = day(data.start, n), q = ['Is this a queued test day?', ['Yes', 'No'], 'life'];
+  const n = data.questions.length + 10, d = day(data.start, n), q = ['Is this a queued test day?', ['Yes', 'No'], 'life'];
   await call(ed, 'queue_question', [d, q[0], q[1], q[2]]);
   await check({ ...rows, [n]: q }, 40, n + 80, 'queued');
   await call(ed, 'unqueue_question', [d]);
@@ -265,14 +267,14 @@ test('the sign-up sheet offers exactly the pictures the database accepts', async
 test('the archive shows past days, newest first, with final results only where enough people answered', async () => {
   const d1 = '2026-11-20', d2 = '2026-11-19';   // days no other test answers
   for (let i = 0; i < 12; i++) await admin('insert into public.votes (day, user_id, choice) values ($1, $2, $3)', [d1, await user(), i % 3 === 0 ? 1 : 0]);
-  for (let i = 0; i < 3; i++) await admin('insert into public.votes (day, user_id, choice) values ($1, $2, 0)', [d2, await user()]);
+  for (let i = 0; i < 2; i++) await admin('insert into public.votes (day, user_id, choice) values ($1, $2, 0)', [d2, await user()]);
   const list = await call(null, 'get_archive', ['2026-11-21', 3], 'anon');
   assert.deepEqual(list.map(x => x.day), [d1, d2, '2026-11-18'], 'newest first, from the day before');
   assert.equal((await call(null, 'get_archive', [null, 1], 'anon'))[0].day, day(today, -1), 'by default it starts yesterday: today stays out');
   assert.equal(list[0].world.n, 12);
   assert.deepEqual(list[0].world.counts, [8, 4]);
-  assert.equal(list[1].world.n, 3);
-  assert.equal(list[1].world.counts, null, 'under 10 answers: no split');
+  assert.equal(list[1].world.n, 2);
+  assert.equal(list[1].world.counts, null, 'under 3 answers (min_world): no split');
   assert.equal(list[0].text, (await one('select text from public.questions where active_date = $1', [d1])).text);
   assert.ok(!/user_id|choice/.test(JSON.stringify(list)), 'totals only');
   assert.equal((await call(null, 'get_archive', [null, 500], 'anon')).length, Math.min(30, (await one(`select count(*)::int as k from public.questions where active_date < $1`, [today])).k));
@@ -303,7 +305,7 @@ test('only editors queue questions, only for days still to come, and the queue s
   const stranger = await realAccount(), ed = await realAccount(), mod = await realAccount();
   await admin('insert into public.editors (user_id) values ($1)', [ed]);
   await admin('insert into public.moderators (user_id) values ($1)', [mod]);
-  const later = day(today, 120);   // after the queue that runs to February 28
+  const later = day('2027-04-29', 20);   // after the questions that run to April 29
   for (const who of [anonEditor, stranger]) {
     await refused(call(who, 'question_queue'), /editors only/, 'not an editor');
     await refused(call(who, 'queue_question', [later, 'Is this a test question?', ['Yes', 'No'], 'takes']), /editors only/, 'not an editor');
@@ -311,7 +313,7 @@ test('only editors queue questions, only for days still to come, and the queue s
   await denied(call(null, 'question_queue', [], 'anon'), 'anon queue');
   const q = await call(ed, 'queue_question', [later, '  Is   this a test question? ', [' Yes ', 'No'], 'Takes']);
   assert.deepEqual(q.queue.find(x => x.day === later), { day: later, text: 'Is this a test question?', answers: ['Yes', 'No'], topic: 'takes' });
-  const ready = (await one(`select count(*)::int as k from public.questions where active_date > $1 and active_date <= '2027-02-28'`, [today])).k;
+  const ready = (await one(`select count(*)::int as k from public.questions where active_date > $1 and active_date <= '2027-04-29'`, [today])).k;
   assert.equal(q.days_ready, ready, 'days ready in a row from tomorrow');
   assert.equal(q.first_gap, day(today, ready + 1));
   const replaced = await call(mod, 'queue_question', [later, 'Is this the second test?', ['Yes', 'No', 'Maybe'], 'life']);
@@ -870,6 +872,35 @@ const CALLABLE = {
     'set_friends(codes text[])', 'set_my_name(n text)', 'set_privacy(who_sees text, in_suggestions boolean)', 'set_username(n text)',
     'suggest_question(q text, answers text[])', 'unblock_user(c text)', 'unqueue_question(d date)', 'username_check(n text)'],
 };
+// Added by the rebuild threads. Each thread keeps its own list, so their changes never clash; the test compares the
+// union, sorted, with what the database allows.
+const ADDED = {
+  // Thread 1 (foundation and Today): reward events, the question queue, comments on the daily question, reports with
+  // reasons, page speed from real phones, bio and title, and Contact.
+  thread1: {
+    anon: ['day_comments(d date, before_id bigint, lim integer)', 'queue_list(lim integer, after_upvotes integer, after_id bigint)'],
+    authenticated: [
+      'add_day_comment(d date, body text)',
+      'close_contact(mid bigint)',
+      'contact_inbox()',
+      'day_comments(d date, before_id bigint, lim integer)',
+      'delete_day_comment(cid bigint)',
+      'flag_item(kind text, iid bigint, reason text)',
+      'flagged_items()',
+      'moderate_item(kind text, iid bigint, decision text, why text)',
+      'my_queue()',
+      'queue_list(lim integer, after_upvotes integer, after_id bigint)',
+      'record_event(t text, p jsonb)',
+      'record_rum(m jsonb)',
+      'rum_summary()',
+      'send_contact(body text, link text, topic text)',
+      'set_profile(bio text, title text)',
+      'submit_question(q text, answers text[], topic text)',
+      'upvote_question(qid bigint, up boolean)',
+      'withdraw_question(qid bigint)']
+  }
+};
+const allowed = role => [...new Set([...CALLABLE[role], ...Object.values(ADDED).flatMap(t => t[role])])].sort();
 
 test('every table is locked: row level security on, and no browser role can read or write one directly', async () => {
   const rels = (await admin(`select n.nspname as s, c.relname as t, c.relkind as k, c.relrowsecurity as rls
@@ -906,8 +937,8 @@ test('only the listed functions can be called from the browser, each runs with a
                                    p.prosecdef as definer, p.proconfig as cfg
                               from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                              where n.nspname = 'public' order by 1`)).rows;
-  assert.deepEqual(fns.filter(f => f.anon).map(f => f.f), CALLABLE.anon, 'signed out');
-  assert.deepEqual(fns.filter(f => f.auth).map(f => f.f), CALLABLE.authenticated, 'signed in (anonymous counts)');
+  assert.deepEqual(fns.filter(f => f.anon).map(f => f.f), allowed('anon'), 'signed out');
+  assert.deepEqual(fns.filter(f => f.auth).map(f => f.f), allowed('authenticated'), 'signed in (anonymous counts)');
   for (const f of fns) assert.ok(f.definer && (f.cfg || []).includes('search_path=public'), f.f + ' runs without a fixed search path');
   const hidden = (await admin(`select n.nspname || '.' || p.proname as f, has_function_privilege('anon', p.oid, 'execute') as anon,
                                       has_function_privilege('authenticated', p.oid, 'execute') as auth
