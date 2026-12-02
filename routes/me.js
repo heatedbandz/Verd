@@ -43,6 +43,11 @@ async function draw(){
   for (const p of parts){ const sec = el("section", "sec"); if (p.id) sec.id = p.id; try{ if (await p.render(sec, ctx) !== false && sec.childNodes.length) page.append(sec); }catch{} }
   const foot = el("a", "tlink-card"); foot.href = "/settings"; foot.dataset.route = "";
   foot.innerHTML = icon("gear") + "<span><b>Settings</b><small>Account, look, notifications, privacy, help and more</small></span>" + icon("right");
+  // With Thread 3's cards still landing above it, the Settings row waits for them (or 4 seconds), so it never jumps.
+  if (ctx.flag("FEATURE_FRIENDS") && ctx.backend.mode === "live" && ctx.backend.signedIn()){
+    foot.hidden = true; const show = () => { foot.hidden = false; };
+    addEventListener("verd:me-extras", show, { once: true }); setTimeout(show, 4000);
+  }
   page.append(foot);
   if (me === drawing && root) root.replaceChildren(page);
 }

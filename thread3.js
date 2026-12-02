@@ -160,16 +160,19 @@ const lazy = (load, name, opts = {}) => (root, c) => {
       el("p", "", "Badges, your stats and your opinion type show here as you earn them."));
     return;
   }
-  // The inbox holds a place only when it had something unread last time, so it doesn't push the page down as it lands.
-  if (opts.quietUntilLoaded && !store.get("inboxUnread", 0)){ root.hidden = true; root.append(el("span")); }
-  else { const sk = el("section", "rw-card"); sk.append(el("div", "rw-skel")); sk.setAttribute("aria-busy", "true"); root.replaceChildren(sk); }
-  load().then(m => m[name](root, c)).catch(() => root.replaceChildren());
+  // Each card stays out of sight until it's ready, and they come in top to bottom: a card only ever lands below the
+  // ones already showing, so nothing on screen moves (Me is compact enough that these start inside the first screen).
+  root.hidden = true; root.append(el("span"));
+  const ready = load().then(m => m[name](root, c)).catch(() => root.replaceChildren());
+  meChain = meChain.then(() => ready).then(() => { if (!opts.quietUntilLoaded && root.childNodes.length) root.hidden = false; });
+  if (opts.last) meChain = meChain.then(() => dispatchEvent(new CustomEvent("verd:me-extras")));
 };
-registerMeSection({ id: "inbox", order: 12, flag: ON, render: lazy(meJs, "renderInbox", { quietUntilLoaded: true }) });
+let meChain = Promise.resolve();
+registerMeSection({ id: "inbox", order: 44, flag: ON, render: lazy(meJs, "renderInbox", { quietUntilLoaded: true }) });
 registerMeSection({ id: "level", order: 45, flag: ON, render: lazy(meJs, "renderLevel", { calmNote: true, guest: true }) });
 registerMeSection({ id: "badges", order: 46, flag: ON, render: lazy(meJs, "renderBadges", { hideInCalm: true }) });
 registerMeSection({ id: "stats", order: 47, flag: ON, render: lazy(meJs, "renderStats", { hideInCalm: true }) });
-registerMeSection({ id: "type", order: 48, flag: ON, render: lazy(meJs, "renderType") });
+registerMeSection({ id: "type", order: 48, flag: ON, render: lazy(meJs, "renderType", { last: true }) });
 
 const section = (title, sub, name) => (root, c) => {
   const card = el("section", "rw-card"), h = el("h2", "rw-h", title), body = el("div");
