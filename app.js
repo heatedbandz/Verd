@@ -326,6 +326,13 @@ document.addEventListener("visibilitychange", () => {
   const land = (store.get("look", null) || {}).landing;
   if (location.pathname === "/" && !location.search && (land === "debates" || land === "friends") && flag(land === "debates" ? "FEATURE_DEBATES" : "FEATURE_FRIENDS"))
     history.replaceState(history.state, "", "/" + land);
+  // Links from before the rebuild, and the share pages: /?d=<day> is that day's results (today's is Today itself),
+  // /?p=<id> is a post. The #part (an invite) stays.
+  const old = new URLSearchParams(location.search), od = old.get("d") || "", op = old.get("p") || "";
+  if (location.pathname === "/" && /^\d{4}-\d{2}-\d{2}$/.test(od))
+    history.replaceState(history.state, "", (od === S.todayKey ? "/" : "/archive?d=" + od) + location.hash);
+  else if (location.pathname === "/" && /^[1-9]\d{0,17}$/.test(op))
+    history.replaceState(history.state, "", "/archive?tab=posts&p=" + op + location.hash);
   // Back from Google? Finish that first: it decides who "you" are for everything after.
   const back = backend.mode === "live" ? await backend.finishSignIn() : null;
   if (back === "away") return;

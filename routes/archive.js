@@ -42,7 +42,7 @@ function list(){
   page.append(tabs);
   const body = el("div"); page.append(body);
   root.replaceChildren(page);
-  if (tab === "posts") return import("../posts.js").then(m => m.drawPosts(body, ctx));
+  if (tab === "posts") return import("../posts.js").then(m => m.drawPosts(body, ctx, new URLSearchParams(location.search).get("p")));
   const all = days();
   // Search
   const s = el("div", "search"), input = el("input", "input"); input.type = "search"; input.placeholder = "Search " + pluralize(all.length, "question", "questions"); input.value = query;
