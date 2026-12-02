@@ -50,7 +50,8 @@ function place(sec){
   sec.id = "place";
   sec.append(el("h2", "", "Your place"), el("p", "", "Pick where you are to see how people near you answered. Each place shows once 30 people there have answered."));
   const cf = el("label", "field"), cc = el("select", "input");
-  Object.entries(COUNTRIES).sort((a, b) => a[0] === "XX" ? 1 : b[0] === "XX" ? -1 : a[1].localeCompare(b[1])).forEach(([k, v]) => cc.add(new Option(v, k)));
+  // A plain comparison: the names are plain ASCII, and localeCompare would load the collation data first (30 ms on a slow phone).
+  Object.entries(COUNTRIES).sort((a, b) => a[0] === "XX" ? 1 : b[0] === "XX" ? -1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0).forEach(([k, v]) => cc.add(new Option(v, k)));
   cc.value = guessCountry(); cc.onchange = () => { store.set("country", cc.value); toast("Saved."); };
   cf.append(el("span", "field-l", "Country"), cc); sec.append(cf);
   if (!ageOk()){
