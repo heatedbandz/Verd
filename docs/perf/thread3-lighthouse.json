@@ -1,0 +1,80 @@
+{
+  "when": "2026-12-02T13:05:04.771Z",
+  "lighthouse": "12.6.1, mobile, simulated Slow 4G and 4x CPU",
+  "budget": {
+    "performance": 90,
+    "accessibility": 95
+  },
+  "pass": true,
+  "pages": {
+    "link (guest)": {
+      "url": "/f/c6fd5ksp53k2",
+      "signed_in": false,
+      "performance": 100,
+      "accessibility": 100,
+      "best_practices": 100,
+      "fcp_ms": 901,
+      "lcp_ms": 901,
+      "tbt_ms": 0,
+      "cls": 0,
+      "transfer_kb": 70,
+      "accessibility_issues": []
+    },
+    "today (guest)": {
+      "url": "/",
+      "signed_in": false,
+      "performance": 100,
+      "accessibility": 100,
+      "best_practices": 100,
+      "fcp_ms": 882,
+      "lcp_ms": 882,
+      "tbt_ms": 3,
+      "cls": 0.003,
+      "transfer_kb": 61,
+      "accessibility_issues": [
+        "label-content-name-mismatch (section#today > header.topbar > div.chips > button#scopeChip)"
+      ]
+    },
+    "friends": {
+      "url": "/friends",
+      "signed_in": true,
+      "performance": 100,
+      "accessibility": 100,
+      "best_practices": 100,
+      "fcp_ms": 63,
+      "lcp_ms": 1081,
+      "tbt_ms": 0,
+      "cls": 0,
+      "transfer_kb": 29,
+      "accessibility_issues": []
+    },
+    "me": {
+      "url": "/me",
+      "signed_in": true,
+      "performance": 100,
+      "accessibility": 100,
+      "best_practices": 100,
+      "fcp_ms": 63,
+      "lcp_ms": 1567,
+      "tbt_ms": 0,
+      "cls": 0,
+      "transfer_kb": 28,
+      "accessibility_issues": []
+    },
+    "settings": {
+      "url": "/settings",
+      "signed_in": true,
+      "performance": 100,
+      "accessibility": 96,
+      "best_practices": 100,
+      "fcp_ms": 65,
+      "lcp_ms": 1699,
+      "tbt_ms": 0,
+      "cls": 0,
+      "transfer_kb": 44,
+      "accessibility_issues": [
+        "list (section.view > div.page > section.sec > ul.list)"
+      ]
+    }
+  }
+}
