@@ -4,7 +4,7 @@
 create table if not exists public.contact_messages (
   id         bigint generated always as identity primary key,
   user_id    uuid not null references auth.users (id) on delete cascade,
-  topic      text not null default 'other' check (topic in ('appeal', 'bug', 'idea', 'privacy', 'other')),
+  topic      text not null default 'other' check (topic in ('appeal', 'report', 'bug', 'idea', 'privacy', 'other')),
   body       text not null check (char_length(body) between 5 and 1000),
   link       text check (link is null or char_length(link) <= 300),
   status     text not null default 'open' check (status in ('open', 'done')),
@@ -32,7 +32,7 @@ begin
   if char_length(b) < 5 or char_length(b) > 1000 then
     raise exception 'write between 5 and 1000 characters' using errcode = '22023';
   end if;
-  if topic is null or topic not in ('appeal', 'bug', 'idea', 'privacy', 'other') then
+  if topic is null or topic not in ('appeal', 'report', 'bug', 'idea', 'privacy', 'other') then
     raise exception 'bad topic' using errcode = '22023';
   end if;
   if l is not null and (char_length(l) > 300 or l !~ '^(https://|/)[^\s<>"]*$') then

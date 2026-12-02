@@ -259,7 +259,7 @@ test('the page works out every day the way the database does, before and after a
 });
 
 test('the sign-up sheet offers exactly the pictures the database accepts', async () => {
-  const js = readFileSync(here('../app.js'), 'utf8'), list = JSON.parse(/const AVATARS = (\[[\s\S]*?\]\]);/.exec(js)[1]);
+  const js = readFileSync(here('../signin.js'), 'utf8'), list = JSON.parse(/const AVATARS = (\[[\s\S]*?\]\]);/.exec(js)[1]);
   assert.deepEqual(list.map(([e]) => e), (await one('select verd_private.avatars() as a')).a);
   assert.equal(new Set(list.map(([, label]) => label)).size, list.length, 'each has its own label for screen readers');
 });
