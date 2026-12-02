@@ -113,8 +113,16 @@ export function pickTeaser(res, mine, names){
 // no connection) the phone works it out the same way. The database is never behind Los Angeles: before it moved to
 // Pacific days it followed UTC, which is ahead.
 export const DAY_MS = 864e5;
-const LA = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
-const laParts = t => Object.fromEntries(LA.formatToParts(t).map(x => [x.type, x.value]));
+// Los Angeles time by the US rule (since 2007): daylight time from 2 AM on the second Sunday of March to 2 AM on the
+// first Sunday of November. Worked out with arithmetic, not Intl: a time-zone formatter loads the browser's zone
+// data, which costs a long task on a slow phone before the question shows. tests/core.test.mjs checks it against
+// Intl for every hour of several years. index.html's first-paint script has the same few lines.
+export function laOffset(t){
+  const y = new Date(t).getUTCFullYear(), sun = (m, nth) => { const d = new Date(Date.UTC(y, m, 1)).getUTCDay(); return 1 + (7 - d) % 7 + 7 * (nth - 1); };
+  return t >= Date.UTC(y, 2, sun(2, 2), 10) && t < Date.UTC(y, 10, sun(10, 1), 9) ? -7 * 36e5 : -8 * 36e5;
+}
+const two = n => String(n).padStart(2, "0");
+const laParts = t => { const d = new Date(t + laOffset(t)); return { year: String(d.getUTCFullYear()), month: two(d.getUTCMonth() + 1), day: two(d.getUTCDate()), hour: two(d.getUTCHours()) }; };
 // The date in Los Angeles at moment t, as "2026-11-30".
 export function pacificDate(t){ const p = laParts(t); return p.year + "-" + p.month + "-" + p.day; }
 export const dayIndex = (date, start) => Math.round((Date.parse(date + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / DAY_MS);

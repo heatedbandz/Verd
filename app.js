@@ -320,8 +320,12 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- Starting ----------
+// Each step of the start is its own short task (a yield between them), so no task in the first seconds runs long
+// enough to hold up a tap: Today first, then the router, then the nav and the rest.
+const yieldNow = () => new Promise(r => "scheduler" in window && scheduler.yield ? scheduler.yield().then(r) : setTimeout(r, 0));
 (async function start(){
   mountToday(ctx);
+  await yieldNow();
   // A fresh open of "/" goes to the space you picked to land on (Thread 3's es_look.landing), when it's switched on.
   const land = (store.get("look", null) || {}).landing;
   if (location.pathname === "/" && !location.search && (land === "debates" || land === "friends") && flag(land === "debates" ? "FEATURE_DEBATES" : "FEATURE_FRIENDS"))
@@ -340,7 +344,9 @@ document.addEventListener("visibilitychange", () => {
     drawNav(); drawRail();
     if (how !== "start" && how !== "same"){ const m = $("main"); if (m && document.activeElement !== m && how === "nav") m.focus({ preventScroll: true }); }
   } });
+  await yieldNow();
   drawNav(); drawRail(); drawNet();
+  await yieldNow();
   runStarts(ctx);
   if (back) import("./signin.js").then(m => m.afterSignIn(ctx, back));
   takeInvite();

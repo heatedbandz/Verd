@@ -275,9 +275,11 @@
   var get = function(k){ try{ return JSON.parse(localStorage.getItem("es_" + k) || "null"); }catch(e){ return null; } };
   if (get("calm")) h.classList.add("calm");
   if (get("motion") === "reduce") h.classList.add("reduce-motion");
-  var at = function(k){ return Math.round((Date.parse(k + "T00:00:00Z") - start) / DAY); }, p = {}, s = get("serverDay");
-  new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).forEach(function(x){ p[x.type] = x.value; });
-  var n = at(p.year + "-" + p.month + "-" + p.day);
+  var at = function(k){ return Math.round((Date.parse(k + "T00:00:00Z") - start) / DAY); }, s = get("serverDay");
+  /* Los Angeles time by the US daylight rule (core.js laOffset): no Intl time zone, which is slow to load. */
+  var y = new Date(now).getUTCFullYear(), sun = function(m, nth){ return 1 + (7 - new Date(Date.UTC(y, m, 1)).getUTCDay()) % 7 + 7 * (nth - 1); };
+  var off = now >= Date.UTC(y, 2, sun(2, 2), 10) && now < Date.UTC(y, 10, sun(10, 1), 9) ? -7 * 36e5 : -8 * 36e5;
+  var n = at(new Date(now + off).toISOString().slice(0, 10));
   if (s && typeof s.n === "number") n = now < s.until ? s.n : Math.max(n, s.n + 1);
   var key = new Date(start + n * DAY).toISOString().slice(0, 10), t = document.getElementById("qText"), served = t.getAttribute("data-day"), q = get("q:" + key), rows = {}, extra = get("rows") || {}, k, b;
   if (q && q.text) q = [q.text, q.answers];
