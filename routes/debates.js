@@ -2,9 +2,11 @@
 // FEATURE_DEBATES is on (router.js, flags.js). One module serves every Debates address:
 //   /debates                 the feed, with filter chips (Hot · New · Top Today · Rising · Fix-it · Versus)
 //   /debates?new=debate|fix  the composer        /debates/top     the Top 10 boards
-//   /debates/<id>, /d/<id>   a debate            /debates/hall    the Hall of Fame
+//   /debates/<id>            a debate            /debates/hall    the Hall of Fame
 //   /debates/<id>/verdict    its verdict         /debates/rules   Community Rules
 //   /debates/review          the moderators' queue
+// The links people share are /d/<id> and /d/<id>/verdict: api/d.js answers those with preview tags and a public
+// verdict page, then sends a person on to /debates/<id>.
 // Data comes only from ctx.backend.rpc (the database functions in supabase/migrations/*_debates.sql). Votes,
 // arguments and upvotes show at once (optimistic) and are put back if the database says no. Live numbers repaint at
 // most once every 1.5 seconds. Nothing from Friends is read or shown here.
