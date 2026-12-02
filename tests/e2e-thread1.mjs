@@ -3,7 +3,7 @@
 //   - signing in after the verdict keeps the vote (the guest account is the one Google is linked to)
 //   - a vote with no signal waits in the outbox and is counted once, however often it's tapped or the page reloaded
 //   - Ask the world: a question is submitted, upvoted by someone who has answered 3 days, and becomes the day's question
-//   - Debates and Friends are out of sight while their flags are off, and show when they're on
+//   - Friends is out of sight while its flag is off and shows when on; Debates is on by default (Thread 2)
 //
 //   cd tests && node --test e2e-thread1.mjs     (needs Postgres and Playwright)
 import { test, before, after } from 'node:test';
@@ -146,18 +146,20 @@ test('a vote with no signal waits in the outbox and is counted once', async () =
   await ctx.close();
 });
 
-test('Debates and Friends stay out of sight while their flags are off, and show when on', async () => {
+// Debates is on by default since Thread 2 finished (flags.js); Friends is still off until Thread 3 turns it on.
+test('Friends stays out of sight while its flag is off, Debates shows (on by default) without loading on Today, and ?flags= turns Friends on', async () => {
   const off = await open('/');
   const nav = await off.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav));
-  assert.deepEqual(nav, ['today', 'me']);
-  for (const path of ['/debates', '/friends']){
+  assert.deepEqual(nav, ['today', 'debates', 'me']);
+  assert.ok(!off.asked.some(x => /routes\/debates\.js$/.test(x)), "Debates' code waits until it's opened");
+  const plus = await off.p.getAttribute('#navPlus', 'aria-label');
+  assert.equal(plus, 'Ask the world');
+  for (const path of ['/friends']){
     await off.p.goto(site + path);
     await off.p.waitForSelector('.nf-h');
     assert.equal(await off.p.textContent('.nf-h'), 'Nothing here', path + ' shows the not-found screen');
   }
-  assert.ok(!off.asked.some(x => /routes\/(debates|friends)\.js$/.test(x)), 'their code is never downloaded: ' + off.asked.filter(x => /routes\//.test(x)).join(', '));
-  const plus = await off.p.getAttribute('#navPlus', 'aria-label');
-  assert.equal(plus, 'Ask the world');
+  assert.ok(!off.asked.some(x => /routes\/friends\.js$/.test(x)), 'its code is never downloaded: ' + off.asked.filter(x => /routes\//.test(x)).join(', '));
   assert.deepEqual(off.errors, []);
   await off.ctx.close();
   // Outside production, ?flags= turns them on for this browser.
