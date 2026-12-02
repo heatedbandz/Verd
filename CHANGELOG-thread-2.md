@@ -210,6 +210,23 @@ notifications itself; it only emits events, and Thread 3's capped system decides
 bursts are held, so a board can't be gamed in an afternoon. **19:** nothing from Friends is public; share pages and
 verdict pages read only public debates and the world split.
 
+## After launch: the desktop layout (2026-12-02)
+
+Heaton saw the side panel (rank card and Today's debates) sitting on top of the feed on a laptop. The review pictures
+came from a stand-in page without the app's own columns. In the real app, Debates lives in a 560 px middle column,
+but it split into feed plus side panel by the window's width, which left the feed 112 to 192 px wide. Fixed:
+
+- Debates lays itself out by its own width (CSS container queries), never the window's. It has no right rail of its
+  own, so on wide screens it also takes the rail's column: feed 608 px beside a 320 px panel at 1440.
+- The app's wide layout (left nav, middle column, right rail) starts at 1080 px instead of 900 px. Its three
+  columns need 1072 px, so screens 900 to 1072 px wide used to scroll sideways on every page. They now get the
+  tablet layout. The change is in app.css and app.js together.
+- A debate's two sides of arguments now really show side by side on tablets and up. Before, app.css's
+  `[hidden]{display:none !important}` beat the Debates rule, so only one side showed and the side switch was gone.
+- New check `tests/e2e-debates-layout.mjs` builds the app as Vercel does and checks 375 to 1920 px: no sideways
+  scroll, the panel never sits on the feed, chips stay in their column, and both sides show once there's room. It
+  fails on the old code and runs in the Debates checks workflow.
+
 ## Files
 
 New: `debates-core.js`, `debates/style.js`, `debates/share.js`, `debates/rules.js`, `api/d.js`,

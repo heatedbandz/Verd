@@ -114,14 +114,14 @@ async function navDot(){
   }catch{}
 }
 
-// ---------- The rail (900px and wider) ----------
+// ---------- The rail (1080px and wider, the same width as the wide layout in app.css) ----------
 function drawRail(){
   const box = $("rail"), r = railFor(space());
-  if (!matchMedia("(min-width: 900px)").matches){ box.replaceChildren(); return; }
+  if (!matchMedia("(min-width: 1080px)").matches){ box.replaceChildren(); return; }
   box.replaceChildren();
   if (r) try{ r.render(box, ctx); }catch{}
 }
-matchMedia("(min-width: 900px)").addEventListener("change", drawRail);
+matchMedia("(min-width: 1080px)").addEventListener("change", drawRail);
 
 // ---------- Connection ----------
 let offline = false;

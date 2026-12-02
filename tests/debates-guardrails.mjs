@@ -1,7 +1,7 @@
 // Debates' code keeps to Verd's tokens (tokens.css): no colors, sizes, spacing or timings written out in the
 // Debates screens' CSS or inline styles, so the theme, Reduce Motion and Thread 3's density and text-size knobs reach
 // every part of them. Allowed: hairline borders and outlines (1 to 3 px), the screen-reader-only 1 px box, @media
-// breakpoints (CSS can't use custom properties there), and numbers with no unit (opacity, flex, scale).
+// and @container breakpoints (CSS can't use custom properties there), and numbers with no unit (opacity, flex, scale).
 // The share pictures (debates/share.js) draw on a fixed 1080 by 1350 canvas, so their font sizes are canvas pixels;
 // their colors still come from the tokens.
 //
@@ -15,7 +15,7 @@ const COLOR = /#[0-9a-f]{3,8}\b(?![\w-])|\brgba?\(|\bhsla?\(|\boklch\(|\b(?:whit
 
 test('the Debates CSS uses tokens for every color, size, space and timing', async () => {
   const { CSS } = await import('../debates/style.js');
-  const css = CSS.replace(/@media\s*\([^)]*\)/g, '@media');
+  const css = CSS.replace(/@media\s*\([^)]*\)/g, '@media').replace(/@container\s+\w+\s*\([^)]*\)/g, '@container');
   const colors = css.match(COLOR) || [];
   assert.deepEqual(colors, [], 'colors written out in debates/style.js');
   const bad = [];

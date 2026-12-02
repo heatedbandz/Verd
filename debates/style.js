@@ -2,7 +2,11 @@
 // the route (code-split) and never with Today. Every colour, space, radius, size and duration is a token from
 // tokens.css (tests/debates-guardrails.mjs checks there are no others), so themes apply here too.
 export const CSS = `
-.db{--db-w:calc(var(--content-w) + var(--rail-w) + var(--space-12) * 4);max-width:var(--db-w);margin:0 auto;padding:var(--space-4) var(--gutter) var(--clear-nav);color:var(--color-ink);font-family:var(--font-sans)}
+.db{--db-w:calc(var(--content-w) + var(--rail-w) + var(--space-12) * 4);max-width:var(--db-w);margin:0 auto;padding:var(--space-4) var(--gutter) var(--clear-nav);color:var(--color-ink);font-family:var(--font-sans);container:db / inline-size}
+/* The page lays itself out by its own width (the @container rules below), never the window's: inside the app's wide
+   layout it sits in a column, so the window says nothing about the room it has. Debates has no right rail of its own,
+   so on wide screens it takes the rail's column too (the same breakpoint as app.css's wide layout). */
+@media (min-width:1080px){html[data-route="debates"] .main{grid-column:2 / 4}html[data-route="debates"] .rail{display:none}}
 .db *{box-sizing:border-box}
 .db h1,.db h2,.db h3{margin:0;font-weight:var(--font-weight-heavy);letter-spacing:var(--tracking-tight);line-height:1.12}
 .db h1{font-size:var(--font-size-3xl)}
@@ -25,7 +29,7 @@ export const CSS = `
 .db-tabs::-webkit-scrollbar{display:none}
 .db-tab{display:inline-flex;align-items:center;min-height:var(--tap);padding:0 var(--space-3);border-radius:var(--radius-pill);color:var(--color-ink-muted);text-decoration:none;font-weight:var(--font-weight-medium);font-size:var(--font-size-md);white-space:nowrap}
 .db-tab[aria-current="page"]{background:var(--color-surface-2);color:var(--color-ink)}
-@media (min-width:768px){.db-tabs{gap:var(--space-2)}.db-tab{padding:0 var(--space-4)}}
+@container db (min-width:500px){.db-tabs{gap:var(--space-2)}.db-tab{padding:0 var(--space-4)}}
 
 /* Filter chips */
 .db-chips{display:flex;gap:var(--space-2);overflow-x:auto;padding:var(--space-1) 0 var(--space-3);scrollbar-width:none;margin:0 calc(-1 * var(--gutter));padding-inline:var(--gutter)}
@@ -34,10 +38,10 @@ export const CSS = `
 .db-chip[aria-pressed="true"]{background:var(--color-accent);border-color:var(--color-accent);color:var(--color-on-accent)}
 .db-chip:active,.db-btn:active,.db-side:active,.db-vote:active{transform:scale(var(--press-scale))}
 
-/* Layout: one column on phones, the feed plus a side panel on wide screens */
+/* Layout: one column, or the feed plus a side panel once the page has room for both side by side */
 .db-grid{display:grid;gap:var(--space-4)}
 .db-grid>*,.db-cols>*,.db-list>li{min-width:0}
-@media (min-width:1024px){.db-grid{grid-template-columns:minmax(0,1fr) calc(var(--rail-w) + var(--space-10));align-items:start}.db-aside{position:sticky;top:var(--space-4)}}
+@container db (min-width:740px){.db-grid{grid-template-columns:minmax(0,1fr) calc(var(--rail-w) + var(--space-10));align-items:start}.db-aside{position:sticky;top:var(--space-4)}.db-chips{margin-inline:0;padding-inline:0}}
 
 /* Glass cards */
 .db-card{position:relative;background:var(--color-card);border:1px solid var(--color-card-edge);border-radius:var(--radius-card);padding:var(--space-4);box-shadow:var(--shadow-1),var(--highlight);-webkit-backdrop-filter:var(--blur-glass);backdrop-filter:var(--blur-glass)}
@@ -94,8 +98,9 @@ export const CSS = `
 .db-col h3{display:flex;align-items:center;gap:var(--space-2);margin-bottom:var(--space-3);font-size:var(--font-size-md)}
 .db-col.a h3{color:var(--color-answer-a)}
 .db-col.b h3{color:var(--color-answer-b)}
+.db-col.db-away{display:none}
 .db-sideswitch{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2);margin-bottom:var(--space-3)}
-@media (min-width:768px){.db-cols{grid-template-columns:1fr 1fr}.db-sideswitch{display:none}.db-col[hidden]{display:block}}
+@container db (min-width:500px){.db-cols{grid-template-columns:1fr 1fr}.db-sideswitch{display:none}.db-col.db-away{display:block}}
 .db-arg{display:grid;gap:var(--space-2)}
 .db-arg.a{border-left:3px solid var(--color-answer-a)}
 .db-arg.b{border-left:3px solid var(--color-answer-b)}
@@ -149,7 +154,7 @@ export const CSS = `
 .db-board .me{outline:calc(var(--space-1) / 2) solid var(--color-accent)}
 .db-spark{width:var(--space-16);height:var(--space-6);stroke:var(--color-accent);fill:none;stroke-width:2}
 .db-boards{display:grid;gap:var(--space-4)}
-@media (min-width:768px){.db-boards{grid-template-columns:1fr 1fr}}
+@container db (min-width:500px){.db-boards{grid-template-columns:1fr 1fr}}
 
 /* Debater card */
 .db-me{display:grid;gap:var(--space-3)}
@@ -171,6 +176,6 @@ export const CSS = `
 .db-prose{display:grid;gap:var(--space-3);max-width:calc(var(--content-w) + var(--space-10) * 3);line-height:1.5}
 .db-prose ol{margin:0;padding-left:var(--space-6);display:grid;gap:var(--space-2)}
 .db-hall{display:grid;gap:var(--space-4)}
-@media (min-width:1024px){.db-hall{grid-template-columns:repeat(3,1fr)}}
+@container db (min-width:740px){.db-hall{grid-template-columns:repeat(3,1fr)}}
 .db-skel{height:calc(var(--space-16) * 2 + var(--space-10));border-radius:var(--radius-card);background:var(--color-surface);opacity:.6}
 `;

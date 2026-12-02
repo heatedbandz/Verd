@@ -1,5 +1,5 @@
 /* Verd's styles. Every value comes from tokens.css: no colour, size or duration of its own (tests/guardrails.mjs).
-   Phones first; 900px and up gets a left rail, a centred column and a right rail. Motion is transform and opacity
+   Phones first; 1080px and up gets a left rail, a centred column and a right rail (the three need 1072px). Motion is transform and opacity
    only, and stops with Reduce Motion (the tokens go to 0ms). */
 
 *,*::before,*::after{box-sizing:border-box}
@@ -36,7 +36,7 @@ html[data-vt="back"]::view-transition-new(root){animation:var(--motion-duration)
 @keyframes vt-in-l{from{opacity:0;transform:translateX(-24px)}}
 ::view-transition-group(nav){animation:none}
 
-/* ---------- The nav: a floating bar on phones, a left rail from 900px ---------- */
+/* ---------- The nav: a floating bar on phones and tablets, a left rail from 1080px ---------- */
 .nav{position:fixed;z-index:40;left:var(--gutter);right:var(--gutter);bottom:calc(var(--nav-gap) + var(--safe-b));height:var(--nav-h);
   display:flex;align-items:stretch;border-radius:var(--radius-card);background:var(--color-nav-solid);border:1px solid var(--color-card-edge);
   box-shadow:var(--shadow-2),var(--highlight);max-width:calc(var(--content-w) - 2 * var(--space-4));margin:0 auto;view-transition-name:nav}
@@ -357,8 +357,10 @@ kbd{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 
 .captcha{position:fixed;z-index:80;left:50%;top:50%;transform:translate(-50%,-50%);padding:var(--space-5);border-radius:var(--radius-card);background:var(--color-surface);border:1px solid var(--color-card-edge);box-shadow:var(--shadow-3)}
 .noscript{margin:var(--space-4) 0;padding:var(--space-4);border-radius:var(--radius-lg);background:var(--color-answer-b-tint);color:var(--color-ink)}
 
-/* ---------- Wide screens: left rail nav, centred column, right rail ---------- */
-@media (min-width:900px){
+/* ---------- Wide screens: left rail nav, centred column, right rail ----------
+   The three columns' smallest sizes (200 + 480 + 280, two gaps and the side padding) add up to 1072px, so narrower
+   screens keep the tablet layout instead of scrolling sideways. app.js draws the rail from the same width. */
+@media (min-width:1080px){
   .shell{display:grid;grid-template-columns:minmax(200px,1fr) minmax(480px,var(--content-w)) minmax(var(--rail-w),1fr);gap:var(--space-8);max-width:1440px;margin:0 auto;padding:0 var(--space-6)}
   .main{grid-column:2;width:100%;max-width:none;padding:var(--space-8) 0 var(--space-12)}
   .nav{position:sticky;top:0;left:auto;right:auto;bottom:auto;grid-column:1;justify-self:end;height:100dvh;width:220px;max-width:none;margin:0;flex-direction:column;align-items:stretch;
