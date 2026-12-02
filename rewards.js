@@ -9,7 +9,7 @@
 //     and calm mode hides streaks altogether;
 //   * nothing here ever invents a number: every stat is counted from what really happened.
 
-import { shares } from "./core.js";
+import { shares, FREEZES } from "./core.js";
 
 // ---------- XP ----------
 // Each kind of event gives XP to one person (who: "actor" is whoever did it, "author" the person it was about),
@@ -21,6 +21,7 @@ export const XP = {
   debate_vote:       { xp: 10,  group: "votes",   who: "actor",  label: "Picked a side" },
   predict_close:     { xp: 10,  group: "predict", who: "actor",  label: "Close prediction" },
   predict_mind:      { xp: 25,  group: "predict", who: "actor",  label: "Mind reader" },
+  guess_right:       { xp: 5,   group: "guess",   who: "actor",  label: "Guessed a friend's pick" },
   respect_received:  { xp: 4,   group: "upvotes", who: "author", label: "Upvoted by the other side" },
   upvote_received:   { xp: 1,   group: "upvotes", who: "author", label: "Upvoted by your side" },
   mind_changed:      { xp: 10,  group: "minds",   who: "author", label: "Your argument changed a mind" },
@@ -30,7 +31,7 @@ export const XP = {
 };
 // The most XP a group can give one person in one day. "votes" is the low-effort group: today's question (15)
 // plus a few friend asks or debate sides, and nothing more after that, however many you tap.
-export const DAILY_CAP = { votes: 60, predict: 25, upvotes: 40, minds: 100, helpful: 40, top: 130 };
+export const DAILY_CAP = { votes: 60, predict: 25, guess: 20, upvotes: 40, minds: 100, helpful: 40, top: 130 };
 
 // What one event is worth to the person it goes to, given what that group already gave them today.
 export function award(kind, givenToday = 0){
@@ -72,7 +73,7 @@ export const unlockedBy = level => Object.entries(LEVEL_REWARDS).filter(([L]) =>
 // Days in a row you answered today's question. Everyone starts with one freeze and earns another every 7 days
 // answered, holding up to 2. A freeze covers a missed day by itself. Weekend mode (optional): Saturdays and Sundays
 // never break a streak. Missing more days than your freezes cover starts a new streak; your longest is kept.
-export const FREEZE = { start: 1, every: 7, max: 2 };
+export const FREEZE = FREEZES;   // core.js: { start: 1, every: 7, max: 2 }, the one copy the app and the database follow
 export const NEW_STREAK = { last: -99, streak: 0, freezes: FREEZE.start, longest: 0, answered: 0 };
 export const dow = n => ((2 + n) % 7 + 7) % 7;   // day 0 (2026-11-17) was a Tuesday: 0 is Sunday, 6 Saturday
 export const isWeekend = n => dow(n) === 0 || dow(n) === 6;
