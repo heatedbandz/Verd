@@ -900,6 +900,7 @@ const ADDED = {
       'link_ask(t text)',
       'log_metrics(sid text, batch jsonb)',
       'mark_helpful(t text, rid bigint)',
+      'match_contacts(hs text[])',
       'mute_friend(c text, yes boolean)',
       'my_circles()',
       'my_notifications()',
@@ -914,6 +915,7 @@ const ADDED = {
       'report_reply(rid bigint, why text)',
       'save_circle(cid bigint, n text, col smallint, emo text)',
       'save_settings(s jsonb)',
+      'set_contact_hashes(hs text[])',
       'set_prediction(d date, g smallint, c smallint)']
   }
 };

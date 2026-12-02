@@ -1013,6 +1013,49 @@ begin
   return verd_private.link_view(p, uid);
 end $$;
 
+-- ---------- Finding friends from your contacts (opt in, both sides) ----------
+-- Nothing leaves the phone but SHA-256 hashes of "verd-contacts-v1:" + a normalised phone number or email. You can be
+-- found by people who have your number only if you opted in (set_contact_hashes with your own); you look up your
+-- contacts' hashes with match_contacts, a few times an hour, and see only people who opted in. Hashes you send to
+-- look up are never kept.
+create table if not exists public.contact_hashes (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  hash    text not null check (hash ~ '^[0-9a-f]{64}$'),
+  primary key (user_id, hash)
+);
+create index if not exists contact_hashes_by_hash on public.contact_hashes (hash);
+alter table public.contact_hashes enable row level security;
+revoke all on public.contact_hashes from public, anon, authenticated;
+
+create or replace function public.set_contact_hashes(hs text[])
+returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if cardinality(coalesce(hs, '{}')) > 4 then raise exception 'up to 4' using errcode = '22023'; end if;
+  delete from public.contact_hashes c where c.user_id = uid;
+  insert into public.contact_hashes (user_id, hash)
+  select uid, h from unnest(coalesce(hs, '{}')) h where h ~ '^[0-9a-f]{64}$' on conflict do nothing;
+  return (select count(*)::int from public.contact_hashes c where c.user_id = uid);
+end $$;
+
+create or replace function public.match_contacts(hs text[])
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if cardinality(coalesce(hs, '{}')) > 1000 then raise exception 'too many contacts at once' using errcode = '22023'; end if;
+  perform verd_private.spend_lookup(uid, 'contacts', 3);
+  return coalesce((select jsonb_agg(verd_private.person(x.user_id) || jsonb_build_object('friend', verd_private.mutual(uid, x.user_id)))
+                     from (select distinct c.user_id from public.contact_hashes c
+                            where c.hash = any (hs) and c.user_id <> uid and not verd_private.blocked_either(uid, c.user_id)
+                            limit 50) x), '[]'::jsonb);
+end $$;
+
 -- ---------- Jobs ----------
 -- Asks past their time close by themselves (nobody but the author sees them after). Their photos go after 7 days,
 -- and the asks themselves, with every reply, after 30. Safe to run any number of times.
@@ -1040,7 +1083,7 @@ begin
     'create_ask(text, text, text, jsonb, bigint[], boolean, boolean, int, text, text[], boolean)', 'friends_feed()', 'get_ask(text)',
     'ask_photos(text)', 'answer_ask(text, smallint, text)', 'react_ask(text, bigint, text)', 'mark_helpful(text, bigint)', 'extend_ask(text, int)',
     'delete_ask(text)', 'ask_link(text, boolean)', 'report_reply(bigint, text)', 'nudge_friend(text)', 'friend_card(text)', 'friends_recap()',
-    'link_ask(text)', 'link_answer(text, smallint, text, text)'] loop
+    'link_ask(text)', 'link_answer(text, smallint, text, text)', 'set_contact_hashes(text[])', 'match_contacts(text[])'] loop
     execute 'revoke all on function public.' || f || ' from public, anon';
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;

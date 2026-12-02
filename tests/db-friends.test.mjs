@@ -357,6 +357,20 @@ test('the link page: anyone with the link answers without an account, sees the v
   await refused(call(guest.id, 'link_answer', [token, 0]), /closed/, 'after the link is off');
 });
 
+test('contacts: only hashes travel, only people who opted in can be found, and lookups are rationed', async () => {
+  const me = await person('Finder'), them = await person('Findable'), shy = await person('Shy');
+  const h = n => n.toString(16).padStart(64, '0');
+  assert.equal(await call(them.id, 'set_contact_hashes', [[h(1), 'not-a-hash']]), 1, 'only real hashes are kept');
+  const found = await call(me.id, 'match_contacts', [[h(1), h(2)]]);
+  assert.deepEqual(found.map(p => [p.name, p.friend]), [['Findable', false]]);
+  assert.equal(found[0].code, them.code);
+  await call(shy.id, 'set_contact_hashes', [[]]);
+  assert.deepEqual(await call(me.id, 'match_contacts', [[h(3)]]), [], 'nobody who did not opt in');
+  await call(me.id, 'match_contacts', [[h(4)]]);
+  await refused(call(me.id, 'match_contacts', [[h(5)]]), /enough searches/, 'three lookups an hour');
+  await denied(as('authenticated', me.id, 'select * from public.contact_hashes'), 'reading hashes directly');
+});
+
 test('the friends recap: Twin and Opposite only with enough shared days, and nobody who keeps answers private', async () => {
   const me = await person('Me'), twin = await person('Twin'), opp = await person('Opp'), priv = await person('Priv');
   for (const p of [twin, opp, priv]) await befriend(me, p);
