@@ -2,867 +2,100 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Verd: what does the world think today?</title>
-<meta name="description" content="One question a day for the whole planet. Answer in ten seconds, then see how the world answered.">
-<!-- How chat apps and social sites show a link to Verd's address, and to invite links (their #f=... never reaches a
-     server): one large picture, og/verd.png (tools/make-og.mjs draws it). They need whole addresses, so these name
-     the live site; a build puts its own address in their place (vite.config.js). Day and post links have their own
-     pages and pictures (api/share.js, api/post.js), with the same set of tags (api/_tags.js). -->
-<meta property="og:type" content="website"><meta property="og:site_name" content="What's the Verd?">
-<meta property="og:url" content="https://verd-nine.vercel.app/">
-<meta property="og:title" content="Verd: what does the world think today?">
-<meta property="og:description" content="What's the Verd? One question a day for everyone on Earth. Answer in 10 seconds, then see the world's verdict.">
-<meta property="og:image" content="https://verd-nine.vercel.app/og/verd.png"><meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="What's the Verd? Come answer today's question with me.">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Verd: what does the world think today?">
-<meta name="twitter:description" content="What's the Verd? One question a day for everyone on Earth. Answer in 10 seconds, then see the world's verdict.">
-<meta name="twitter:image" content="https://verd-nine.vercel.app/og/verd.png"><meta name="twitter:image:alt" content="What's the Verd? Come answer today's question with me.">
-<meta name="theme-color" content="#0b0b0b">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%229%22 fill=%22%23111210%22/%3E%3Cpath d=%22M8 10l6.2 13h1.6L22 10%22 fill=%22none%22 stroke=%22%23fbfbf9%22 stroke-width=%223.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2225%22 cy=%2222%22 r=%222.4%22 fill=%22%232bd98a%22/%3E%3C/svg%3E">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Verd"><meta name="color-scheme" content="dark light">
-<!-- iPhone launch screens, one per screen size (tools/make-icons.mjs draws them). iOS only shows them with the
-     apple-mobile-web-app-capable tag above. The feed is dark in both themes, so the dark set is right for both. -->
-<link rel="apple-touch-startup-image" media="(device-width:440px) and (device-height:956px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="splash/1320x2868.png">
-<link rel="apple-touch-startup-image" media="(device-width:402px) and (device-height:874px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="splash/1206x2622.png">
-<link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="splash/1290x2796.png">
-<link rel="apple-touch-startup-image" media="(device-width:420px) and (device-height:912px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="splash/1260x2736.png">
-<link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="splash/1179x2556.png">
-<link rel="apple-touch-startup-image" media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="splash/1284x2778.png">
-<link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="splash/1170x2532.png">
-<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:812px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="splash/1125x2436.png">
-<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="splash/1242x2688.png">
-<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="splash/828x1792.png">
-<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:667px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="splash/750x1334.png">
-<link rel="modulepreload" href="core.js">
-<link rel="modulepreload" href="analytics.js">
-<link rel="modulepreload" href="errors.js">
-<link rel="modulepreload" href="captcha.js">
-<script type="module" src="app.js"></script>
-<!-- The opening, "what's the VERDict" (#intro, drawn by "The opening" in the styles below). This runs before anything is
-     on screen and picks which one plays: the whole stamp the first time Verd opens each day (Los Angeles time, like the
-     question), a short one after that, and none with Reduce Motion on or in a tab that opens in the background. A reload
-     in the middle carries on where it was (Verd reloads once when today's question changed). A tap or a key skips it. -->
 <script>
+/* The look you picked (Thread 3's theme.js saves it as es_lookVars: { vars, attrs, classes }), on before the first
+   paint. Only tokens.css names, the data-theme/look/card/density/motion attributes and the calm and reduce-motion classes. */
 (function(){ try{
-  var h = document.documentElement, now = Date.now(), LONG = 1500, SHORT = 600, full, at = 0, p = {}, day, was, going, done;
-  if (document.visibilityState === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  try{ was = JSON.parse(sessionStorage.getItem("verdIntro") || "null"); }catch(e){}
-  if (was && now >= was.from && now < was.from + (was.full ? LONG : SHORT)){ full = was.full; at = now - was.from; }
-  else {
-    new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).forEach(function(x){ p[x.type] = x.value; });
-    day = JSON.stringify(p.year + "-" + p.month + "-" + p.day);
-    try{ full = localStorage.getItem("es_intro") !== day; localStorage.setItem("es_intro", day); }catch(e){ full = false; }
-    try{ sessionStorage.setItem("verdIntro", JSON.stringify({ from: now, full: full })); }catch(e){}
-  }
-  h.classList.add(full ? "intro" : "intro-s");
-  if (at) h.style.setProperty("--intro-t", at + "ms");
-  function end(){
-    if (done) return; done = true;
-    var el = document.getElementById("intro"); if (el) el.remove();
-    h.classList.remove("intro", "intro-s"); h.style.removeProperty("--intro-t");
-    try{ sessionStorage.removeItem("verdIntro"); }catch(e){}
-    removeEventListener("animationend", ended, true); removeEventListener("pointerdown", skip, true); removeEventListener("keydown", skip, true);
-  }
-  function ended(e){ if (e.target.id === "intro") end(); }
-  function skip(e){
-    var el = document.getElementById("intro");
-    if (!el) return end();
-    // The click a skipping tap makes is the opening's own: it never reaches the answer under the finger, even if the
-    // finger stays down until the opening is gone. The next tap, key or second is the person's again.
-    if (e.type === "pointerdown"){
-      var eat = function(c){ c.preventDefault(); c.stopImmediatePropagation(); off(); };
-      var off = function(){ removeEventListener("click", eat, true); removeEventListener("pointerdown", off, true); removeEventListener("keydown", off, true); };
-      addEventListener("click", eat, true); addEventListener("pointerdown", off, true); addEventListener("keydown", off, true); setTimeout(off, 1000);
-    }
-    if (going) return; going = true;
-    try{ el.animate({ opacity: [getComputedStyle(el).opacity, 0] }, { duration: 160, easing: "ease-out", fill: "forwards" }).onfinish = end; }catch(x){ end(); }
-  }
-  addEventListener("animationend", ended, true);
-  addEventListener("pointerdown", skip, true);
-  addEventListener("keydown", skip, true);
-  setTimeout(end, (full ? LONG : SHORT) - at + 1000);
+  var L = JSON.parse(localStorage.getItem("es_lookVars") || "null"), h = document.documentElement, k, ok = /^(data-(theme|look|card|density|motion))$/;
+  if (!L) return;
+  for (k in (L.vars || {})) if (/^--[a-z0-9-]+$/.test(k)) try{ h.style.setProperty(k, String(L.vars[k])); }catch(e){}
+  for (k in (L.attrs || {})) if (ok.test(k) && L.attrs[k] != null) try{ h.setAttribute(k, String(L.attrs[k])); }catch(e){}
+  for (k in (L.classes || {})) if (k === "calm" || k === "reduce-motion") try{ h.classList.toggle(k, !!L.classes[k]); }catch(e){}
 }catch(e){} })();
 </script>
-<style>
-/* ---------- Tokens. Every colour, space, radius, shadow, blur, type size and motion value lives here. ---------- */
-/* Colour pairs are checked for WCAG AA by tests/contrast.mjs, including white text on the frosted glass and tiles. */
-:root{
-  --bg:#ffffff; --surface:#f3f3f1; --surface-2:#e6e6e2; --ink:#0f100e; --muted:#5f615a; --line:#e6e6e1;
-  --accent:#10a966; --accent-ink:#087443; --accent-tint:#dcf1e7; --warn:#b42318;
-  --on-color:#ffffff; --feed-bg:#0b0b0b; --scrim:rgba(0,0,0,.45);
-  --sheen:rgba(255,255,255,.1); --glass:rgba(255,255,255,.14); --fill:rgba(255,255,255,.18); --fill-mine:rgba(255,255,255,.26);
-  --nav-glass:rgba(14,14,14,.72); --nav-icon:rgba(255,255,255,.72); --paged-glass:rgba(255,255,255,.8); --skeleton:var(--surface-2);
-  --font:-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --t-xs:.75rem; --t-sm:.8125rem; --t-md:.875rem; --t-base:1rem; --t-lg:1.125rem; --t-xl:1.25rem; --t-2xl:1.5rem; --t-3xl:1.75rem; --t-4xl:2rem;
-  --t-display:clamp(2.2rem,10.5vw,3.1rem); --t-display-m:clamp(1.8rem,8.2vw,2.4rem); --t-display-s:clamp(1.4rem,6.2vw,1.8rem); --t-display-xs:clamp(1.2rem,5.2vw,1.45rem); --t-hero:5.25rem; --t-intro:clamp(4.5rem,24vw,7rem);
-  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s7:28px; --s8:32px; --s12:48px; --s16:64px;
-  --r1:8px; --r2:12px; --r3:16px; --r4:20px; --r5:24px; --r6:36px; --r-pill:999px;
-  --sh1:0 10px 30px rgba(0,0,0,.28); --sh2:0 14px 36px rgba(0,0,0,.32); --sh3:0 40px 120px rgba(0,0,0,.6);
-  --blur1:blur(10px); --blur2:blur(22px) saturate(1.6);
-  /* One spring for everything that moves under a finger: stiffness 380, damping 26 (6% overshoot, settles in ~500 ms). */
-  --spring:linear(0, .04, .139, .27, .412, .551, .677, .786, .874, .943, .993, 1.027, 1.047, 1.058, 1.06, 1.057, 1.051, 1.043, 1.034, 1.026, 1.019, 1.012, 1.007, 1.003, 1, .998, .997, .997, .996, .997, .997, .997, 1);
-  --spring-dur:500ms; --ease-out:cubic-bezier(.16,1,.3,1); --dur-press:90ms; --dur-1:160ms; --dur-2:280ms; --dur-3:500ms; --dur-bar:900ms;
-  --dur-intro:1500ms; --dur-intro-s:600ms;   /* the opening, whole and short (the script at the top of the page has them too) */
-  /* Life after the opening (see the styles of that name): the slow drift behind a slide, the light from a tap, the
-     percentage landing, the VERDICT IN stamp (the opening's own stamp and thud, scaled down), and the little celebrations. */
-  --dur-drift:26s; --ease-drift:cubic-bezier(.45,0,.55,1); --drift-o:.6;
-  --dur-bloom:700ms; --dur-land:520ms; --dur-xfade:var(--dur-2);
-  --dur-stamp:320ms; --dur-thud:260ms; --dur-print:620ms; --at-stamp:80ms; --at-thud:calc(var(--at-stamp) + var(--dur-stamp) * .72);
-  --dur-ring:900ms; --at-cheer:var(--dur-1);
-  --glow-ans:rgba(255,255,255,.05); --bloom:rgba(255,255,255,.3); --t-stamp:.5625rem; --t-streak:clamp(5.25rem,25vw,6.75rem);
-  /* Depth: a highlight along the top edge of glass, and shadows in layers (a tight contact shadow under a soft one). */
-  --hl:inset 0 1px 0 rgba(255,255,255,.22); --hl-pill:inset 0 1px 0 rgba(255,255,255,.16); --hl-light:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -1px 0 rgba(0,0,0,.08);
-  --hl-paged:inset 0 1px 0 rgba(255,255,255,.7);
-  --sh-tile:0 1px 2px rgba(0,0,0,.12),0 10px 24px -8px rgba(0,0,0,.3);
-  --sh-glass:0 1px 2px rgba(0,0,0,.2),0 8px 20px -4px rgba(0,0,0,.24),0 24px 48px -8px rgba(0,0,0,.3);
-  --sh-card:0 1px 2px rgba(15,16,14,.05),0 8px 24px -12px rgba(15,16,14,.16);
-  --go:#2bd98a; --go-ring:rgba(43,217,138,.28); --go-ink:#3fe39a; --go-tint:#123323; --bad-ink:#ff8a7a;
-  --dark:#161616; --dark-2:#202020; --dark-3:#262626; --dark-ink:#f4f4f2; --dark-muted:#a3a39d; --dark-btn:#0b0b0b;
-  --face:#2b3039;   /* behind every emoji and initial: one calm colour, so the emoji is the colour */
-  --tap:44px; --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
-  --gut-l:max(var(--s5),env(safe-area-inset-left,0px)); --gut-r:max(var(--s5),env(safe-area-inset-right,0px));
-  --navh:calc(84px + var(--safe-b));
-  color-scheme:light;
-}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0b0b0b; --surface:#191919; --surface-2:#262626; --ink:#f4f4f2; --muted:#a3a39d; --line:#262626;
-  --accent:#2bd98a; --accent-ink:#3fe39a; --accent-tint:#123323; --warn:#ff8a7a; --paged-glass:rgba(11,11,11,.8); color-scheme:dark;
-  --sh-card:inset 0 1px 0 rgba(255,255,255,.04); --hl-paged:inset 0 1px 0 rgba(255,255,255,.06)}}
-:root[data-theme="dark"]{
-  --bg:#0b0b0b; --surface:#191919; --surface-2:#262626; --ink:#f4f4f2; --muted:#a3a39d; --line:#262626;
-  --accent:#2bd98a; --accent-ink:#3fe39a; --accent-tint:#123323; --warn:#ff8a7a; --paged-glass:rgba(11,11,11,.8); color-scheme:dark;
-  --sh-card:inset 0 1px 0 rgba(255,255,255,.04); --hl-paged:inset 0 1px 0 rgba(255,255,255,.06)}
-
-/* ---------- Base: iPhone touch behaviour ---------- */
-html{box-sizing:border-box;height:100%;background:var(--feed-bg);overscroll-behavior:none;-webkit-text-size-adjust:100%}
-*,*::before,*::after{box-sizing:inherit;touch-action:manipulation}
-body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--feed-bg);color:var(--ink);font-family:var(--font);font-size:var(--t-base);line-height:1.45;
-  -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-input,textarea,.cmt>p,#shareBox{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
-img{max-width:100%;-webkit-user-drag:none}
-[hidden]{display:none!important}
-button,input,select,textarea{font:inherit;color:inherit}
-button{border:0;background:none;padding:0;cursor:pointer}
-:is(button,input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.num,.apct,.hero-n b,.trio b,.code{font-variant-numeric:tabular-nums}
-.app{height:100%;max-width:480px;margin:0 auto;position:relative;display:flex;flex-direction:column;background:var(--feed-bg)}
-.stage{flex:1;min-height:0;position:relative}
-
-/* Press: squish to 0.96 fast, spring back on release. Shared by every big tap target. */
-:is(.ans,.cta,.b2,.topic,.duo-imgs button,.res,.peek,.iact,.nav button){transition:transform var(--spring-dur) var(--spring)}
-:is(.ans,.cta,.b2,.topic,.duo-imgs button,.res,.peek,.iact,.nav button):not(:disabled):active{transform:scale(.96);transition:transform var(--dur-press) var(--ease-out)}
-
-/* ---------- Feed: one full-screen question per slide ---------- */
-.feed{position:absolute;inset:0;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;background:var(--feed-bg)}
-.feed::-webkit-scrollbar{display:none}
-.slide{--c0:#1d3461;--c1:#0b1630;--skeleton:var(--fill);contain:layout style paint;height:100%;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;flex-direction:column;color:var(--on-color);
-  padding:calc(var(--safe-t) + var(--s16)) var(--gut-r) calc(var(--navh) + var(--s3)) var(--gut-l);
-  background:radial-gradient(120% 70% at 0% 0%,var(--sheen),transparent 60%),radial-gradient(90% 60% at 100% 100%,rgba(0,0,0,.28),transparent 70%),linear-gradient(165deg,var(--c0),var(--c1));background-color:var(--c1)}
-.slide::before{content:"";position:absolute;inset:0 0 auto 0;height:calc(var(--safe-t) + 110px);background:linear-gradient(180deg,rgba(0,0,0,.22),transparent);pointer-events:none}
-.sbody{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:var(--s3)}
-.kicker{font-size:var(--t-sm);font-weight:600;letter-spacing:.02em}
-.stext{margin:0;font-weight:800;letter-spacing:-.045em;line-height:1.02;font-size:var(--t-display);text-wrap:balance;overflow-wrap:anywhere}
-.stext.m{font-size:var(--t-display-m);letter-spacing:-.04em;line-height:1.06}
-.stext.s{font-size:var(--t-display-s);letter-spacing:-.03em;line-height:1.12}
-.sverdict{margin:0;font-size:var(--t-lg);font-weight:700;letter-spacing:-.015em;line-height:1.3;text-wrap:pretty}
-.ssub{margin:0;font-size:var(--t-md);font-weight:500}
-.answers{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
-.answers.stack{grid-template-columns:1fr}
-.ans{position:relative;overflow:hidden;border-radius:var(--r4);background:var(--glass);box-shadow:var(--hl),var(--sh-tile);backdrop-filter:var(--blur1);-webkit-backdrop-filter:var(--blur1);
-  color:var(--on-color);min-height:112px;padding:var(--s4);display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:2px;text-align:left}
-.answers.stack .ans{min-height:60px;flex-direction:row;align-items:center;justify-content:space-between}
-@media (hover:hover){.ans:not(:disabled):hover{background:var(--fill-mine)}}
-.ans:disabled{cursor:default}
-.ans .fill{position:absolute;inset:0;background:var(--fill);transform:scaleY(0);transform-origin:50% 100%;transition:transform var(--dur-bar) var(--ease-out)}
-.answers.stack .ans .fill{transform:scaleX(0);transform-origin:0 50%}
-.ans.mine{box-shadow:inset 0 0 0 2.5px var(--on-color),var(--sh-tile)} .ans.mine .fill{background:var(--fill-mine)}
-.ans span{position:relative}
-.alabel{font-weight:700;font-size:var(--t-xl);letter-spacing:-.02em}
-.apct{font-weight:800;font-size:var(--t-4xl);letter-spacing:-.05em;line-height:1;order:-1}
-.answers.stack .apct{order:0;font-size:var(--t-2xl)}
-.sfoot{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:var(--tap);margin-top:var(--s2);font-size:var(--t-sm);font-weight:500}
-.sfoot>span{min-width:0}
-.sacts{display:flex;gap:var(--s1);flex:none}
-.iact{display:flex;align-items:center;justify-content:center;gap:6px;min-width:var(--tap);min-height:var(--tap);padding:0 var(--s2);color:var(--on-color);font-size:var(--t-sm);font-weight:600;border-radius:var(--r2)}
-@media (hover:hover){.iact:hover{background:var(--glass)}}
-.iact svg,.nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.slide.in .sbody>*{animation:lift var(--dur-3) var(--ease-out) both}
-.slide.in .sbody>:nth-child(2){animation-delay:50ms} .slide.in .sbody>:nth-child(3){animation-delay:100ms}
-.slide.in .answers{animation:lift var(--dur-3) 120ms var(--ease-out) both}
-@keyframes lift{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-.ans.pop{animation:pop var(--spring-dur) var(--spring)}
-/* The reveal, on one timeline: bars and count-up from 0 ms, the headline at 420 ms, the teaser at 700 ms. */
-.slide.reveal .sverdict{animation:lift var(--dur-3) 420ms var(--ease-out) both}
-.slide.reveal .ssub{animation:lift var(--dur-3) 700ms var(--ease-out) both}
-.answers.guess{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.answers.guess .ans{min-height:64px;padding:0 var(--s2);border-radius:18px;align-items:center;justify-content:center;text-align:center}
-.answers.guess .alabel{font-size:17px;letter-spacing:-.01em}
-@keyframes pop{from{transform:scale(.96)}to{transform:none}}
-.hint{position:absolute;left:0;right:0;bottom:calc(var(--navh) - var(--s2));text-align:center;font-size:var(--t-xs);font-weight:600;letter-spacing:.04em;opacity:0;animation:hint 3.2s 1.6s ease both;pointer-events:none}
-@keyframes hint{0%{opacity:0;transform:translateY(6px)}20%,70%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-6px)}}
-.slide.end{background:radial-gradient(90% 60% at 0% 0%,#242424,#0c0c0c 70%);justify-content:center}
-.slide.end .sbody{flex:none}
-.cta{align-self:flex-start;margin-top:var(--s2);min-height:var(--tap);background:var(--on-color);color:#111;font-weight:700;border-radius:var(--r2);padding:var(--s3) var(--s5)}
-
-/* ---------- Loading, offline and caught-up states ---------- */
-/* Placeholders breathe on opacity only. Reduced motion leaves them still. */
-@keyframes pulse{from{opacity:.5}to{opacity:1}}
-@keyframes breathe{from{opacity:0}to{opacity:1}}
-.sk,.skel .bar,.skel .ans{color:transparent!important;text-shadow:none!important;background:var(--skeleton);border-radius:var(--r1);animation:pulse var(--dur-3) var(--ease-out) infinite alternate}
-.sfoot .sk{display:inline-block;min-width:13em;line-height:1.15}
-.rowlist>div>span.sk{min-width:8em}
-.skel .bar{display:block;height:var(--t-sm)}
-.skel .bar.kick{width:38%}
-.skel .bar.big{height:var(--t-4xl);width:92%;border-radius:var(--r2)}
-.skel .bar.short{width:58%}
-.skel .bar.foot{width:52%}
-.skel .ans{border-radius:var(--r4);box-shadow:none}
-/* The count is on its way: your answer stays ringed and the buttons breathe. */
-.answers.wait .ans::after{content:"";position:absolute;inset:0;background:var(--sheen);animation:breathe var(--dur-3) var(--ease-out) infinite alternate}
-.cta.ghost{background:var(--glass);color:var(--on-color)}
-.peekline{margin:var(--s1) 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);font-size:var(--t-md);font-weight:600}
-/* Today's board: a bar per place, scaled with transform only */
-.board{display:grid;gap:var(--s3)}
-.brow{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:var(--s1) var(--s3);font-size:var(--t-base);font-weight:600}
-.brow b{font-variant-numeric:tabular-nums;font-weight:800}
-.brow.you span::after{content:"You";margin-left:var(--s2);padding:2px var(--s2);border-radius:var(--r-pill);background:var(--glass);font-size:var(--t-xs);font-weight:800}
-.brow i{grid-column:1/-1;height:6px;border-radius:var(--r-pill);background:var(--fill);overflow:hidden}
-.brow i::after{content:"";display:block;height:100%;background:var(--on-color);transform-origin:left;transform:scaleX(var(--p,0))}
-.blabel{margin:var(--s2) 0 0;font-size:var(--t-sm);font-weight:700}
-.peekline b{font-weight:800;padding:var(--s1) var(--s3);border-radius:var(--r-pill);background:var(--glass)}
-.net{display:grid;place-items:center;min-height:var(--tap);margin-right:auto}
-.net span{font-size:var(--t-xs);font-weight:700;padding:var(--s1) var(--s3);border-radius:var(--r-pill);background:var(--scrim);color:var(--on-color);backdrop-filter:var(--blur1);-webkit-backdrop-filter:var(--blur1)}
-.page.dayview{z-index:8;background:var(--feed-bg);overflow:hidden}
-#dayslot,#dayslot .slide{height:100%}
-#dayslot .slide{padding-bottom:calc(var(--safe-b) + var(--s6))}
-.dclose{position:absolute;z-index:2;top:calc(var(--safe-t) + var(--s2));left:var(--gut-l);min-width:var(--tap);min-height:var(--tap);color:var(--on-color);font-size:var(--t-4xl);line-height:1;text-align:left;text-shadow:0 1px 8px rgba(0,0,0,.18)}
-
-/* ---------- Top bar over the feed ---------- */
-.top{position:absolute;inset:0 0 auto 0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:var(--s3);padding:calc(var(--safe-t) + var(--s2)) var(--gut-r) 0 var(--gut-l);color:var(--on-color);pointer-events:none}
-.top>*{pointer-events:auto}
-.brand{font-weight:800;font-size:var(--t-xl);letter-spacing:-.06em;line-height:1}
-.scopes{display:flex;gap:var(--s2);overflow-x:auto;scrollbar-width:none}
-.scope{color:var(--on-color);font-size:var(--t-md);font-weight:500;min-height:var(--tap);min-width:var(--tap);white-space:nowrap;border-bottom:2px solid transparent}
-.scope.on{font-weight:800;border-bottom-color:var(--on-color)}
-.brand,.scope,.kicker,.sfoot{text-shadow:0 1px 8px rgba(0,0,0,.18)}
-
-/* ---------- Bottom nav: a floating glass capsule, clear of the home indicator ---------- */
-.nav{position:absolute;z-index:6;left:var(--gut-l);right:var(--gut-r);bottom:calc(var(--s3) + var(--safe-b));height:60px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;align-items:center;padding:0 6px;
-  border-radius:var(--r5);background:var(--nav-glass);backdrop-filter:var(--blur2);-webkit-backdrop-filter:var(--blur2);box-shadow:var(--hl-pill),inset 0 0 0 1px rgba(255,255,255,.1),var(--sh-glass)}
-.nav button{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--nav-icon)}
-.nav button::after{content:"";width:4px;height:4px;border-radius:50%;background:currentColor;opacity:0;transition:opacity var(--dur-1)}
-.nav button.on{color:var(--on-color)} .nav button.on::after{opacity:1}
-#navMe{position:relative}
-.ndot{position:absolute;top:22%;left:calc(50% + 7px);width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--nav-glass)}
-.ndot[hidden]{display:none}
-#navPlus::after{display:none}
-.nav .plus{width:46px;height:36px;border-radius:var(--r2);background:var(--on-color);color:#111;display:grid;place-items:center}
-.app.paged .nav{background:var(--paged-glass);box-shadow:var(--hl-paged),inset 0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.06),0 12px 32px rgba(0,0,0,.14)}
-.app.paged .nav button{color:var(--muted)} .app.paged .nav button.on{color:var(--ink)}
-.app.paged .nav .plus{background:var(--ink);color:var(--bg)}
-
-/* ---------- Pages ---------- */
-.page{position:absolute;inset:0;z-index:5;background:var(--bg);color:var(--ink);overflow-y:auto;overscroll-behavior:contain;animation:rise var(--dur-2) var(--ease-out) both}
-@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.me{padding:calc(var(--safe-t) + var(--s6)) var(--gut-r) calc(var(--navh) + var(--s7)) var(--gut-l);display:flex;flex-direction:column;gap:var(--s7)}
-.me header{display:flex;justify-content:space-between;align-items:center;min-height:var(--tap)}
-/* Me: you, your streak, your friends, badges and posts. Settings: everything you set up or change. */
-.gear,.back{position:relative;flex:none;width:var(--tap);height:var(--tap);display:grid;place-items:center;border-radius:50%;color:var(--ink);margin-right:calc(var(--s2) * -1)}
-.gear svg,.back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.me header #meta{margin-left:auto;margin-right:var(--s1)}
-.back{margin:0 0 0 calc(var(--s3) * -1)}
-.sets header{justify-content:flex-start;gap:var(--s1)}
-.sets header h2{margin:0;flex:1;font-size:var(--t-2xl);font-weight:800;letter-spacing:-.03em}
-.prof{display:flex;align-items:center;gap:var(--s4)}
-.prof>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.prof b{font-size:var(--t-2xl);font-weight:800;letter-spacing:-.03em;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.prof small{font-size:var(--t-md);color:var(--muted)}
-.face.lg{width:64px;height:64px;font-size:34px}
-.face.lg svg{width:30px;height:30px}
-.card.stats{gap:var(--s4);padding:var(--s5) var(--s4) var(--s4)}
-.card.stats .trio{border-top:1px solid var(--line);padding-top:var(--s4)}
-.addname{display:flex;flex-direction:column;gap:var(--s3);padding-bottom:var(--s1)}
-.addf .mycode{gap:var(--s3)}
-.addf .mycode .flabel{margin:0;flex:none;color:var(--muted);font-weight:600}
-.addf .mycode .code{font-size:var(--t-xl)}
-.addmore{border-top:1px solid var(--line);margin-top:var(--s1)}
-.addmore>*{box-sizing:border-box}   /* what's inside <details> doesn't inherit it from the page */
-.addmore summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:var(--tap);padding-top:var(--s2);font-size:var(--t-md);font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.addmore summary::-webkit-details-marker{display:none}
-.addmore summary::after{content:"";flex:none;width:8px;height:8px;margin-right:var(--s1);border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-2px) rotate(45deg);transition:transform var(--dur-1) var(--ease-out)}
-.addmore[open] summary::after{transform:translateY(2px) rotate(-135deg)}
-.addmore summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r1)}
-.addmore form{display:flex;flex-direction:column;gap:var(--s3);padding-top:var(--s2)}
-.addmore form+form{border-top:1px solid var(--line);margin-top:var(--s4);padding-top:var(--s4)}
-.setfoot{gap:var(--s4)}
-.me .brand i,.sec h3 i{color:var(--accent);font-style:normal}
-.hero-n{display:flex;align-items:baseline;gap:var(--s3)}
-.hero-n b{font-size:var(--t-streak);font-weight:800;letter-spacing:-.07em;line-height:.9}
-.hero-n span{font-size:var(--t-lg);font-weight:600;color:var(--muted)}
-.note{margin:0;font-size:var(--t-md);color:var(--muted)}
-.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s4)}
-.trio b{display:block;font-size:var(--t-xl);font-weight:700;letter-spacing:-.03em;line-height:1.2}
-.trio small{font-size:var(--t-xs);color:var(--muted)}
-.sec{display:flex;flex-direction:column;gap:var(--s3);border-top:1px solid var(--line);padding-top:var(--s6)}
-.sec h3{margin:0;font-size:var(--t-lg);font-weight:700;letter-spacing:-.02em}
-.badges{display:grid;grid-template-columns:1fr;gap:var(--s3)}
-.badge{display:flex;gap:var(--s3);align-items:center;background:var(--surface);border-radius:var(--r3);padding:var(--s3) var(--s4)}
-.medal{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:800;color:#fff;background:var(--mc);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18)}
-.t1{--mc:#a0612b} .t2{--mc:#7d8794} .t3{--mc:#b8860b} .t4{--mc:#1c8fbf} .t5{--mc:#7c3aed}
-.btxt{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
-.btxt b{font-size:var(--t-md);font-weight:700}
-.btxt small{font-size:var(--t-sm);color:var(--muted)}
-.bbar{height:5px;border-radius:3px;background:var(--surface-2);overflow:hidden;margin-top:var(--s1)}
-.bbar i{display:block;height:100%;background:var(--mc)}
-.tags{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);font-size:var(--t-md);font-weight:600}
-.tags span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:var(--s2);vertical-align:middle}
-.line{display:flex;gap:var(--s3);align-items:center}
-.field{background:var(--surface);border:0;border-radius:var(--r2);padding:var(--s3) var(--s4);min-height:var(--tap);width:100%;min-width:0}
-::placeholder{color:var(--muted);opacity:1}
-.b2{flex:none;min-height:var(--tap);background:var(--ink);color:var(--bg);font-weight:600;border-radius:var(--r2);padding:var(--s3) var(--s4)}
-.b2.soft{background:var(--surface);color:var(--ink)}
-.code{font-size:var(--t-2xl);font-weight:700;letter-spacing:.16em;flex:1}
-.rowlist{display:flex;flex-direction:column}
-.rowlist>div{display:flex;justify-content:space-between;gap:var(--s3);padding:var(--s3) 0;border-top:1px solid var(--line);font-size:var(--t-md)}
-.rowlist>div:first-child{border-top:0}
-.rowlist b{font-weight:600}
-.rowlist>div>span{color:var(--muted);text-align:right}
-.card{display:flex;flex-direction:column;gap:var(--s3);background:var(--surface);border-radius:var(--r3);padding:var(--s4)}
-.card .field{background:var(--bg)}
-.card .clabel{margin:0;font-size:var(--t-xs);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-.card .b2.soft{background:var(--surface-2)}
-.card>.b2{align-self:stretch}
-.acct .b2{align-self:flex-start}
-.flabel{font-size:var(--t-md);font-weight:600;margin:var(--s1) 0 calc(var(--s2) * -1)}
-.flabel span{font-weight:400;color:var(--muted)}
-.codein{font-weight:600;letter-spacing:.06em}
-.codein::placeholder{font-weight:400;letter-spacing:0}
-.ferr{margin:0;font-size:var(--t-md);font-weight:600;color:var(--warn)}
-#flist>div{align-items:center}
-.freq{display:flex;flex-direction:column;gap:var(--s2);padding-top:var(--s2)}
-.freq+.freq{border-top:1px solid var(--line);padding-top:var(--s3)}
-.freq .line{justify-content:space-between}
-.rname{font-size:var(--t-lg);font-weight:700}
-.freq .b2{flex:1}
-#flist .who{display:flex;flex-direction:column;flex:1;min-width:0}
-#flist .who small{font-size:var(--t-xs);color:var(--muted);letter-spacing:.06em}
-#flist>div>span{flex:1}
-#flist .who+span{flex:1.3}
-.rowlist .fx{flex:none;align-self:center;min-width:var(--tap);min-height:var(--tap);margin:calc(var(--s3) * -1) calc(var(--s2) * -1) calc(var(--s3) * -1) calc(var(--s3) * -1);color:var(--muted);font-size:var(--t-2xl);line-height:1}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
-
-/* ---------- Compose ---------- */
-.compose{--c0:#5b3df5;--c1:#3d22c7;z-index:8;color:var(--on-color);display:flex;flex-direction:column;gap:var(--s4);
-  padding:calc(var(--safe-t) + var(--s4)) var(--gut-r) calc(var(--safe-b) + var(--s5)) var(--gut-l);
-  background:radial-gradient(120% 70% at 0% 0%,var(--sheen),transparent 60%),linear-gradient(165deg,var(--c0),var(--c1));background-color:var(--c1)}
-.cbar{display:flex;justify-content:space-between;align-items:center}
-.cbar .x{font-size:var(--t-4xl);line-height:1;min-width:var(--tap);min-height:var(--tap);color:var(--on-color);text-align:left}
-.cbar .post{background:var(--on-color);color:#111;font-weight:700;border-radius:var(--r2);min-height:var(--tap);padding:0 var(--s5)}
-.cbar .post:disabled{opacity:.5}
-#ptext{flex:1;min-height:0;background:none;border:0;resize:none;color:var(--on-color);font-weight:800;font-size:var(--t-display-m);letter-spacing:-.04em;line-height:1.06;padding:0;outline:none}
-#ptext::placeholder{color:rgba(255,255,255,.8)}
-.clabel{font-size:var(--t-sm);font-weight:600;margin-bottom:var(--s2)}
-.opts{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
-.opts input{min-width:0;min-height:var(--tap);border:0;border-radius:var(--r2);padding:var(--s3) var(--s4);background:rgba(0,0,0,.22);color:var(--on-color);font-weight:700;font-size:var(--t-base)}
-.opts input::placeholder{color:rgba(255,255,255,.85)}
-.ohint{margin-top:var(--s2);font-size:var(--t-sm);opacity:.9}
-.swatches{display:grid;grid-template-columns:repeat(8,1fr)}
-.sw{height:var(--tap);padding:5px;background-clip:content-box!important;border-radius:var(--r2);box-shadow:none}
-.sw.on{outline:3px solid var(--on-color);outline-offset:-3px}
-.aud{display:flex;gap:var(--s4);flex-wrap:wrap}
-.aud button{color:var(--on-color);font-weight:500;font-size:var(--t-base);min-height:var(--tap);min-width:var(--tap);border-bottom:2px solid transparent}
-.aud button.on{font-weight:800;border-bottom-color:var(--on-color)}
-.aud button:disabled{opacity:.4;cursor:default}
-.cnote{margin:0;font-size:var(--t-sm);font-weight:500}
-.thumbs{display:flex;gap:var(--s3);align-items:center}
-.thumb{position:relative;width:64px;height:84px;border-radius:var(--r2);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
-.thumb img{width:100%;height:100%;object-fit:cover;display:block;border-radius:var(--r2)}
-.thumb button{position:absolute;top:-8px;right:-8px;width:var(--tap);height:var(--tap);display:grid;place-items:center;color:var(--on-color);font-size:var(--t-base);line-height:1}
-.thumb button::before{content:"";position:absolute;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.6)}
-.thumb button span{position:relative}
-.addp{width:64px;height:84px;border-radius:var(--r2);background:var(--fill);color:var(--on-color);display:grid;place-items:center}
-.addp svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round}
-.compose.haspic #ptext{font-size:var(--t-2xl);letter-spacing:-.03em;flex:0 0 3.4em}
-.compose.haspic{justify-content:space-between}
-
-/* ---------- Photo posts ---------- */
-.slide.photo .pbg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.slide.photo::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.45) 0,transparent 22%,transparent 45%,rgba(0,0,0,.78) 100%);pointer-events:none}
-.slide.photo>:not(.pbg){position:relative;z-index:1}
-.slide.photo .sbody{justify-content:flex-end;padding-bottom:var(--s4)}
-.slide.photo .ans,.slide.duo .ans{background:var(--fill);min-height:76px}
-.slide.duo{background:var(--feed-bg);gap:var(--s3)}
-.duo-imgs{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
-.duo-imgs button{border-radius:var(--r3);overflow:hidden;position:relative}
-.duo-imgs button:empty{background:var(--fill)}
-.duo-imgs button.mine{box-shadow:0 0 0 3px var(--on-color)}
-.duo-imgs img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.slide.duo .sbody{flex:none;gap:6px}
-
-/* ---------- Comments sheet ---------- */
-.sheet{position:absolute;inset:0;z-index:9;background:var(--scrim);display:flex;align-items:flex-end}
-.sheetin{width:100%;max-height:72%;background:var(--bg);color:var(--ink);border-radius:var(--r4) var(--r4) 0 0;display:flex;flex-direction:column;
-  padding:var(--s4) var(--gut-r) calc(var(--safe-b) + var(--s4)) var(--gut-l);gap:var(--s3);animation:up var(--dur-2) var(--ease-out) both}
-@keyframes up{from{transform:translateY(100%)}to{transform:none}}
-.shead{display:flex;justify-content:space-between;align-items:center;font-weight:700}
-.shead button{font-size:var(--t-3xl);line-height:1;color:var(--muted);min-width:var(--tap);min-height:var(--tap);margin:-10px -10px -10px 0}
-#clist{overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:var(--s4);min-height:60px}
-.cmt{display:flex;flex-direction:column;gap:3px;font-size:var(--t-base)}
-.cmt>p{margin:0;overflow-wrap:anywhere}
-.chead{display:flex;gap:var(--s2);align-items:center;font-size:var(--t-sm);color:var(--muted)}
-.chead b{font-weight:600}
-.chead .lnk{margin-left:auto}
-.chead i{font-style:normal;font-size:var(--t-xs);font-weight:700;padding:2px var(--s2);border-radius:var(--r1);background:var(--surface-2);color:var(--ink)}
-.chead i.a{background:var(--accent-tint);color:var(--accent-ink)}
-.rlist{display:flex;flex-direction:column}
-.ritem{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s4) 0;border-top:1px solid var(--line)}
-.ritem:first-child{border-top:0;padding-top:0}
-.ritem p{margin:0;font-size:var(--t-base);overflow-wrap:anywhere}
-.ritem .ron{font-size:var(--t-sm);color:var(--muted)}
-.rmeta{font-size:var(--t-sm);color:var(--muted)}
-.rwho{display:flex;align-items:center;gap:var(--s2)}
-.rhead{margin:var(--s5) 0 0}
-.rhead:first-child{margin-top:0}
-.rhead + .ritem{border-top:0}
-.racts{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
-.rphotos{position:relative;display:flex;gap:var(--s2);align-self:flex-start;min-height:44px;border-radius:var(--r2);overflow:hidden}
-.rphotos img{width:112px;height:150px;object-fit:cover;border-radius:var(--r2);filter:blur(18px)}
-.rphotos .rtap{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.7)}
-.rphotos.open img{filter:none}
-.rphotos.open .rtap{display:none}
-.racts .lnk{margin:0}
-.lnk{font-size:var(--t-sm);color:var(--muted);text-decoration:underline;text-underline-offset:3px;flex:none;min-height:var(--tap);padding:0 var(--s2);margin:-12px calc(var(--s2) * -1)}
-.qmore{margin:0 calc(var(--s2) * -1)}
-#shareBox{width:100%;min-height:110px;background:var(--surface);border:0;border-radius:var(--r2);padding:var(--s3);font-size:var(--t-md)}
-.ssubt{font-size:var(--t-sm);color:var(--muted);font-weight:500;margin-top:2px}
-
-/* ---------- Toast ---------- */
-.toast{position:absolute;left:50%;top:calc(var(--safe-t) + 62px);transform:translate(-50%,-12px);opacity:0;transition:transform var(--dur-2) var(--ease-out),opacity var(--dur-2);
-  background:var(--ink);color:var(--bg);padding:var(--s3) var(--s4);border-radius:var(--r2);font-size:var(--t-md);font-weight:600;max-width:calc(100% - 40px);width:max-content;text-align:center;z-index:20;box-shadow:var(--sh1)}
-.toast.show{transform:translate(-50%,0);opacity:1}
-
-
-/* ---------- Streak chip, live line, early meter, the Day 1 nudge ---------- */
-.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.chip{display:flex;align-items:center;gap:6px;height:34px;padding:0 13px 0 10px;margin-left:auto;border-radius:var(--r-pill);background:rgba(255,255,255,.16);font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;flex:none}
-.chip svg{width:18px;height:18px;fill:none;stroke:var(--go);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.chip.pop{animation:chip var(--spring-dur) var(--spring) both}
-@keyframes chip{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
-.live{display:flex;align-items:center;gap:var(--s2);font-size:15px;font-weight:600}
-.live i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--go);box-shadow:0 0 0 3px var(--go-ring);animation:beat 2.2s ease-in-out infinite}
-@keyframes beat{0%,100%{opacity:1}50%{opacity:.35}}
-.slide.reveal .live{animation:lift var(--dur-3) 700ms var(--ease-out) both}
-.meter{display:flex;align-items:center;gap:10px;margin-top:14px}
-.meter .segs{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}
-.meter .segs i{height:6px;border-radius:3px;background:rgba(255,255,255,.28)}
-.meter .segs i.on{background:var(--on-color)}
-.meter b{font-size:var(--t-sm);font-weight:700;font-variant-numeric:tabular-nums}
-.slide.reveal .meter{animation:lift var(--dur-3) 700ms var(--ease-out) both}
-/* The verdict makes the tiles taller, so the fills have room to rise. */
-.answers.counted:not(.stack) .ans{min-height:176px;transition:min-height var(--dur-3) var(--ease-out)}
-@media (max-height:700px){.answers.counted:not(.stack) .ans{min-height:128px}}
-/* A card above the nav (the Day 1 card, the stats question) lifts the slide clear of it: --cardh is the card's own height, */
-/* set when it opens, and the footer line steps aside under it. */
-.slide.nudged .sfoot,.slide.nudged .hint{display:none}
-.slide.nudged{padding-bottom:calc(var(--s3) + var(--safe-b) + 68px + var(--cardh,150px) + var(--s3))}
-/* A short screen (Safari's bars on a small iPhone) or a card can leave a slide less room than its words need. fit() in */
-/* app.js then steps it down: fit1 takes the question one size smaller, fit2 tightens the spacing and the tiles, fit3 */
-/* is the smallest type, fit4 the last resort. Nothing runs into the logo or the answers. */
-.slide.fitting .ans{transition:none!important}
-.slide.fit1 .stext{font-size:var(--t-display-m);letter-spacing:-.04em;line-height:1.06}
-.slide.fit1 .stext.m,.slide.fit2 .stext{font-size:var(--t-display-s);letter-spacing:-.03em;line-height:1.12}
-.slide.fit1 .stext.s,.slide.fit2 .stext.m,.slide.fit2 .stext.s,.slide.fit3 .stext{font-size:var(--t-display-xs);letter-spacing:-.02em;line-height:1.15}
-.slide.fit2 .sbody{gap:var(--s2)}
-.slide.fit2 .answers:not(.stack):not(.guess) .ans{min-height:88px}
-.slide.fit2 .answers.counted:not(.stack) .ans{min-height:100px}
-.slide.fit2 .answers.guess .ans{min-height:52px}
-.slide.fit2 .answers.stack .ans{min-height:var(--tap)}
-.slide.fit2 .answers:not(.guess) .ans{padding:var(--s3)}
-.slide.fit2 .answers:not(.guess) .alabel{font-size:var(--t-lg)}
-.slide.fit2 .answers:not(.stack) .apct{font-size:var(--t-3xl)}
-.slide.fit2 .live{margin:0}
-.slide.fit3{padding-top:calc(var(--safe-t) + 56px)}
-.slide.fit3 .sbody{gap:6px}
-.slide.fit3 .sverdict{font-size:var(--t-md)}
-.slide.fit3 .ssub,.slide.fit3 .live{font-size:var(--t-sm)}
-.slide.fit3.nudged .kicker{display:none}
-/* fit4 is the last step (a phone on its side, the first iPhone SE): the kicker and the line under the verdict step aside, */
-/* and if the words still don't fit they scroll in their own space rather than run into anything. */
-.slide.fit4 .kicker{display:none}
-.slide.fit4:not(.guessing) .ssub{display:none}
-.slide.fit4 .sbody{justify-content:flex-start;overflow-y:auto;scrollbar-width:none}
-.nudge{position:absolute;z-index:7;left:12px;right:12px;bottom:calc(var(--s3) + var(--safe-b) + 68px);border-radius:28px;padding:var(--s4);display:flex;flex-direction:column;gap:14px;color:var(--on-color);
-  background:rgba(14,14,14,.86);backdrop-filter:var(--blur2);-webkit-backdrop-filter:var(--blur2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),var(--sh2);animation:nudge var(--dur-3) var(--ease-out) both}
-@keyframes nudge{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
-.nudge .nrow{display:flex;align-items:center;gap:var(--s3)}
-.nudge .nicon{flex:none;width:44px;height:44px;border-radius:50%;background:var(--go);color:var(--dark-btn);display:grid;place-items:center}
-.nudge .nicon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
-.nudge strong{display:block;font-size:var(--t-base);font-weight:700;letter-spacing:-.01em;line-height:1.3}
-.nudge span{display:block;font-size:var(--t-md);line-height:1.35;color:rgba(255,255,255,.78)}
-.nudge .nbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.nudge.captcha{z-index:9}
-@media (max-height:600px){.nudge{padding:var(--s3);gap:10px}}
-.nudge .cslot{display:flex;justify-content:center;min-height:65px}
-.pill{min-height:48px;border-radius:var(--r-pill);font-size:var(--t-base);font-weight:700;padding:0 var(--s4)}
-.pill.light{background:var(--dark-ink);color:var(--dark-btn)}
-.pill.glass{background:rgba(255,255,255,.12);color:var(--on-color);font-weight:600}
-.pill:disabled{opacity:.4;cursor:default}
-
-/* ---------- Sign-up: three steps in a dark sheet over today's question ---------- */
-.sheet.su .sheetin{max-height:94%;overflow-y:auto;background:var(--dark);color:var(--dark-ink);border-radius:28px 28px 0 0;gap:var(--s4);padding:10px var(--gut-r) calc(var(--safe-b) + var(--s6)) var(--gut-l);box-shadow:0 -20px 60px rgba(0,0,0,.45)}
-.su .grab{align-self:center;width:36px;height:5px;border-radius:3px;background:rgba(255,255,255,.22);flex:none}
-.su .suhead{display:flex;align-items:center;gap:var(--s3)}
-.su .prog{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.su .prog i{height:4px;border-radius:2px;background:rgba(255,255,255,.16);transition:background var(--dur-2)}
-.su .prog i.on{background:var(--go)}
-.su .of{font-size:var(--t-sm);font-weight:600;color:var(--dark-muted);font-variant-numeric:tabular-nums}
-.su .x{flex:none;width:44px;height:44px;margin:-8px -12px -8px 0;color:var(--dark-muted);display:grid;place-items:center}
-.su .x svg,.su .ok svg,.su .tick svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.su .step{display:flex;flex-direction:column;gap:18px;animation:step var(--dur-2) var(--ease-out) both}
-@keyframes step{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
-.su h2{margin:0;font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
-.su p{margin:0;font-size:15px;color:var(--dark-muted)}
-.su .hd{display:flex;flex-direction:column;gap:6px}
-.su label.f{display:flex;flex-direction:column;gap:6px;font-size:var(--t-sm);font-weight:600;color:var(--dark-muted)}
-.su select,.su .uname{width:100%;height:56px;border:0;border-radius:var(--r3);background:var(--dark-3);color:var(--dark-ink);font-size:17px;font-weight:500}
-.su select{padding:0 var(--s4);appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--dark-muted) 50%),linear-gradient(135deg,var(--dark-muted) 50%,transparent 50%);background-position:calc(100% - 22px) 26px,calc(100% - 16px) 26px;background-size:6px 6px;background-repeat:no-repeat}
-.su .two{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
-.su .big{height:56px;margin-top:4px;border-radius:var(--r-pill);background:var(--dark-ink);color:var(--dark-btn);font-size:17px;font-weight:700}
-.su .big:disabled{opacity:.4;cursor:default}
-.su .small{margin-top:-6px;text-align:center;font-size:var(--t-sm)}
-.su .keep{display:flex;flex-direction:column;border-radius:18px;padding:4px var(--s4);background:var(--dark-2)}
-.su .keep div{display:flex;align-items:center;gap:var(--s3);min-height:56px;font-size:var(--t-base);font-weight:600}
-.su .keep div+div{border-top:1px solid rgba(255,255,255,.08)}
-.su .tick{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--go-tint);color:var(--go-ink)}
-.su .tick svg{width:18px;height:18px;stroke-width:2.2}
-.su .who{display:flex;align-items:center;gap:var(--s3)}
-.su .face{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:30px;line-height:1;color:#fff;background:var(--face)}
-.su .face svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9}
-.su .at{font-size:var(--t-lg);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.su .at.empty{color:var(--dark-muted)}
-.su .uname{display:flex;align-items:center;gap:2px;padding:0 14px 0 var(--s4);transition:box-shadow var(--dur-1)}
-.su .uname:focus-within{box-shadow:inset 0 0 0 2px var(--go)}
-.su .uname span{color:var(--dark-muted)}
-.su .uname input{flex:1;min-width:0;height:100%;border:0;outline:none;background:transparent;color:var(--dark-ink);font-size:17px;font-weight:500;-webkit-user-select:text;user-select:text}
-.su .ok{flex:none;color:var(--go-ink)} .su .ok.bad{color:var(--bad-ink)}
-.su .status{min-height:19px;font-size:var(--t-sm);font-weight:600;color:var(--dark-muted)}
-.su .status.free{color:var(--go-ink)} .su .status.bad{color:var(--bad-ink)}
-.su .chips{display:flex;flex-wrap:wrap;gap:var(--s2)}
-.su .chips button{height:44px;padding:0 var(--s4);border-radius:var(--r-pill);background:var(--dark-3);font-size:15px;font-weight:600}
-.su .emojis{display:flex;gap:var(--s2);overflow-x:auto;margin:0 calc(var(--gut-r) * -1) 0 calc(var(--gut-l) * -1);padding:2px var(--gut-r) 4px var(--gut-l);scrollbar-width:none}
-.su .emojis::-webkit-scrollbar{display:none}
-.su .emojis button{flex:none;width:48px;height:48px;border-radius:14px;font-size:26px;line-height:1;background:var(--dark-3);transition:box-shadow var(--dur-1),background var(--dur-1)}
-.su .emojis button[aria-pressed="true"]{background:var(--go-tint);box-shadow:inset 0 0 0 2.5px var(--go)}
-.su .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:var(--r3);background:var(--dark-3)}
-.su .seg button{height:44px;border-radius:var(--r2);font-size:15px;font-weight:700;color:var(--dark-ink);transition:background var(--dur-1),color var(--dur-1)}
-.su .seg button[aria-pressed="true"]{background:var(--dark-ink);color:var(--dark-btn)}
-.su .lab{font-size:var(--t-sm);font-weight:600;color:var(--dark-muted)}
-.su .grp{display:flex;flex-direction:column;gap:var(--s2)}
-.su :focus-visible{outline:2px solid var(--go);outline-offset:2px}
-
-
-/* ---------- You on Me: your @name and picture, and the editors' question queue ---------- */
-.ident{display:flex;align-items:center;gap:var(--s3)}
-.ident>div{flex:1;min-width:0;display:flex;flex-direction:column}
-.ident b{font-size:var(--t-lg);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ident small{font-size:var(--t-sm);color:var(--muted)}
-.face{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:26px;line-height:1;color:#fff;background:var(--face)}
-.face svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.nface{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:17px;line-height:1;background:var(--face);box-shadow:0 0 0 2px rgba(255,255,255,.85)}
-#navMe.faced svg{display:none}
-.qrow{display:flex;align-items:flex-start;gap:var(--s3);padding:var(--s3) 0;border-top:1px solid var(--line)}
-.qrow:first-child{border-top:0}
-.qrow>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.qrow b{font-size:var(--t-sm);color:var(--muted);font-weight:600}
-.qrow p{margin:0;overflow-wrap:anywhere}
-.qrow small{font-size:var(--t-sm);color:var(--muted)}
-
-/* ---------- Search ---------- */
-.search{padding:0 var(--gut-r) calc(var(--navh) + var(--s7)) var(--gut-l);display:flex;flex-direction:column;gap:var(--s6)}
-.sbar{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;gap:var(--s3);align-items:center;padding:calc(var(--safe-t) + var(--s3)) 0 var(--s2)}
-.sfield{flex:1;min-width:0;display:flex;align-items:center;gap:var(--s2);height:46px;padding:0 var(--s1) 0 var(--s4);border-radius:var(--r3);background:var(--surface);color:var(--muted)}
-.sfield input:focus-visible{outline:none}
-.sfield svg,.rrow svg{flex:none;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.sfield input{flex:1;min-width:0;height:100%;border:0;background:none;outline:none;color:var(--ink);font-size:var(--t-base);-webkit-appearance:none;appearance:none}
-.sfield input::-webkit-search-cancel-button{display:none}
-.qx{position:relative;flex:none;width:var(--tap);height:var(--tap);display:grid;place-items:center;color:var(--bg);font-size:var(--t-md);line-height:1}
-.qx::before{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:var(--muted)}
-.qx span{position:relative}
-.scancel{flex:none;font-weight:600;font-size:var(--t-base);min-height:var(--tap)}
-.shd{display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--s2)}
-.shd h3{margin:0;font-size:var(--t-lg);font-weight:700;letter-spacing:-.02em}
-.rrow{display:flex;align-items:center;gap:var(--s3);width:100%;min-height:var(--tap);color:var(--ink);text-align:left;font-size:var(--t-base)}
-.rrow svg{color:var(--muted)} .rrow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rrow .rx{color:var(--muted);font-size:var(--t-2xl);line-height:1;min-width:var(--tap);min-height:var(--tap)}
-.topics{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
-.topic{--c0:#1d3461;--c1:#0b1630;position:relative;height:118px;border-radius:var(--r4);padding:var(--s4);color:var(--on-color);display:flex;flex-direction:column;justify-content:flex-end;gap:2px;text-align:left;overflow:hidden;
-  background:radial-gradient(120% 80% at 0% 0%,var(--sheen),transparent 60%),linear-gradient(160deg,var(--c0),var(--c1));background-color:var(--c1)}
-.topic b{font-size:var(--t-lg);font-weight:800;letter-spacing:-.03em;line-height:1.1}
-.topic small{font-size:var(--t-xs);font-weight:600}
-.topic .tsign{position:absolute;left:var(--s4);top:var(--s3);font-size:var(--t-2xl);line-height:1}
-.topic .rk{position:absolute;right:var(--s3);top:var(--s2);font-size:var(--t-3xl);font-weight:800;letter-spacing:-.06em;opacity:.38}
-.res{display:flex;gap:var(--s4);align-items:center;width:100%;padding:var(--s2) 0;text-align:left;color:var(--ink)}
-.mini{--c0:#1d3461;--c1:#0b1630;flex:none;width:52px;height:68px;border-radius:var(--r2);overflow:hidden;position:relative;color:var(--on-color);font-weight:800;font-size:var(--t-base);letter-spacing:-.04em;display:grid;place-items:center;
-  background:radial-gradient(120% 80% at 0% 0%,var(--sheen),transparent 60%),linear-gradient(160deg,var(--c0),var(--c1));background-color:var(--c1)}
-.mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.res .rb{min-width:0;flex:1}
-.res .rt{font-weight:650;font-size:var(--t-base);line-height:1.3;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.res .rm{font-size:var(--t-sm);color:var(--muted);margin-top:var(--s1)}
-.res mark{background:none;color:var(--accent-ink);font-weight:800}
-.sempty{display:flex;flex-direction:column;gap:var(--s3);align-items:flex-start;padding:var(--s6) 0}
-.sempty h2{margin:0;font-size:var(--t-3xl);font-weight:800;letter-spacing:-.045em;line-height:1.08}
-
-/* ---------- Comment preview on a post ---------- */
-.peek{display:flex;gap:var(--s2);align-items:baseline;max-width:100%;min-height:var(--tap);align-self:flex-start;text-align:left;color:var(--on-color);background:rgba(0,0,0,.24);
-  backdrop-filter:var(--blur1);-webkit-backdrop-filter:var(--blur1);border-radius:var(--r3);padding:var(--s3);font-size:var(--t-md)}
-.peek b{flex:none;font-weight:700}
-.peek span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
-/* ---------- Bigger screens: show the phone-sized app in a frame ---------- */
-/* Centred against the window itself, not as a grid item of the page body: browser extensions (password managers,
-   writing helpers) add their own elements to the body, and each one became another grid row with a share of the height. */
-@media (min-width:560px) and (min-height:700px){
-  .app{position:absolute;inset:0;margin:auto;width:420px;height:min(860px,calc(100% - 48px));border-radius:var(--r6);overflow:hidden;box-shadow:0 0 0 1px #262626,var(--sh3)}
-}
-/* View Transitions (Safari 18+, Chrome) cross-fade tabs and the reveal; the page rise is the fallback. */
-::view-transition-old(root),::view-transition-new(root){animation-duration:var(--dur-2);animation-timing-function:var(--ease-out)}
-html.vt .page{animation:none}
-/* ---------- Friends on Me: people rows, requests, suggestions, search, settings ---------- */
-.prow{display:flex;align-items:center;gap:var(--s2)}
-.rowlist>.prow{padding:var(--s2) 0}
-.card>.prow+.prow{border-top:1px solid var(--line);padding-top:var(--s2)}
-.pmain{flex:1;min-width:0;display:flex;align-items:center;gap:var(--s3);min-height:56px;text-align:left;color:var(--ink);border-radius:var(--r2)}
-.pwho{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.pwho b{font-size:var(--t-base);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pwho small{font-size:var(--t-sm);color:var(--muted);line-height:1.35}
-.pwho small.sk{align-self:flex-start;min-width:10em}
-.pnum{flex:none;display:flex;flex-direction:column;align-items:flex-end;line-height:1.1}
-.pnum b{font-size:var(--t-lg);font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.pnum small{font-size:var(--t-xs);color:var(--muted)}
-.face.sm{width:40px;height:40px;font-size:22px}
-.face.xs{width:26px;height:26px;font-size:14px}
-.face.ini{font-weight:700;font-size:17px}
-.face.xs.ini{font-size:12px}
-.face.sm svg{width:20px;height:20px} .face.xs svg{width:14px;height:14px}
-.prow .fx{flex:none;min-width:var(--tap);min-height:var(--tap);color:var(--muted);font-size:var(--t-2xl);line-height:1}
-.prow .b2{padding:0 var(--s4)}
-.freq .prow{margin-bottom:var(--s1)}
-.freq .b2.more{flex:none;width:var(--tap);padding:0;display:grid;place-items:center}
-.freq .b2.more svg{width:20px;height:20px;fill:currentColor}
-.pair{display:flex;gap:var(--s3)}
-.pair>.b2:first-child{flex:1}
-.ufield{flex:1;min-width:0;display:flex;align-items:center;gap:2px;min-height:var(--tap);padding:0 var(--s4);border-radius:var(--r2);background:var(--bg);color:var(--muted)}
-.ufield:focus-within{outline:2px solid var(--accent);outline-offset:2px}
-.ufield input{flex:1;min-width:0;height:var(--tap);border:0;outline:none;background:transparent;color:var(--ink);font-size:var(--t-base)}
-#ffind .note,#ffind .ferr{margin:0}
-.fset .fgrp{display:flex;flex-direction:column;gap:var(--s2)}
-.fset .fgrp+.fgrp,.fset .frow.link{border-top:1px solid var(--line);padding-top:var(--s3)}
-.fset .flabel{margin:0;font-size:var(--t-base);font-weight:600}
-.frow{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:var(--tap);width:100%;text-align:left;color:var(--ink)}
-.frow.link .note::after{content:"›";margin-left:var(--s2);font-size:var(--t-xl);line-height:1}
-.seg2{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:var(--r3);background:var(--surface-2)}
-.seg2 button{min-height:40px;border-radius:var(--r2);font-weight:600;color:var(--ink)}
-.seg2 button[aria-pressed="true"]{background:var(--ink);color:var(--bg);font-weight:700}
-.tog{position:relative;flex:none;width:51px;height:var(--tap)}
-.tog::before{content:"";position:absolute;left:0;top:6px;width:51px;height:31px;border-radius:16px;background:var(--muted);transition:background var(--dur-1)}
-.tog::after{content:"";position:absolute;left:2px;top:8px;width:27px;height:27px;border-radius:50%;background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform var(--dur-2) var(--ease-out)}
-.tog[aria-checked="true"]::before{background:var(--accent-ink)}
-.tog[aria-checked="true"]::after{transform:translateX(20px)}
-
-/* ---------- One person, in the dark sheet ---------- */
-#pplKick{flex:1}
-.su .facts{display:flex;flex-direction:column;gap:var(--s2);border-radius:18px;padding:var(--s3) var(--s4);background:var(--dark-2)}
-.su .facts p{color:var(--dark-ink);font-size:15px}
-.su .acts{display:flex;flex-direction:column}
-.su .acts button{min-height:48px;text-align:left;font-size:var(--t-base);font-weight:600;color:var(--bad-ink);border-top:1px solid rgba(255,255,255,.08)}
-.su .acts button:first-child{border-top:0}
-.su .big.ghost{background:var(--dark-3);color:var(--dark-ink)}
-.su .big.danger{background:var(--bad-ink);color:var(--dark-btn)}
-.su .two .big{margin-top:0}
-.su .reasons{display:flex;flex-direction:column;gap:var(--s2)}
-.su .reasons button{min-height:52px;padding:0 var(--s4);border-radius:var(--r3);background:var(--dark-3);text-align:left;font-size:var(--t-base);font-weight:600}
-.su .plist{display:flex;flex-direction:column}
-.su .plist>div{display:flex;align-items:center;gap:var(--s3);min-height:60px;border-top:1px solid rgba(255,255,255,.08)}
-.su .plist>div:first-child{border-top:0}
-.su .plist .pwho small{color:var(--dark-muted)}
-.su .plist button{flex:none;min-height:var(--tap);padding:0 var(--s4);border-radius:var(--r-pill);background:var(--dark-3);font-weight:600}
-.su .face.sm{width:40px;height:40px;font-size:22px}
-.su .qr{align-self:center;width:min(100%,280px);padding:10px;border-radius:20px;background:#fff}
-.su .qr svg{display:block;width:100%;height:auto}
-
-/* ---------- Friends in the feed: the line under today's verdict, and their own slide ---------- */
-.fline{display:flex;align-items:center;gap:var(--s2);align-self:flex-start;max-width:100%;min-height:var(--tap);padding:6px var(--s3) 6px 6px;border-radius:var(--r-pill);
-  background:rgba(0,0,0,.24);backdrop-filter:var(--blur1);-webkit-backdrop-filter:var(--blur1);color:var(--on-color);font-size:var(--t-md);font-weight:600;text-align:left}
-.fline>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fstack{display:flex;flex:none}
-.fstack .face{box-shadow:0 0 0 2px rgba(0,0,0,.35)}
-.fstack .face+.face{margin-left:-8px}
-.slide.reveal .fline{animation:lift var(--dur-3) 800ms var(--ease-out) both}
-.slide.fit3 .fline,.slide.fit4 .fline{display:none}
-.fans{display:grid;gap:var(--s4)}
-.fopt{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:6px var(--s3)}
-.fopt .flab{font-size:var(--t-lg);font-weight:700;letter-spacing:-.01em;overflow-wrap:anywhere}
-.fopt.you .flab::after{content:"You";margin-left:var(--s2);padding:2px var(--s2);border-radius:var(--r-pill);background:rgba(0,0,0,.24);font-size:var(--t-xs);font-weight:800;vertical-align:2px}
-.fopt b{font-weight:800;font-variant-numeric:tabular-nums}
-.fbar{grid-column:1/-1;height:8px;border-radius:var(--r-pill);background:var(--fill);overflow:hidden}
-.fbar::after{content:"";display:block;height:100%;background:var(--on-color);transform-origin:left;transform:scaleX(var(--p,0))}
-.fmeta{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.fev{font-size:var(--t-sm);font-weight:600;margin-right:var(--s1)}
-.fchip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:var(--r-pill);background:rgba(0,0,0,.24);font-size:var(--t-sm);font-weight:600}
-.slide.fit2 .fans{gap:var(--s2)}
-.slide.fit3 .fmeta{display:none}
-
-/* ---------- The opening: "what's the VERDict", stamped like a ruling ---------- */
-/* The script at the top of the page puts .intro (the whole thing) or .intro-s (the short one) on <html>, and takes
-   #intro away when it's done or tapped. The whole thing: "what's the" comes up, then VERD slams down like a judge's
-   stamp, the words jolt, the stamp's frame and a spatter of ink flash out, "ict" slides out from under it, and it all
-   lifts away to show the page. --intro-t is how far in it already is (after a reload in the middle). Only transform
-   and opacity move, so the phone's graphics chip does all of it. */
-#intro{display:none}
-.intro #intro,.intro-s #intro{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:0 var(--gut-r) 4vh var(--gut-l);
-  background:var(--feed-bg);color:var(--dark-ink);animation:intro-out var(--dur-intro) linear both;animation-delay:calc(0ms - var(--intro-t,0ms))}
-.ilock{display:grid;justify-items:start;gap:var(--s1);line-height:1;
-  animation:intro-thud 260ms cubic-bezier(.16,1,.3,1) both,intro-lift 420ms cubic-bezier(.4,0,1,1) forwards;
-  animation-delay:calc(430ms - var(--intro-t,0ms)),calc(1080ms - var(--intro-t,0ms))}
-.iwhat{font-size:var(--t-2xl);font-weight:700;letter-spacing:-.02em;color:var(--dark-muted);padding-left:.12em;
-  animation:intro-in 300ms cubic-bezier(.16,1,.3,1) both;animation-delay:calc(40ms - var(--intro-t,0ms))}
-.iword{font-size:var(--t-intro);font-weight:900;letter-spacing:-.05em;white-space:nowrap}
-.iword b{position:relative;z-index:1;display:inline-block;font-weight:900;color:var(--go);transform-origin:50% 70%;
-  animation:intro-stamp 320ms both;animation-delay:calc(200ms - var(--intro-t,0ms))}
-.iword b::before,.iword b::after{content:"";position:absolute;z-index:-1}
-/* the stamp's frame: it comes down with the word, then its print bursts outward */
-.iword b::after{inset:.1em -.1em .02em;border:.04em solid var(--go);border-radius:.16em;animation:intro-frame 620ms cubic-bezier(.16,1,.3,1) both;
-  animation-delay:calc(430ms - var(--intro-t,0ms))}
-/* ink: one dot's shadows, thrown out from under the word as it grows (nothing shows before the stamp lands) */
-.iword b::before{left:50%;top:55%;width:.1em;height:.1em;margin:-.05em;border-radius:50%;opacity:0;animation:intro-ink 640ms cubic-bezier(.16,1,.3,1) forwards;animation-delay:calc(430ms - var(--intro-t,0ms));
-  box-shadow:-1.42em -.46em 0 0 var(--go),1.38em -.58em 0 -.014em var(--go),-1.18em .6em 0 .008em var(--go),1.5em .34em 0 -.02em var(--go),
-    -.5em -.84em 0 -.024em var(--go),.62em .82em 0 0 var(--go),-1.68em .06em 0 -.028em var(--go),.26em -.92em 0 -.028em var(--go),1.06em .74em 0 -.03em var(--go)}
-.iword span{display:inline-block;font-size:.46em;font-weight:800;letter-spacing:-.03em;margin-left:.06em;
-  animation:intro-ict 360ms cubic-bezier(.16,1,.3,1) both;animation-delay:calc(450ms - var(--intro-t,0ms))}
-@keyframes intro-out{0%{opacity:1}72%{opacity:1;animation-timing-function:cubic-bezier(.4,0,1,1)}100%{opacity:0;visibility:hidden}}
-@keyframes intro-in{from{opacity:0;transform:translateY(.4em)}to{opacity:1;transform:none}}
-@keyframes intro-stamp{0%{opacity:0;transform:scale(2.6) rotate(-9deg);animation-timing-function:cubic-bezier(.55,0,1,.45)}
-  30%{opacity:1}72%{transform:scale(.93) rotate(0deg);animation-timing-function:cubic-bezier(.16,1,.3,1)}100%{opacity:1;transform:none}}
-@keyframes intro-thud{0%{transform:none}30%{transform:translateY(5px) scale(.99)}65%{transform:translateY(-2px)}100%{transform:none}}
-@keyframes intro-frame{0%{opacity:.9;transform:scale(.96)}100%{opacity:0;transform:scale(1.25,1.5)}}
-@keyframes intro-ink{0%{opacity:1;transform:scale(.4)}65%{opacity:.9}100%{opacity:0;transform:scale(1)}}
-@keyframes intro-ict{from{opacity:0;transform:translateX(-.5em)}to{opacity:1;transform:none}}
-@keyframes intro-lift{to{opacity:0;transform:scale(1.08)}}
-/* The short one: the words stamp down at once, then lift away. */
-.intro-s #intro{animation-name:intro-out-s;animation-duration:var(--dur-intro-s)}
-.intro-s .ilock{animation:intro-quick 220ms cubic-bezier(.16,1,.3,1) both,intro-lift 280ms cubic-bezier(.4,0,1,1) forwards;
-  animation-delay:calc(0ms - var(--intro-t,0ms)),calc(320ms - var(--intro-t,0ms))}
-.intro-s .iwhat,.intro-s .iword b,.intro-s .iword span{animation:none}
-.intro-s .iword b::before,.intro-s .iword b::after{display:none}
-@keyframes intro-out-s{0%{opacity:1}50%{opacity:1;animation-timing-function:cubic-bezier(.4,0,1,1)}100%{opacity:0;visibility:hidden}}
-@keyframes intro-quick{from{opacity:0;transform:scale(1.3)}to{opacity:1;transform:none}}
-
-/* ---------- Life after the opening ---------- */
-/* Everything here moves with transform and opacity only, from the tokens at the top, and all of it is still (and
-   finished) with Reduce Motion on: the rule at the very end stops every animation, and app.js skips what it adds. */
-
-/* Ambient: a second, softer layer of the slide's own two colours sways very slowly behind it. Only the slides on screen
-   move (.awake, from app.js), and nothing moves while Verd is in the background (html.still). The lighter colour stays
-   up behind the question and the darker one down behind the answers, so white text there only ever gains contrast. */
-.slide:not(.photo):not(.duo):not(.end)::after{content:"";position:absolute;z-index:-2;inset:-30%;pointer-events:none;opacity:var(--drift-o);
-  background:radial-gradient(30% 22% at 30% 30%,var(--c0),transparent 72%),radial-gradient(40% 26% at 68% 72%,var(--c1),transparent 72%)}
-/* It starts halfway through its sway, which is where the still layer rests, so starting and stopping never jumps. */
-.slide.awake:not(.photo):not(.duo):not(.end)::after{animation:drift var(--dur-drift) var(--ease-drift) calc(var(--dur-drift) / -2) infinite alternate}
-@keyframes drift{from{transform:translate3d(-5%,2%,0) rotate(-4deg)}to{transform:translate3d(5%,-3%,0) rotate(5deg)}}
-/* and a soft light behind the answers, so the tiles sit in it */
-.slide:not(.photo):not(.duo) .answers{position:relative}
-.slide:not(.photo):not(.duo) .answers::before{content:"";position:absolute;z-index:-1;inset:-35% -10%;pointer-events:none;background:radial-gradient(closest-side,var(--glow-ans),transparent)}
-html.still .slide.awake:not(.photo):not(.duo):not(.end)::after,html.still .live i{animation-play-state:paused}
-/* While a vote lands and its verdict comes in (html.hush, from app.js) the drift steps out altogether, so the tiles have the phone to themselves. */
-html.hush .slide.awake:not(.photo):not(.duo):not(.end)::after{animation:none}
-
-/* The vote: the tile presses on the spring (.pop), and a soft light blooms out from where the finger landed. It sits
-   over the feed, not in the tile, so it carries on while the slide changes underneath (the cross-fade's new picture is
-   live, so it keeps moving through that too). */
-.bloom{position:absolute;z-index:4;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(closest-side,var(--bloom),transparent);
-  animation:bloom var(--dur-bloom) var(--ease-out) both}
-@keyframes bloom{from{opacity:1;transform:scale(.15)}to{opacity:0;transform:none}}
-/* The percentage lands: countUp() reaches the real number, then it pops a touch past full size and settles on the spring. */
-.apct.land{transform-origin:0 80%;animation:land var(--dur-land) var(--ease-out) both}
-.answers.stack .apct.land{transform-origin:100% 50%}
-@keyframes land{0%{transform:none}30%{transform:scale(1.08);animation-timing-function:var(--spring)}100%{transform:none}}
-
-/* VERDICT IN: the opening's stamp, small, beside your percentage on the day's reveal. It falls the way VERD does
-   (intro-stamp), your tile takes the thud (intro-thud), and the stamp's frame prints outward (intro-frame). Once a day,
-   with the reveal; the rest of that visit it stays put (.stamped), and a reload or a later visit never shows it. */
-.ans:is(.stamp,.stamped) .apct::after,.ans.stamp .apct::before{content:"Verdict\A in";content:"Verdict\A in" / "";position:absolute;left:100%;top:50%;margin-left:var(--s2);translate:0 -50%;rotate:-6deg;
-  padding:3px 5px 2px;border-radius:4px;font-size:var(--t-stamp);font-weight:900;letter-spacing:.08em;line-height:1.1;text-transform:uppercase;white-space:pre;text-align:center}
-.ans:is(.stamp,.stamped) .apct::after{background:var(--go);color:var(--dark-btn);box-shadow:var(--hl)}
-.ans.stamp .apct::before{color:transparent;box-shadow:0 0 0 1.5px var(--go);opacity:0;animation:intro-frame var(--dur-print) var(--ease-out) var(--at-thud) both}
-.answers.stack .ans:is(.stamp,.stamped) .apct::after,.answers.stack .ans.stamp .apct::before{left:auto;right:100%;margin:0 var(--s2) 0 0}
-.ans.stamp .apct::after{animation:intro-stamp var(--dur-stamp) var(--at-stamp) both}
-.ans.stamp{animation:intro-thud var(--dur-thud) var(--ease-out) var(--at-thud) both}
-
-/* Streak and badges: a ring pulses out and the number pops when your streak grows. Nothing at all for a missed day. */
-.chip{position:relative;box-shadow:var(--hl-pill)}
-.chip.up::after,.badge.fresh .medal::after,.toast[data-medal]::after{content:"";position:absolute;border-radius:50%;pointer-events:none;opacity:0;animation:ring var(--dur-ring) var(--ease-out) var(--at-cheer) both}
-.chip.up::after{inset:0;border-radius:inherit;box-shadow:0 0 0 2px var(--go)}
-.chip.up b{display:inline-block;animation:chip var(--spring-dur) var(--spring) var(--at-cheer) both}
-@keyframes ring{from{opacity:.9;transform:none}to{opacity:0;transform:scale(1.45,1.8)}}
-/* A badge that's new or went up: its medal pops in the message that says so, and again on Me the first time you look. */
-.toast[data-medal]{display:flex;align-items:center;gap:var(--s3);text-align:left}
-.toast[data-medal]::before{content:attr(data-medal);flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--mc);color:#fff;font-size:var(--t-sm);font-weight:800;
-  box-shadow:inset 0 -2px 0 rgba(0,0,0,.18);animation:chip var(--spring-dur) var(--spring) var(--at-cheer) both}
-.toast[data-medal]::after{left:var(--s4);top:50%;width:28px;height:28px;margin-top:-14px;box-shadow:0 0 0 2px var(--mc)}
-.medal{position:relative;background:radial-gradient(circle at 32% 24%,rgba(255,255,255,.3),transparent 42%),var(--mc);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.25)}
-.badge.fresh .medal{animation:chip var(--spring-dur) var(--spring) var(--at-cheer) both}
-.badge.fresh .medal::after{inset:0;box-shadow:0 0 0 2px var(--mc)}
-/* Locked and unlocked: each badge's five levels, the ones you have in its colour and the ones to come hollow. */
-.tiers{flex:none;display:flex;gap:4px;align-self:center}
-.tiers i{width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted);opacity:.45}
-.tiers i.on{background:var(--mc);box-shadow:none;opacity:1}
-
-/* Depth on Me: cards sit on the page, the streak card has a little of the accent behind it, and the sections keep one rhythm. */
-.card,.badge{box-shadow:var(--sh-card)}
-.card.stats{background:radial-gradient(110% 90% at 100% 0%,var(--accent-tint),transparent 62%),var(--surface)}
-.hero-n{gap:var(--s2)}
-.hero-n span{letter-spacing:-.01em}
-.me>.sec{gap:var(--s4)}
-.sec h3{letter-spacing:-.025em}
-.badges:empty+#badgesNote{display:flex;align-items:center;gap:var(--s3)}
-.badges:empty+#badgesNote::before{content:"";flex:none;width:40px;height:40px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line)}
-/* Pills: a soft highlight along the top edge, like the glass. */
-.pill.glass,.fline,.fchip,.peekline b,.net span,.cta.ghost{box-shadow:var(--hl-pill)}
-.pill.light,.cta:not(.ghost){box-shadow:var(--hl-light)}
-.topic{box-shadow:var(--hl),var(--sh-card)}
-
-/* A placeholder becoming its words cross-fades: the grey bar fades out over the words as they fade in. */
-.settle{position:relative}
-.settle::after{content:"";position:absolute;inset:0;border-radius:var(--r1);background:var(--skeleton);pointer-events:none;opacity:0;animation:settle var(--dur-xfade) var(--ease-out) both}
-.settle>span{animation:breathe var(--dur-xfade) var(--ease-out) both}
-@keyframes settle{from{opacity:1}to{opacity:0}}
-
-/* An empty feed gets a picture of what will be there: three posts, fanned out like cards. */
-.eart{position:relative;width:132px;height:112px;margin:0 0 var(--s3) -8px}
-.eart i{position:absolute;left:30px;top:6px;width:72px;height:100px;border-radius:var(--r3);background:var(--glass);box-shadow:var(--hl),var(--sh-tile)}
-.eart i:nth-child(1){transform:translateX(-24px) rotate(-11deg)}
-.eart i:nth-child(2){transform:translateX(24px) rotate(9deg)}
-.eart i:nth-child(3){background:var(--fill)}
-.eart i:nth-child(3)::before{content:"";position:absolute;left:10px;right:18px;top:14px;height:7px;border-radius:4px;background:var(--fill-mine);box-shadow:0 12px 0 var(--fill)}
-.eart i:nth-child(3)::after{content:"";position:absolute;left:9px;right:9px;bottom:9px;height:28px;border-radius:6px;background:linear-gradient(90deg,var(--fill-mine) 0 46%,transparent 46% 54%,var(--fill-mine) 54%)}
-
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}#intro{display:none!important}}
-</style>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Verd</title>
+<meta name="description" content="One question a day for the whole world. Answer in ten seconds, then see the world's verdict.">
+<!-- How chat apps and social sites show a link to Verd: one large picture, og/verd.png. These name the live site; a
+     build puts its own address in their place (vite.config.js). Day links have their own pages (api/share.js). -->
+<meta property="og:type" content="website"><meta property="og:site_name" content="Verd">
+<meta property="og:url" content="https://verd-nine.vercel.app/">
+<meta property="og:title" content="Verd: what's the world's verdict today?">
+<meta property="og:description" content="What's the Verd? One question a day for the whole world. Answer in ten seconds, then see the world's verdict.">
+<meta property="og:image" content="https://verd-nine.vercel.app/og/verd.png"><meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Verd. What's the Verd? Come answer today's question.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Verd: what's the world's verdict today?">
+<meta name="twitter:description" content="What's the Verd? One question a day for the whole world. Answer in ten seconds, then see the world's verdict.">
+<meta name="twitter:image" content="https://verd-nine.vercel.app/og/verd.png"><meta name="twitter:image:alt" content="Verd. What's the Verd? Come answer today's question.">
+<meta name="theme-color" content="#07101f">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%229%22 fill=%22%230b1730%22/%3E%3Cpath d=%22M8 10l6.2 13h1.6L22 10%22 fill=%22none%22 stroke=%22%23f3f6fb%22 stroke-width=%223.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2225%22 cy=%2222%22 r=%222.4%22 fill=%22%232bd98a%22/%3E%3C/svg%3E">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Verd">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- verd:preconnect -->
+<link rel="stylesheet" href="/tokens.css" data-inline>
+<link rel="stylesheet" href="/app.css" data-inline>
+<script type="module" src="/app.js"></script>
 </head>
 <body>
-<div id="intro" aria-hidden="true"><div class="ilock"><span class="iwhat">what’s the</span><span class="iword"><b>VERD</b><span>ict</span></span></div></div>
-<div class="app">
-  <div class="stage">
-    <main class="feed" id="feed" aria-label="Feed">
-      <section class="slide skel" aria-hidden="true"><div class="sbody"><i class="bar kick"></i><i class="bar big"></i><i class="bar big short"></i></div><div class="answers"><i class="ans"></i><i class="ans"></i></div><div class="sfoot"><i class="bar foot"></i></div></section>
-    </main>
-    <script type="application/json" id="verd-data">
-{"start":"2026-11-17",
+<a class="skip" href="#main">Skip to the question</a>
+<div class="shell">
+  <nav class="nav" id="nav" aria-label="Main">
+    <a class="nav-brand" href="/" data-route aria-label="Verd, today's question"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 10l6.2 13h1.6L22 10" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="22" r="2.4" fill="var(--color-accent)"/></svg><span>Verd</span></a>
+    <div class="nav-items" id="navItems">
+      <a class="nav-item" href="/" data-route data-nav="today" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg><span>Today</span></a>
+      <button class="nav-plus" id="navPlus" type="button" aria-label="Ask the world" aria-haspopup="dialog"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New</span></button>
+      <a class="nav-item" href="/me" data-route data-nav="me"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>Me</span><b class="nav-dot" hidden></b></a>
+    </div>
+    <div class="nav-foot"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
+  </nav>
+  <main class="main" id="main" tabindex="-1">
+    <div class="net" id="net" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4-2.4M19 12.9a10 10 0 0 0-2.6-1.8M1.8 9.4a15 15 0 0 1 4.4-2.8M12 20h.01"/></svg><span id="netText">Can't connect</span><button type="button" id="netRetry">Retry</button></div>
+    <div id="views">
+      <section class="view today" data-view="today" id="today">
+        <header class="topbar">
+          <a class="brand" href="/" data-route aria-label="Verd"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 10l6.2 13h1.6L22 10" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="22" r="2.4" fill="var(--color-accent)"/></svg><span>Verd</span></a>
+          <div class="chips">
+            <span class="chip chip-streak" id="streakChip" hidden></span>
+            <span class="chip-slot" id="xpSlot"></span>
+            <button class="chip chip-scope" id="scopeChip" type="button" aria-haspopup="dialog" aria-label="Whose answers to show"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 3.6 5.2 3.6 8.5s-1.1 6.1-3.6 8.5c-2.5-2.4-3.6-5.2-3.6-8.5S9.5 5.9 12 3.5z"/></svg><span id="scopeLabel">World</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          </div>
+        </header>
+        <article class="qcard" id="qcard" data-state="open">
+          <p class="kicker" id="qNo">Today's question</p>
+          <h1 class="q" id="qText">What's the world's verdict today?</h1>
+          <p class="asked" id="qAsked" hidden></p>
+          <div class="answers" id="answers" role="group" aria-labelledby="qText"><button class="ans ans-a" type="button" data-i="0"><span class="ans-fill"></span><span class="ans-label">Yes</span><span class="ans-val"></span></button><button class="ans ans-b" type="button" data-i="1"><span class="ans-fill"></span><span class="ans-label">No</span><span class="ans-val"></span></button></div>
+          <div id="predictSlot" class="predict-slot"></div>
+          <div class="status" id="status" aria-live="polite">
+            <p class="status-main" id="statusMain">Pick one. Then see how the world answered.</p>
+            <p class="status-sub" id="statusSub"></p>
+            <div class="unlock" id="unlock" hidden><i class="unlock-bar"><b id="unlockFill"></b></i><span id="unlockText"></span></div>
+          </div>
+          <div class="vacts" id="vacts">
+            <button class="btn btn-primary" id="shareBtn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg><span>Share verdict</span></button>
+            <button class="btn btn-ghost" id="askBtn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.8 7L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg><span>Ask a friend</span></button>
+            <button class="icon-btn" id="moreBtn" type="button" aria-label="More: comment, save card, report" aria-haspopup="dialog"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/></svg></button>
+          </div>
+        </article>
+        <aside class="explainer" id="explainer" aria-label="What Verd is" hidden>
+          <p><b>A verd is the world's verdict.</b> One question a day. Answer, then see everyone else's.</p>
+          <button class="icon-btn" type="button" aria-label="Got it, hide this"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </aside>
+        <div class="below" id="below"></div>
+      </section>
+    </div>
+    <noscript><p class="noscript">Verd needs JavaScript to count your answer and show the world's verdict. Turn it on and reload.</p></noscript>
+  </main>
+  <aside class="rail" id="rail" aria-label="More for this page"></aside>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<section class="captcha" id="captcha" aria-label="A quick check that you're a person" hidden><p>One tap to show you're a person.</p><div id="captchaSlot"></div></section>
+<script type="application/json" id="verd-data">{"start":"2026-11-17",
 "colors":[["#5b3df5","#3d22c7"],["#c81e3a","#8f1230"],["#04724c","#055c3a"],["#17181a","#000000"],["#1d4ed8","#1e3a8a"],["#be185d","#9d174d"],["#b93d0a","#8a3006"],["#0c6f80","#0b5566"]],
 "house":{"question":["#1d3461","#0b1630"],"people":["#2a2e36","#111318"]},
 "questions":[
@@ -1031,248 +264,49 @@ html.hush .slide.awake:not(.photo):not(.duo):not(.end)::after{animation:none}
 ["Would you rather always win arguments or always know when someone is lying?",["Win arguments","Spot lies"],"rather"],
 ["Is it better to have one big dream or lots of small goals?",["One big dream","Small goals"],"life"]
 ]}
-    </script>
-    <script>
-/* Paints today's question from #verd-data as the HTML arrives, so it's on screen before app.js loads.
-   It builds the same slide app.js would; app.js then takes over. An answer tapped before that is kept.
-   Today: a new day starts at midnight in Los Angeles, or when the database said it would (dayAt in core.js).
-   Its question: the database's copy if this phone has it, else worked out the way the database does (questionFor). */
+</script>
+<script>
+/* Paints today's question before any other code arrives, so it's the first thing on screen. Today is the day in Los
+   Angeles, or the database's day once this phone has heard it (dayAt in core.js). Its question: the one the page was
+   served with when it's for today (the server and the build put today's in), else the database's copy if this phone
+   has it, else worked out from the list the way the database does. An answer tapped before the app is ready is kept. */
 (function(){ try{
-  var D = JSON.parse(document.getElementById("verd-data").textContent), DAY = 864e5, start = Date.parse(D.start + "T00:00:00Z"), now = Date.now();
+  var h = document.documentElement, D = JSON.parse(document.getElementById("verd-data").textContent), DAY = 864e5, start = Date.parse(D.start + "T00:00:00Z"), now = Date.now();
   var get = function(k){ try{ return JSON.parse(localStorage.getItem("es_" + k) || "null"); }catch(e){ return null; } };
+  if (get("calm")) h.classList.add("calm");
+  if (get("motion") === "reduce") h.classList.add("reduce-motion");
   var at = function(k){ return Math.round((Date.parse(k + "T00:00:00Z") - start) / DAY); }, p = {}, s = get("serverDay");
   new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).forEach(function(x){ p[x.type] = x.value; });
   var n = at(p.year + "-" + p.month + "-" + p.day);
   if (s && typeof s.n === "number") n = now < s.until ? s.n : Math.max(n, s.n + 1);
-  var key = new Date(start + n * DAY).toISOString().slice(0, 10), q = get("q:" + key), rows = {}, extra = get("rows") || {}, k, b;
-  if (q && q.text) q = [q.text, q.answers, q.topic];
+  var key = new Date(start + n * DAY).toISOString().slice(0, 10), t = document.getElementById("qText"), served = t.getAttribute("data-day"), q = get("q:" + key), rows = {}, extra = get("rows") || {}, k, b;
+  if (q && q.text) q = [q.text, q.answers];
+  else if (served === key) q = [t.textContent, [].map.call(document.querySelectorAll("#answers .ans-label"), function(x){ return x.textContent; })];
   else {
     D.questions.forEach(function(x, i){ rows[i] = x; });
     for (k in extra){ if (extra[k]) rows[at(k)] = extra[k]; else delete rows[at(k)]; }
     b = Object.keys(rows).map(Number).filter(function(d){ return d < n; }).sort(function(x, y){ return x - y; });
     q = rows[n] || (b.length ? rows[b[(n - b[0]) % b.length]] : D.questions[0]);
   }
-  var c = D.house.question, mine = null;
-  try{ var v = (get("myVotes") || {})[key]; if (v) mine = v.choice; }catch(e){}
-  var E = function(t, k, x){ var e = document.createElement(t); if (k) e.className = k; if (x != null) e.textContent = x; return e; };
-  var s2 = E("section", "slide"), bd = E("div", "sbody"), a = E("div", "answers" + (q[1].length > 2 ? " stack" : "") + (mine != null ? " wait" : "")), f = E("div", "sfoot");
-  s2.setAttribute("data-id", "daily"); s2.style.setProperty("--c0", c[0]); s2.style.setProperty("--c1", c[1]);
-  bd.append(E("div", "kicker", "Today's question · No. " + (n + 1)), E("h2", "stext" + (q[0].length > 105 ? " s" : q[0].length > 55 ? " m" : ""), q[0]));
-  if (mine != null) bd.append(E("p", "sverdict", "Your answer is in."), E("p", "ssub", "Counting the votes…"));
-  q[1].forEach(function(label, i){
-    var x = E("button", "ans" + (mine === i ? " mine" : "")); x.append(E("i", "fill"), E("span", "alabel", label));
-    if (mine != null) x.disabled = true;
-    else x.onclick = function(){ window.verdTap = { day: key, i: i, q: q[0] }; x.className += " mine pop"; for (var j = 0; j < a.children.length; j++) a.children[j].disabled = true; };
-    a.append(x);
-  });
-  f.append(E("span", "sinfo sk", "Loading"), E("div", "sacts")); s2.append(bd, a, f);
-  document.querySelector("#feed .skel").replaceWith(s2);
+  var votes = get("myVotes") || {}, v = votes[key], mine = v ? v.choice : null;
+  document.getElementById("qNo").textContent = "Today's question · No. " + (n + 1);
+  t.textContent = q[0]; t.className = "q" + (q[0].length > 90 ? " q-long" : q[0].length > 55 ? " q-mid" : "");
+  var box = document.getElementById("answers"), L = "abcd", i, x, html = "";
+  box.className = "answers" + (q[1].length > 2 ? " answers-many" : "");
+  box.textContent = "";
+  for (i = 0; i < q[1].length; i++){
+    x = document.createElement("button"); x.type = "button"; x.className = "ans ans-" + L[i] + (mine === i ? " ans-mine" : ""); x.setAttribute("data-i", i);
+    x.setAttribute("aria-label", q[1][i] + ". " + q[0]);
+    x.innerHTML = '<span class="ans-fill"></span><span class="ans-label"></span><span class="ans-val"></span>';
+    x.children[1].textContent = q[1][i];
+    if (mine != null){ x.disabled = true; if (mine === i) x.children[2].textContent = "Your pick"; }
+    else x.onclick = (function(j, el){ return function(){ if (window.verdTap) return; window.verdTap = { day: key, i: j, q: q[0] }; el.className += " ans-mine ans-pop"; [].forEach.call(box.children, function(c){ c.disabled = true; }); }; })(i, x);
+    box.appendChild(x);
+  }
+  if (mine != null){ document.getElementById("qcard").setAttribute("data-state", "sending"); document.getElementById("statusMain").textContent = "Your answer is in."; document.getElementById("statusSub").textContent = "Counting the votes…"; }
+  if (!Object.keys(votes).length && !get("explained")) document.getElementById("explainer").hidden = false;
+  try{ performance.mark("time_to_question_visible"); }catch(e){}
 }catch(e){} })();
 </script>
-    <div class="top" id="top">
-      <div class="brand">verd.</div>
-      <button class="net" id="net" hidden><span id="netText"></span></button>
-      <div class="scopes" id="scopes" role="tablist" aria-label="Who is answering" hidden></div>
-      <div class="chip" id="chip" role="img" aria-label="" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c0 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4.5 3-6.5.5 2 1.5 3 2.5 3.5C12.5 8.5 11.5 6 12 3z"/></svg><b id="chipN" aria-hidden="true"></b></div>
-    </div>
-
-    <section class="page me" id="me" hidden>
-      <header><div class="brand">verd<i>.</i></div><span class="note" id="meta"></span><button class="gear" id="meGear" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></header>
-      <div class="prof" id="prof"><span class="face lg" id="profFace" aria-hidden="true"></span><div><b id="profName">You</b><small id="profSub"></small></div></div>
-      <div class="card stats">
-        <div>
-        <div class="hero-n"><b id="streak">0</b><span>day streak</span></div>
-        <p class="note" id="streakNote"></p>
-      </div>
-        <div class="trio">
-        <div><b id="otype">–</b><small id="otypeNote">your opinion type</small></div>
-        <div><b id="agree">–</b><small>with the majority</small></div>
-        <div><b id="answered">0</b><small>questions answered</small></div>
-      </div>
-      </div>
-      <div class="sec" id="friends">
-        <h3>Friends</h3>
-        <p class="note" id="fnote">Add friends by @name, invite link or QR code. Friends see each other's answers and how often they agree. Strangers never do.</p>
-        <div class="card" id="freqs" hidden></div>
-        <button class="b2" id="joinInv" type="button" hidden></button>
-        <div class="rowlist" id="flist"></div>
-        <div class="card" id="fsug" hidden></div>
-        <div class="card addf">
-          <div class="clabel">Add friends</div>
-          <div class="addname" id="addName" hidden>
-            <label class="flabel" for="addMyName">Your first name <span>(your friends see it)</span></label>
-            <input class="field" id="addMyName" maxlength="24" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Your first name" aria-describedby="addNameErr">
-            <p class="ferr" id="addNameErr" role="alert" hidden>Add your name first, so your friends know who you are.</p>
-          </div>
-          <div class="pair"><button class="b2" id="invite" type="button">Share my invite link</button><button class="b2 soft" id="qrBtn" type="button" hidden>QR code</button></div>
-          <div class="line mycode"><span class="flabel">Your code</span><b class="code" id="mycode">······</b><button class="b2 soft" id="copycode" type="button">Copy</button></div>
-          <p class="note" id="codeNote" hidden>Your code shows up after you answer today's question.</p>
-          <details class="addmore" id="addMore">
-            <summary id="addMoreSum">Add by @name or code</summary>
-            <form id="ffind" novalidate hidden>
-              <label class="flabel" for="fuser">Their @name</label>
-              <div class="line"><div class="ufield"><span aria-hidden="true">@</span><input id="fuser" maxlength="21" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="theirname" aria-describedby="fuserNote"></div><button class="b2" id="ffindGo">Find</button></div>
-              <p class="note" id="fuserNote" role="status" aria-live="polite">Their exact @name. Nobody can browse names on Verd.</p>
-              <div id="ffound"></div>
-            </form>
-            <form id="fform" novalidate>
-              <label class="flabel" for="fcode">Their code or invite link</label>
-              <input class="field codein" id="fcode" maxlength="300" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="6 letters and numbers, like K7MPX2" aria-describedby="ferr">
-              <label class="flabel" for="fnick">Their name <span>(optional, until they add you back)</span></label>
-              <input class="field" id="fnick" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Like Jay">
-              <p class="ferr" id="ferr" role="alert" hidden></p>
-              <button class="b2" id="fadd">Add friend</button>
-            </form>
-          </details>
-        </div>
-      </div>
-      <div class="sec"><h3>Badges</h3><div class="badges" id="badges"></div><p class="note" id="badgesNote" hidden>Answer today's question to earn your first badge.</p></div>
-      <div class="sec" id="mine" hidden><h3>Your posts</h3><p class="note" id="mineNote"></p><div class="rlist" id="mineList"></div></div>
-      <div class="sec" id="recap" hidden><h3>Your week</h3><div class="rowlist" id="recapBody"></div><div><button class="b2 soft" id="recapShare">Share my week</button></div></div>
-    </section>
-
-    <section class="page me sets" id="settings" aria-labelledby="setTitle" hidden>
-      <header><button class="back" id="setBack" type="button" aria-label="Back to Me"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="setTitle">Settings</h2></header>
-      <div class="card acct" id="account" hidden>
-        <div class="clabel">Account</div>
-        <div class="ident" id="ident" hidden><span class="face" id="meFace" aria-hidden="true"></span><div><b id="meName"></b><small id="meWho"></small></div><button class="b2 soft" id="meEdit" type="button">Edit</button></div>
-        <p class="note" id="acctNote"></p>
-        <div><button class="b2" id="acctBtn">Get my @name</button></div>
-      </div>
-      <div class="card">
-        <label class="clabel" for="myname">Your first name</label>
-        <input class="field" id="myname" maxlength="24" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Your first name" required aria-describedby="nameErr nameNote">
-        <p class="ferr" id="nameErr" role="alert" hidden>Add your name first, so your friends know who you are.</p>
-        <p class="note" id="nameNote">Your friends see it. Nobody else does.</p>
-      </div>
-      <div class="card fset" id="fset" hidden></div>
-      <div class="sec">
-        <h3>Your place</h3>
-        <select class="field" id="country" aria-label="Country"></select>
-        <div id="ageAsk">
-          <p class="note">To add your state and city, pick the month and year you were born. It stays on this phone unless you sign in to post.</p>
-          <div class="grid2"><select class="field" id="bmonth" aria-label="Month you were born"></select><select class="field" id="byear" aria-label="Year you were born"></select></div>
-        </div>
-        <div class="grid2" id="placeFields" hidden><input class="field" id="mystate" maxlength="40" placeholder="State" aria-label="State or region"><input class="field" id="mycity" maxlength="40" placeholder="City" aria-label="City"></div>
-        <p class="note" id="placeNote">Used to compare answers with people near you. Never your exact location.</p>
-      </div>
-      <div class="sec" id="review" hidden>
-        <h3>Review</h3>
-        <p class="note" id="reviewNote"></p>
-        <div class="rlist" id="reviewList"></div>
-      </div>
-      <div class="sec" id="queue" hidden>
-        <h3>Question queue</h3>
-        <p class="note" id="queueNote"></p>
-        <div class="rlist" id="queueList"></div>
-        <div><button class="lnk qmore" id="queueMore" type="button" hidden></button></div>
-        <form class="card" id="qform" novalidate>
-          <div class="clabel">Add a question</div>
-          <label class="flabel" for="qday">Day</label>
-          <input class="field" id="qday" type="date" required>
-          <label class="flabel" for="qtext">Question</label>
-          <input class="field" id="qtext" maxlength="140" required placeholder="Would you rather…" autocomplete="off">
-          <label class="flabel" for="qanswers">Answers <span>(2 to 4, separated by commas)</span></label>
-          <input class="field" id="qanswers" maxlength="130" required placeholder="Yes, No" autocomplete="off">
-          <label class="flabel" for="qtopic">Topic</label>
-          <select class="field" id="qtopic"></select>
-          <p class="ferr" id="qerr" role="alert" hidden></p>
-          <button class="b2" id="qadd">Add to the queue</button>
-        </form>
-      </div>
-      <div class="sec" id="suggest" hidden>
-        <h3>Suggest tomorrow's question</h3>
-        <form id="sform" style="display:flex;flex-direction:column;gap:10px">
-          <input class="field" id="sq" maxlength="140" required placeholder="Would you rather…" aria-label="Your question">
-          <input class="field" id="sa" maxlength="120" required placeholder="Answers, separated by commas" aria-label="Answers">
-          <div><button class="b2" id="ssend">Send</button></div>
-        </form>
-      </div>
-      <div class="sec setfoot">
-        <p class="note" id="mode"></p>
-        <div><button class="lnk" id="statsSet" type="button" hidden></button></div>
-        <div><button class="lnk" id="delAcct" type="button" hidden>Delete my account</button></div>
-      </div>
-    </section>
-
-    <section class="page search" id="search" hidden>
-      <div class="sbar">
-        <label class="sfield"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search topics and debates" aria-label="Search" autocomplete="off" enterkeyhint="search" maxlength="60"><button type="button" class="qx" id="qclear" aria-label="Clear" hidden><span>×</span></button></label>
-        <button class="scancel" id="qcancel">Cancel</button>
-      </div>
-      <div id="sres" style="display:flex;flex-direction:column;gap:28px"></div>
-    </section>
-
-    <section class="page dayview" id="dayview" aria-label="Past question" hidden>
-      <div id="dayslot"></div>
-      <button class="dclose" id="dclose" aria-label="Close">×</button>
-    </section>
-
-    <section class="page compose" id="compose" hidden>
-      <div class="cbar"><button class="x" id="cclose" aria-label="Close">×</button><button class="post" id="psend">Post</button></div>
-      <textarea id="ptext" maxlength="140" placeholder="What do you want a verdict on?" aria-label="Your post"></textarea>
-      <div id="photoRow"><div class="clabel">Photos (optional, up to 2)</div><div class="thumbs" id="thumbs"></div><input type="file" id="pfile" accept="image/*" multiple hidden></div>
-      <div id="optRow"><div class="clabel">Answers</div><div class="opts"><input id="opta" maxlength="30" placeholder="Yes" aria-label="First answer" autocomplete="off" enterkeyhint="next"><input id="optb" maxlength="30" placeholder="No" aria-label="Second answer" autocomplete="off" enterkeyhint="done"></div><div class="ohint">Leave empty for Yes or No, or write your own, like Lamborghini and Ferrari.</div></div>
-      <div id="colorRow"><div class="clabel">Color</div><div class="swatches" id="swatches"></div></div>
-      <div><div class="clabel">Who decides</div><div class="aud" id="aud"></div><div class="ohint" id="awhen" hidden></div></div>
-      <p class="cnote" id="cnote"></p>
-    </section>
-
-    <div class="sheet" id="sheet" hidden>
-      <div class="sheetin">
-        <div class="shead"><div><div id="stitle">Comments</div><div class="ssubt" id="ssubt"></div></div><button id="sclose" aria-label="Close">×</button></div>
-        <div id="clist"></div>
-        <form class="line" id="cform"><input class="field" id="cinput" maxlength="200" placeholder="Add a comment" aria-label="Add a comment"><button class="b2" id="csend">Send</button></form>
-        <textarea id="shareBox" readonly hidden></textarea>
-      </div>
-    </div>
-    <div class="sheet" id="acct" hidden>
-      <div class="sheetin" role="dialog" aria-modal="true" aria-labelledby="atitle">
-        <div class="shead"><div id="atitle">Sign in to post</div><button id="aclose" aria-label="Close">×</button></div>
-        <p class="note" id="anote"></p>
-        <input class="field" id="aname" maxlength="24" autocomplete="given-name" autocapitalize="words" placeholder="Your first name" aria-label="Your first name" hidden>
-        <div class="grid2" id="aage" hidden><select class="field" id="amonth" aria-label="Month you were born"></select><select class="field" id="ayear" aria-label="Year you were born"></select></div>
-        <div><button class="b2" id="ago">Continue with Google</button></div>
-      </div>
-    </div>
-    <section class="nudge" id="nudge" aria-label="Keep your streak" hidden>
-      <div class="nrow"><span class="nicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c0 4 5 6 5 11a5 5 0 0 1-10 0c0-3 2-4.5 3-6.5.5 2 1.5 3 2.5 3.5C12.5 8.5 11.5 6 12 3z"/></svg></span>
-        <div><strong id="nudgeTitle"></strong><span>Get an @name to keep it on any phone.</span></div></div>
-      <div class="nbtns"><button class="pill glass" id="nudgeNo" type="button">Not now</button><button class="pill light" id="nudgeGo" type="button">Get my @name</button></div>
-    </section>
-    <section class="nudge captcha" id="captcha" aria-labelledby="captchaTitle" hidden>
-      <div class="nrow"><div><strong id="captchaTitle">One quick check</strong><span>So Verd knows you're a person. Your answer is saved and goes right after.</span></div></div>
-      <div class="cslot" id="captchaSlot"></div>
-    </section>
-    <section class="nudge" id="stats" aria-labelledby="statsTitle" hidden>
-      <div class="nrow"><div><strong id="statsTitle">Count your visit?</strong><span>Verd's stats are anonymous: no name, no email, no ads. Change it in Settings anytime.</span></div></div>
-      <div class="nbtns"><button class="pill glass" id="statsNo" type="button">No</button><button class="pill glass" id="statsYes" type="button">Yes</button></div>
-    </section>
-    <div class="sheet su" id="signup" hidden>
-      <div class="sheetin" role="dialog" aria-modal="true" aria-labelledby="suTitle">
-        <span class="grab" aria-hidden="true"></span>
-        <div class="suhead"><div class="prog" aria-hidden="true"><i></i><i></i><i></i></div><span class="of" id="suOf"></span>
-          <button class="x" id="suClose" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-        <div id="suBody"></div>
-      </div>
-    </div>
-    <div class="sheet su" id="ppl" hidden>
-      <div class="sheetin" role="dialog" aria-modal="true" aria-labelledby="pplTitle">
-        <span class="grab" aria-hidden="true"></span>
-        <div class="suhead"><span class="of" id="pplKick"></span>
-          <button class="x" id="pplClose" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-        <div id="pplBody"></div>
-      </div>
-    </div>
-    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  </div>
-
-  <nav class="nav" aria-label="Main">
-    <button id="navHome" class="on" aria-label="Feed"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg></button>
-    <button id="navSearch" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
-    <button id="navPlus" aria-label="New post" hidden><span class="plus"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span></button>
-    <button id="navMe" aria-label="Me"><i class="ndot" id="meDot" hidden></i><span class="nface" id="navFace" aria-hidden="true" hidden></span><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.500 2 8 6"/></svg></button>
-  </nav>
-</div>
 </body>
 </html>

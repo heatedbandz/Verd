@@ -34,7 +34,8 @@ const iosTick = (() => {
     l.appendChild(i); (document.body || document.documentElement).appendChild(l); return () => l.click();
   }catch{ return () => {}; }
 })();
-const buzz = (ms, ticks) => { try{ if (navigator.vibrate) navigator.vibrate(ms); else ticks.forEach(t => t ? setTimeout(iosTick, t) : iosTick()); }catch{} };
+// Off when the look you picked says so (Thread 3's settings: es_look.haptics === false).
+const buzz = (ms, ticks) => { try{ if ((store.get("look", null) || {}).haptics === false) return; if (navigator.vibrate) navigator.vibrate(ms); else ticks.forEach(t => t ? setTimeout(iosTick, t) : iosTick()); }catch{} };
 export const haptics = { light: () => buzz(10, [0]), success: () => buzz(20, [0, 90]) };
 
 // Counts up with an ease-out and always lands on the real number. No tween with Reduce Motion.
