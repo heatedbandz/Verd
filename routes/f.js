@@ -9,6 +9,7 @@
 import { loadCss } from "../load-css.js";
 import { el, icon, store, toast, haptics } from "../util.js";
 import { friendsData, KINDS, choiceLabels, verdictLine, timeLeft } from "../friends-data.js";
+import { createOutbox } from "../outbox.js";
 import { metric } from "../metrics.js";
 
 const styled = loadCss(new URL("../friends.css", import.meta.url).href);
@@ -35,7 +36,7 @@ async function start(){
   page(card(el("div", "fx-skel"), el("div", "fx-skel")));
   if (!/^[a-z0-9]{6,40}$/.test(tok)) return closed("This link isn't complete", "Ask your friend to send it again.");
   if (!ctx.backend || ctx.backend.mode !== "live") return closed("This needs the live Verd", "Open the link on verd-nine.vercel.app.");
-  F = friendsData(ctx.backend);
+  F = friendsData(ctx.backend, createOutbox);
   if (off) off();
   off = F.on(ev => {
     if (!ev.item || ev.item.key !== "link:" + tok) return;

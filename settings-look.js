@@ -14,7 +14,6 @@ import { SHAPES, COLORS, EYES, MOUTHS, EXTRAS, LOCKS, partOpen, normalizeAvatar,
 import { CATEGORIES, normalize as normalizeNotify, CAP_MAX } from "./notify.js";
 import { stats } from "./me-rewards.js";
 import { metric } from "./metrics.js";
-import { flag } from "./flags.js";
 
 import { localLook, setLook, persist } from "./look-sync.js";
 export const styled = loadCss(new URL("./rewards.css", import.meta.url).href);
@@ -155,7 +154,7 @@ export async function renderAvatar(root, ctx){
 export function renderHome(root, ctx){
   const draw = () => {
     const l = localLook(), box = el("div", "st-group");
-    const lands = Object.entries(LANDINGS).filter(([k]) => k === "today" || (k === "friends" ? flag("FEATURE_FRIENDS") : flag("FEATURE_DEBATES")));
+    const lands = Object.entries(LANDINGS).filter(([k]) => k === "today" || (k === "friends" ? ctx.flag("FEATURE_FRIENDS") : ctx.flag("FEATURE_DEBATES")));
     box.append(group("Open Verd on", seg(lands, l.landing, v => setLook(ctx, { landing: v }))));
     box.append(group("Results first shown for", seg([["world", "World"], ["country", "Country"], ["state", "State"], ["city", "City"]], l.scope, v => { setLook(ctx, { scope: v }); store.set("scope", v); })));
     // Below today's question: reorder or hide the extras.

@@ -11,6 +11,7 @@ import { loadCss } from "../load-css.js";
 import { el, icon, iconEl, store, toast, haptics, pluralize } from "../util.js";
 import { openSheet, menu, confirmSheet } from "../sheet.js";
 import { friendsData, KINDS, REACTIONS, compressPhoto, hashContact, timeLeft, ago, choiceLabels, verdictLine } from "../friends-data.js";
+import { createOutbox } from "../outbox.js";
 import { drawCard, shareCard } from "../share-card.js";
 import { SHARE_STYLES, shareStyleFor } from "../theme.js";
 import { avatarSvg, normalizeAvatar } from "../avatar.js";
@@ -53,7 +54,7 @@ const btn = (label, cls, run) => { const b = el("button", "btn " + (cls || "btn-
 async function start(){
   draw();
   if (!ctx.backend || ctx.backend.mode !== "live"){ S.failed = "device"; return draw(); }
-  F = friendsData(ctx.backend);
+  F = friendsData(ctx.backend, createOutbox);
   offs.push(F.on(ev => {
     if (ev.type === "sent" && ev.ask && ev.item.kind !== "link"){ pending.delete(ev.ask.token); placeAnswered(ev.ask); }
     if (ev.type === "dropped"){ pending.delete(ev.item.body.t); toast(say(ev.error)); loadFeed(); }

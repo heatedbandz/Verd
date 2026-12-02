@@ -28,13 +28,30 @@ const settingsJs = () => import("./settings-look.js");
 registerRoute({ name: "friend-link", path: "/f", flag: ON, title: "A friend's ask", load: () => import("./routes/f.js") });
 registerRoute({ name: "admin", path: "/admin", title: "Numbers", load: () => import("./routes/admin.js") });
 
+// After the page's own load, plus a pause, when the browser is idle: for work nobody is waiting on.
+const settled = (fn, pause = 0) => {
+  const go = () => setTimeout(() => idle(fn), pause);
+  if (document.readyState === "complete") go(); else addEventListener("load", go, { once: true });
+};
+// Once a section is on screen (Me and Settings put the whole page together before showing it): the page's own
+// content paints first, then the extras load. Gives up waiting after about two seconds and loads anyway.
+const onScreen = (node, fn, frames = 120) => {
+  if (node.isConnected || frames <= 0) requestAnimationFrame(() => setTimeout(fn, 0));
+  else requestAnimationFrame(() => onScreen(node, fn, frames - 1));
+};
+// Opened straight at Me or Settings, the page's own content has the connection to itself until it settles; arriving
+// from another page, the extras load as soon as they're on screen.
+const whenShown = (node, fn) => performance.now() < 5000 ? settled(fn, 600) : onScreen(node, fn);
+
 // ---------- At start ----------
 registerStart(async c => {
   ctx = c;
   watchPage();
   idle(addBackInvited);
   if (!on()) return;
-  quiet(import("./look-sync.js")).then(m => m && m.syncLook(c));
+  // The look is on the page before the first paint (index.html's first script); the account's copy waits until the
+  // page has loaded and settled, so neither the download nor the call competes with what the page itself needs.
+  settled(() => quiet(import("./look-sync.js")).then(m => m && m.syncLook(c)), 3000);
   installPrompt();
   idle(async () => {
     if (!live() || !c.backend.signedIn()) return;
@@ -114,14 +131,24 @@ async function friendsWaiting(){
 }
 
 // ---------- Me and Settings ----------
+// Without an account there's nothing to fetch, so Me draws one card at once in Me's own style (no download, nothing
+// moving when it lands) instead of four that each say "nothing yet". With one, a placeholder holds the place.
+const account = c => c.backend && c.backend.mode === "live" && c.backend.signedIn();
 const lazy = (load, name, opts = {}) => (root, c) => {
-  if (opts.calmNote && calmMode()){ const card = el("section", "rw-card"); card.append(el("p", "rw-p", "Calm mode is on: streaks, XP and badges are hidden. Turn it off in Settings, under Display.")); root.replaceChildren(card); return; }
+  if (opts.calmNote && calmMode()){ root.append(el("h2", "", "Level"), el("p", "", "Calm mode is on: streaks, XP and badges are hidden. Turn it off in Settings, under Display.")); return; }
   if (opts.hideInCalm && calmMode()) return false;
-  const sk = el("section", "rw-card"); sk.append(el("div", "rw-skel")); sk.setAttribute("aria-busy", "true"); root.replaceChildren(sk);
-  load().then(m => m[name](root, c)).catch(() => root.replaceChildren());
+  if (!account(c)){
+    if (!opts.guest) return false;
+    root.append(el("h2", "", "Level"), el("p", "", "Answer today's question to start earning XP. Every level gives you something: a theme, a title or a piece for your avatar."),
+      el("p", "", "Badges, your stats and your opinion type show here as you earn them."));
+    return;
+  }
+  if (opts.quietUntilLoaded){ root.hidden = true; root.append(el("span")); }   // the inbox: shows only if something's unread
+  else { const sk = el("section", "rw-card"); sk.append(el("div", "rw-skel")); sk.setAttribute("aria-busy", "true"); root.replaceChildren(sk); }
+  whenShown(root, () => load().then(m => m[name](root, c)).catch(() => root.replaceChildren()));
 };
-registerMeSection({ id: "inbox", order: 44, flag: ON, render: lazy(meJs, "renderInbox") });
-registerMeSection({ id: "level", order: 45, flag: ON, render: lazy(meJs, "renderLevel", { calmNote: true }) });
+registerMeSection({ id: "inbox", order: 44, flag: ON, render: lazy(meJs, "renderInbox", { quietUntilLoaded: true }) });
+registerMeSection({ id: "level", order: 45, flag: ON, render: lazy(meJs, "renderLevel", { calmNote: true, guest: true }) });
 registerMeSection({ id: "badges", order: 46, flag: ON, render: lazy(meJs, "renderBadges", { hideInCalm: true }) });
 registerMeSection({ id: "stats", order: 47, flag: ON, render: lazy(meJs, "renderStats", { hideInCalm: true }) });
 registerMeSection({ id: "type", order: 48, flag: ON, render: lazy(meJs, "renderType") });
@@ -130,7 +157,8 @@ const section = (title, sub, name) => (root, c) => {
   const card = el("section", "rw-card"), h = el("h2", "rw-h", title), body = el("div");
   if (sub) h.append(el("small", "", sub));
   card.id = "settings-" + name.replace(/^render/, "").toLowerCase(); card.append(h, body); root.replaceChildren(card);
-  settingsJs().then(m => m.styled.then(() => m[name](body, c))).catch(() => body.append(el("p", "rw-p", "Couldn't load this. Check your connection.")));
+  // Settings' own sections come first: these load once the page is on screen.
+  whenShown(root, () => settingsJs().then(m => m.styled.then(() => m[name](body, c))).catch(() => body.append(el("p", "rw-p", "Couldn't load this. Check your connection."))));
 };
 registerSettingsSection({ id: "look", order: 45, flag: ON, render: section("Look", "Themes and accents unlock as you level up", "renderLook") });
 registerSettingsSection({ id: "avatar", order: 46, flag: ON, render: section("Avatar and profile", "What friends see next to your name", "renderAvatar") });

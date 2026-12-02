@@ -124,7 +124,7 @@ export async function renderInbox(root, ctx){
   const done = el("button", "btn btn-ghost", "Mark all read"); done.type = "button";
   done.onclick = async () => { done.disabled = true; try{ await ctx.backend.rpc("notifications_read", {}, true); }catch{} root.replaceChildren(); root.hidden = true; };
   card.append(el("h2", "rw-h", "For you"), list, done);
-  root.replaceChildren(card);
+  root.replaceChildren(card); root.hidden = false;
 }
 
 export async function renderType(root, ctx){

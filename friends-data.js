@@ -2,12 +2,11 @@
 // data comes from. Nothing here is a share link, a search index, a ranking or an analytics export: asks only ever
 // reach the people they were asked of (the database checks that on every call; see the Friends migration).
 //
-//   const F = friendsData(ctx.backend);
+//   const F = friendsData(ctx.backend, createOutbox);   // createOutbox from outbox.js, for answers made offline
 //   await F.feed();  await F.ask({ kind: "approve", body, circles: [id] });  await F.answer(token, 0, "words");
 //
 // Replies made with no signal wait in their own outbox (this browser's storage) and go when the connection is back,
 // once each, keyed by the ask: answering again before it went replaces the waiting answer.
-import { createOutbox, permanent } from "./outbox.js";
 import { store } from "./util.js";
 
 export const KINDS = {
@@ -30,17 +29,20 @@ function lsStore(key){
   };
 }
 
-export function friendsData(backend){
+// The page passes createOutbox (outbox.js) in. outbox.js is part of the app's own file (the vote outbox); imported
+// here, in a file several pages share, the build would give it a file of its own that every page then waits for.
+// Without it (Today's "friends waiting" count only reads), nothing can be answered offline.
+export function friendsData(backend, createOutbox){
   const rpc = (name, args = {}) => backend.rpc(name, args, true);
   const listeners = new Set();
-  const outbox = createOutbox({
+  const outbox = createOutbox ? createOutbox({
     store: lsStore("friendsOutbox"),
     send: item => rpc(item.kind === "link" ? "link_answer" : "answer_ask", item.body),
     onSent: (item, r) => listeners.forEach(f => f({ type: "sent", item, ask: r })),
     onDrop: (item, e) => listeners.forEach(f => f({ type: "dropped", item, error: e }))
-  });
-  const flush = () => outbox.flush().catch(() => false);
-  if (typeof addEventListener === "function") addEventListener("online", flush);
+  }) : null;
+  const flush = () => outbox ? outbox.flush().catch(() => false) : Promise.resolve(true);
+  if (outbox && typeof addEventListener === "function") addEventListener("online", flush);
   return {
     on(f){ listeners.add(f); return () => listeners.delete(f); },
     outbox, flush,
@@ -94,7 +96,6 @@ export function friendsData(backend){
     }
   };
 }
-export { permanent };
 
 // ---------- Photos: small on the phone before they're sent ----------
 // A photo becomes a JPEG at most 1080 px on its long side (well under the database's 400 KB), plus a tiny blurred
