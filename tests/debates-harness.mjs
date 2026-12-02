@@ -30,12 +30,12 @@ const page = (fake, key) => `<!doctype html>
 <style>
 html{background:var(--color-bg)}
 body{margin:0;min-height:100vh;background:var(--gradient-page);background-attachment:fixed;color:var(--color-ink);font-family:var(--font-sans);-webkit-font-smoothing:antialiased}
-.nav{position:fixed;left:50%;bottom:calc(var(--nav-gap) + var(--safe-b));transform:translateX(-50%);display:flex;gap:var(--space-2);height:var(--nav-h);padding:var(--space-2);border-radius:var(--radius-pill);background:var(--color-nav);border:1px solid var(--color-card-edge);box-shadow:var(--shadow-2);z-index:40}
-.nav a{display:grid;place-items:center;min-width:64px;padding:0 var(--space-3);border-radius:var(--radius-pill);color:var(--color-ink-muted);text-decoration:none;font-weight:var(--font-weight-bold);font-size:var(--font-size-sm)}
+.nav{position:fixed;left:50%;bottom:calc(var(--nav-gap) + var(--safe-b));transform:translateX(-50%);display:flex;gap:var(--space-1);height:var(--nav-h);padding:var(--space-2);border-radius:var(--radius-pill);background:var(--color-nav);border:1px solid var(--color-card-edge);box-shadow:var(--shadow-2);z-index:40}
+.nav a{display:grid;place-items:center;min-width:56px;padding:0 var(--space-3);white-space:nowrap;border-radius:var(--radius-pill);color:var(--color-ink-muted);text-decoration:none;font-weight:var(--font-weight-bold);font-size:var(--font-size-sm)}
 .nav a[aria-current]{background:var(--color-surface-2);color:var(--color-ink)}
 </style></head>
 <body><main id="root"></main>
-<nav class="nav" aria-label="Main"><a href="/" data-route>Today</a><a href="/debates" data-route aria-current="page">Debates</a><a href="/me" data-route>Me</a></nav>
+<nav class="nav" aria-label="Main"><a href="/" data-route>Today</a><a href="/debates" data-route aria-current="page">Debates</a><a href="/debates?new=debate" data-route><span><span aria-hidden="true">+ </span>New</span></a><a href="/me" data-route>Me</a></nav>
 <script type="module">
 import route from "/routes/debates.js";
 const BASE = ${JSON.stringify(fake)}, KEY = ${JSON.stringify(key)};
