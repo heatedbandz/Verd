@@ -22,8 +22,14 @@ const on = r => !r.flag || flag(r.flag);
 export function registerRoute(r){ routes.push({ swipe: false, ...r }); }
 // The + sheet: what "new" means on each space. run() opens the flow.
 export function registerCreate(c){ creates.push(c); }
-// The right-hand rail on wide screens: render(el) fills it for its space.
+// The right-hand rail on wide screens: render(el, ctx) fills it for its space.
 export function registerRail(r){ rails.push(r); }
+// Sections other threads add to Me and Settings: { id, order, flag, render(el, ctx) }. Me and Settings draw theirs
+// first, then these in order (Me's own come at orders 10 to 40, Settings' at 10 to 90, so 45 lands in between).
+const sections = { me: [], settings: [] };
+export function registerMeSection(s){ sections.me.push({ order: 50, ...s }); }
+export function registerSettingsSection(s){ sections.settings.push({ order: 50, ...s }); }
+export const sectionsFor = where => (sections[where] || []).filter(on).sort((a, b) => a.order - b.order);
 
 export const navRoutes = () => routes.filter(r => r.nav && on(r)).sort((a, b) => a.nav.order - b.nav.order);
 export const createsFor = space => creates.filter(c => on(c) && (!c.space || c.space === space || c.any));
