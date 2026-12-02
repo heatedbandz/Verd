@@ -4918,7 +4918,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   t0 timestamptz := clock_timestamp();
   day_start timestamptz := verd_private.next_day_at(now()) - interval '24 hours';
-  n int := 0;
+  n int := 0; qb jsonb;
 begin
   with agg as (
     select d.id,
@@ -4972,6 +4972,13 @@ begin
   end if;
   -- Debates that left the open list keep their last rank in their verdict; clear the live numbers.
   update public.debates set rank_now = null, heat = false where status <> 'open' and rank_now is not null;
+  -- The same for the Top 10 Questions (the queue): "Your question just entered the Top 10", once per question.
+  qb := verd_private.questions_board(null);
+  if (qb ->> 'ready')::boolean then
+    perform verd_private.emit_event(q.user_id, 'top10_entered', jsonb_build_object('kind', 'question', 'item_id', q.id, 'author_id', q.user_id,
+        'rank', (x ->> 'rank')::int, 'key', 'top10:question:' || q.id))
+       from jsonb_array_elements(qb -> 'items') x join public.queue_items q on q.id = (x ->> 'id')::bigint;
+  end if;
   perform verd_private.refresh_debaters_board();
   insert into verd_private.job_log (job, ms, result) values ('refresh_ranks', extract(epoch from clock_timestamp() - t0) * 1000, jsonb_build_object('ranked', n));
   return jsonb_build_object('ranked', n);
