@@ -183,9 +183,15 @@ themes override. What's left, on purpose or for later:
   answer). Thread 1's and Thread 2's phone suites also pass on this branch with Friends on.
 - Screenshots at 375, 768 and 1440: `docs/review-after/thread-3/` (`node tools/thread3-review.mjs --shots`).
 - Lighthouse, mobile (Slow 4G, 4x CPU) on a build: `docs/perf/thread3-lighthouse.json`
-  (`node tools/thread3-review.mjs --lighthouse`). Performance 100 on all five pages (link page, Today, Friends, Me,
-  Settings; the last three signed in). Accessibility 100 on four; Settings 96, from one `ul.list` in Thread 1's part
-  of the page. Today's one remaining note (the scope chip's name) is Thread 1's too; both passed on to Thread 1.
+  (`node tools/thread3-review.mjs --lighthouse`). Performance 100 on Today, Friends, Me and Settings (the last three
+  signed in) and 99 on the link page; Accessibility 100 on all five; no layout shift on any signed-in page. The link
+  page's largest paint (2.1 s) is the friend's ask itself, now that a page opened at its own address no longer shows
+  Today first (Thread 1); it's asked for while the page's styles download.
+- Thread 1's page speed gate (`tools/lighthouse.mjs`, guests) passes on this branch with Friends on, at Thread 1's
+  own numbers: Me 1.58 s and Settings 1.41 s largest paint, no layout shift. Getting there: Friends' outbox and
+  Settings' Home section no longer make the build split `outbox.js` and `flags.js` into files of their own; Me shows
+  a guest one Level card at once instead of four placeholders; the account's look syncs once the page has settled;
+  opened directly, Settings' Thread 3 sections load after Settings' own.
 - CI: `.github/workflows/friends-checks.yml` runs the Thread 3 tests and that Lighthouse (with `--assert`) on a
   throwaway Postgres for pull requests that touch Thread 3.
 

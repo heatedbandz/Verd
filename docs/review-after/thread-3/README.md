@@ -3,7 +3,7 @@
 Made by `node tools/thread3-review.mjs --shots` on 2026-12-02, from the app as a build ships it (Friends on by default),
 on a real database: Jordan and five friends with @names, forty days of answers (twelve in a row now), a circle, an ask of every kind
 waiting, Jordan's own asks answered, and forty days of XP (level 6). Dark theme unless the name says otherwise; 375, 768 and 1440
-are the window widths. The /admin pictures show what this run itself measured (predict_set 3, view_friends 18, view_question 3, view_verdict 3, vote 3).
+are the window widths. The /admin pictures show what this run itself measured (predict_set 3, view_friends 20, view_question 4, view_verdict 3, vote 3).
 
 - [375-today.jpg](375-today.jpg)
 - [375-today-predict.jpg](375-today-predict.jpg)
