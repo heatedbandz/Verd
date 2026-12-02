@@ -1,4 +1,5 @@
-// The link page, /f/<token> (Thread 3): a friend's ask opened from a link they sent, by anyone, with no account.
+// The link page, /f/<token> (Thread 3; this file is named after its path so a build can preload it): a friend's ask
+// opened from a link they sent, by anyone, with no account.
 // Behind FEATURE_FRIENDS, code-split like every route.
 //
 // It shows the ask, takes one answer (and an optional first name, which only the asker sees), then the verdict so far,

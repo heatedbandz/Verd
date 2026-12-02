@@ -25,7 +25,7 @@ const meJs = () => import("./me-rewards.js");
 const settingsJs = () => import("./settings-look.js");
 
 // ---------- Pages ----------
-registerRoute({ name: "friend-link", path: "/f", flag: ON, title: "A friend's ask", load: () => import("./routes/friend-link.js") });
+registerRoute({ name: "friend-link", path: "/f", flag: ON, title: "A friend's ask", load: () => import("./routes/f.js") });
 registerRoute({ name: "admin", path: "/admin", title: "Numbers", load: () => import("./routes/admin.js") });
 
 // ---------- At start ----------
