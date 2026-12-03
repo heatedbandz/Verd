@@ -135,7 +135,7 @@ export async function openInbox(ctx, after){
   const all = (n && n.items) || [], unread = all.filter(x => !x.read).length;
   const when = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; };
   ctx.openSheet({ title: "For you", build(body, close){
-    if (!all.length){ body.append(el("p", "sheet-p", "Nothing yet. When friends answer your asks or want your take, it shows here.")); return; }
+    if (!all.length){ body.append(el("p", "sheet-p", "Nothing yet. Friend requests, yesterday's verdict and your weekly recap show up here.")); return; }
     const list = el("ul", "rw-inbox");
     for (const x of all.slice(0, 20)){
       const li = el("li", x.read ? "read" : ""), a = el("a", "", x.text); a.href = x.link || "/"; a.dataset.route = ""; a.onclick = () => close(true);

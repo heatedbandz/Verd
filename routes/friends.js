@@ -20,7 +20,9 @@ import { siteUrl } from "../api.js";
 import { cleanName } from "../state.js";
 
 const styled = loadCss(new URL("../friends.css", import.meta.url).href);
-const TABS = [["asks", "Asks"], ["circles", "Circles"], ["people", "People"]];
+import { flag } from "../flags.js";
+const ASKS = flag("FEATURE_ASKS");   // friends' asks are off (flags.js): Friends is the people you've added and your circles
+const TABS = ASKS ? [["asks", "Asks"], ["circles", "Circles"], ["people", "People"]] : [["people", "People"], ["circles", "Circles"]];
 const EMOJIS = ["💚", "🏠", "🎓", "💼", "⚽", "🎮", "🎵", "✈️", "🍕", "🔥", "🌙", "⭐"];
 let root = null, ctx = null, F = null, S = null, offs = [], pending = new Set();
 
@@ -30,7 +32,7 @@ export default {
   unmount(){ offs.forEach(f => f()); offs = []; root = null; }
 };
 
-const tabFromUrl = () => { const t = new URLSearchParams(location.search).get("tab"); return TABS.some(x => x[0] === t) ? t : (S && S.tab) || "asks"; };
+const tabFromUrl = () => { const t = new URLSearchParams(location.search).get("tab"); return TABS.some(x => x[0] === t) ? t : (S && S.tab) || TABS[0][0]; };
 const say = e => { const m = (e && e.message) || "Something went wrong. Try again."; return m[0].toUpperCase() + m.slice(1).replace(/\.?$/, "."); };
 const nameOf = p => !p ? "Someone" : p.by_link ? (p.name || "Someone") + " (from your link)" : p.name || (p.username ? "@" + p.username : "A friend");
 
@@ -74,11 +76,15 @@ async function loadPeople(){ try{ S.people = await F.friends(); }catch{} if (S.t
 function deepLinks(){
   if (!F) return;
   const q = new URLSearchParams(location.search), t = ctx.params && ctx.params[0];
+  if (!ASKS){
+    if (q.get("new") === "ask" || t){ q.delete("new"); history.replaceState(history.state, "", "/friends" + (q.toString() ? "?" + q : "")); if (t) toast("Asks aren't on Verd anymore."); }
+    return;
+  }
   if (q.get("new") === "ask"){ q.delete("new"); history.replaceState(history.state, "", "/friends" + (q.toString() ? "?" + q : "")); compose(); }
   else if (t) openAsk(t);
 }
 function setTab(t){
-  S.tab = t; const q = new URLSearchParams(location.search); if (t === "asks") q.delete("tab"); else q.set("tab", t);
+  S.tab = t; const q = new URLSearchParams(location.search); if (t === TABS[0][0]) q.delete("tab"); else q.set("tab", t);
   history.replaceState(history.state, "", location.pathname + (q.toString() ? "?" + q : ""));
   draw();
   if (t === "circles") loadCircles(); if (t === "people") loadPeople();
@@ -95,7 +101,7 @@ function draw(){
     .map(b => [b.closest("[data-token]").dataset.token, [...b.parentNode.children].indexOf(b)]);
   const page = el("div", "fx"), head = el("div", "fx-head");
   head.append(el("h1", "fx-h1", "Friends"));
-  const ask = btn("Ask", "btn-primary", () => compose()); ask.prepend(iconEl("plus")); head.append(ask);
+  if (ASKS){ const ask = btn("Ask", "btn-primary", () => compose()); ask.prepend(iconEl("plus")); head.append(ask); }
   const tabs = el("div", "fx-tabs"); tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "Friends");
   for (const [id, label] of TABS){
     const b = el("button", "fx-tab", label); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(S.tab === id));

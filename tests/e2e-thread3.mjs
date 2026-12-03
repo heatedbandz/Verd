@@ -1,6 +1,8 @@
 // Thread 3 end to end: Friends, rewards and customization, driven in Chromium on an iPhone-sized page against
 // fake-supabase.mjs (the real setup.sql on a local Postgres). FEATURE_FRIENDS is switched on the way a preview does
-// it (es_flags). Each test makes its own people, so they don't lean on each other.
+// it (es_flags). Friends' asks are off in the app (FEATURE_ASKS); the ask tests switch them back on the same way, since
+// the code and the database keep them, and one test checks they're gone with the flag off. Each test makes its own
+// people, so they don't lean on each other.
 //
 //   A circle, a friend who says yes to it, and an invite link that makes a new friend
 //   The five kinds of ask, each answered by a friend from their Friends page
@@ -83,11 +85,11 @@ const waitFor = async (fn, what, ms = 12000) => {
 };
 
 // A phone: signed in as `who` (or a guest with no session), Friends switched on, the tour already seen.
-async function phone(who, { device = 'iPhone 14', votes = null } = {}) {
+async function phone(who, { device = 'iPhone 14', votes = null, asks = true } = {}) {
   const ctx = await browser.newContext({ ...devices[device], locale: 'en-US', timezoneId: 'America/Los_Angeles', serviceWorkers: 'block' });
   await ctx.route('**/api.js', async route => { const r = await route.fetch(); await route.fulfill({ response: r, body: pointAt(await r.text(), fake.url, fake.anonKey) }); });
   await ctx.route('**/qr-lite.js', route => route.fulfill({ contentType: 'text/javascript', body: QR }));
-  const items = { es_flags: JSON.stringify('friends'), es_toured: 'true' };
+  const items = { es_flags: JSON.stringify(asks ? 'friends,asks' : 'friends'), es_toured: 'true' };
   if (who) { items.es_sb = fake.sessionFor(who.id, false); items.es_born = JSON.stringify('1996-05'); }
   if (votes) items.es_myVotes = JSON.stringify(votes);
   await ctx.addInitScript(items => {
@@ -99,6 +101,23 @@ async function phone(who, { device = 'iPhone 14', votes = null } = {}) {
   return { ctx, page };
 }
 const sheet = page => page.locator('.sheet').last();
+
+test('with friends\' asks off: no Ask button or Asks tab, Friends opens on People, and an ask link says asks are gone', async () => {
+  const me = await person('Jordan'), river = await person('River');
+  await befriend(me, river);
+  const a = await ask(me, { kind: 'pick', body: 'Which jacket?', opts: [{ text: 'Green' }, { text: 'Black' }], link: true });
+  const { ctx, page } = await phone(river, { asks: false });
+  await page.goto(site + '/friends');
+  await page.getByRole('tab', { name: 'People' }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: /Asks/ }).count(), 0, 'no Asks tab');
+  assert.equal(await page.getByRole('button', { name: 'Ask', exact: true }).count(), 0, 'no Ask button');
+  assert.equal(await page.getByRole('tab', { name: 'People' }).getAttribute('aria-selected'), 'true', 'opens on People');
+  await page.goto(site + '/f/' + a.token);
+  await page.getByText("Asks aren't on Verd anymore").waitFor();
+  assert.equal(await page.getByText('Which jacket?').count(), 0, 'the ask itself never shows');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
 
 test('a circle, a friend who says yes to it, and an invite link that makes a new friend', async () => {
   const me = await person('Jordan'), river = await person('River'), kai = await person('Kai');

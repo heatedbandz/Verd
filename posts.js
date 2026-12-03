@@ -71,35 +71,105 @@ function card(p, ctx){
   li.append(a); return li;
 }
 
-// Ask the world: a real account, 13 or older (the database checks; signing in is offered when it says so).
-const WHO = { world: ["Ask the world", "everyone on Verd"], friends: ["Ask your friends", "only your friends"], country: ["Ask your country", "people in your country"],
-  state: ["Ask your state", "people in your state"], city: ["Ask your city", "people in your city"] };
+// A new post, on a page of its own (the whole screen): who sees it, the question, up to 2 photos, and its two answers.
+// A real account, 13 or older (the database checks; signing in is offered when it says so). Photo posts go to friends
+// only (the database's rule: only mutual friends who are signed in and 13+ ever see them), so adding a photo moves
+// the post to Friends and says so. Photos are made small on the phone, and the database strips what's left of their
+// metadata (where and when they were taken, the camera) before keeping them.
+const WHO = { friends: ["Friends", "only your friends"], world: ["World", "everyone on Verd"], country: ["Country", "people in your country"],
+  state: ["State", "people in your state"], city: ["City", "people in your city"] };
+const MAX_PICS = 2;
 export function compose(ctx, after, scope = "world"){
   if (!WHO[scope]) scope = "world";
-  ctx.openSheet({ title: WHO[scope][0], sub: "A question for " + WHO[scope][1] + ". Keep it friendly: no slurs, contact details, links or threats.", build(body, close){
-    const qf = el("label", "field"), t = el("textarea", "input"); t.maxLength = 200; t.rows = 3; t.placeholder = "Would you…?"; qf.append(el("span", "field-l", "Your question"), t);
-    const two = el("div", "opts"), af = el("label", "field"), bf = el("label", "field"), a = el("input", "input"), bb = el("input", "input");
+  let pics = [], busy = false;
+  ctx.openSheet({ title: "New post", cls: "sheet-page compose", build(body, close, api){
+    const go = el("button", "btn btn-primary cp-go", "Post"); go.type = "button";
+    api.el.querySelector(".sheet-head").append(go);
+
+    // Who sees it: the same five as the feed's tabs.
+    const who = el("div", "cp-who"); who.setAttribute("role", "group"); who.setAttribute("aria-label", "Who sees it");
+    const whoNote = el("p", "cp-note");
+    const paintWho = () => {
+      who.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scope === scope)));
+      whoNote.textContent = pics.length && scope === "friends" ? "Photo posts go to your friends only." : "Seen by " + WHO[scope][1] + ".";
+    };
+    for (const k of Object.keys(WHO)){
+      const b = el("button", "cp-chip", WHO[k][0]); b.type = "button"; b.dataset.scope = k;
+      b.onclick = () => { if (pics.length && k !== "friends"){ toast("Photo posts go to friends only. Remove the photos to post to " + WHO[k][1] + "."); return; } scope = k; paintWho(); };
+      who.append(b);
+    }
+
+    const t = el("textarea", "cp-text"); t.maxLength = 200; t.rows = 3; t.placeholder = "What do you want to ask?"; t.setAttribute("aria-label", "Your question");
+    const count = el("span", "cp-count", "0/200");
+    t.oninput = () => { count.textContent = t.value.length + "/200"; t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; };
+
+    const grid = el("div", "cp-pics");
+    const two = el("div", "cp-answers"), a = el("input", "input"), bb = el("input", "input");
     a.maxLength = bb.maxLength = 30; a.placeholder = "Yes"; bb.placeholder = "No";
-    af.append(el("span", "field-l", "First answer"), a); bf.append(el("span", "field-l", "Second answer"), bb); two.append(af, bf);
-    const err = el("p", "err"), go = el("button", "btn btn-primary btn-wide", "Post"); err.hidden = true; go.type = "button";
-    go.onclick = async () => {
-      const text = t.value.trim(); err.hidden = true;
-      if (text.length < 4){ err.hidden = false; err.textContent = "Write your question first."; return; }
-      go.disabled = true;
+    a.setAttribute("aria-label", "First answer"); bb.setAttribute("aria-label", "Second answer");
+    two.append(el("span", "cp-label", "Answers"), a, bb);
+    const picNote = el("p", "cp-note");
+
+    const file = el("input"); file.type = "file"; file.accept = "image/*"; file.multiple = true; file.hidden = true; file.id = "cp-file-" + Math.random().toString(36).slice(2, 7);
+    const add = el("label", "btn btn-ghost cp-add"); add.htmlFor = file.id; add.innerHTML = icon("photo") + "<span>Photo</span>";
+    add.tabIndex = 0; add.setAttribute("role", "button");
+    add.onkeydown = e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); file.click(); } };
+
+    const paintPics = () => {
+      grid.replaceChildren(); grid.hidden = !pics.length;
+      pics.forEach((p, i) => {
+        const f = el("figure", "cp-pic"), im = el("img"); im.src = "data:image/jpeg;base64," + p.b64; im.alt = "Photo " + (i + 1);
+        const x = el("button", "icon-btn cp-pic-x"); x.type = "button"; x.innerHTML = icon("close"); x.setAttribute("aria-label", "Remove photo " + (i + 1));
+        x.onclick = () => { pics.splice(i, 1); paintPics(); };
+        f.append(im, x); grid.append(f);
+      });
+      grid.classList.toggle("two", pics.length === 2);
+      two.hidden = !!pics.length;
+      picNote.hidden = !pics.length;
+      picNote.textContent = pics.length === 2 ? "Friends pick This one or That one." : "Friends answer Yes or No.";
+      add.hidden = pics.length >= MAX_PICS;
+      paintWho();
+    };
+    file.onchange = async () => {
+      const files = [...file.files].slice(0, MAX_PICS - pics.length); file.value = "";
+      if (!files.length) return;
+      add.classList.add("is-busy");
       try{
-        const p = myPlace();
-        await ctx.backend.rpc("create_post", { body: text, color: Math.floor(Math.random() * 8), scope, cc: p.country || "XX", st: p.state || null, ci: p.city || null,
-          opt_a: a.value.trim() || null, opt_b: bb.value.trim() || null, pics: null }, true);
+        const { compressPhoto } = await import("./friends-data.js");
+        for (const f of files){ try{ pics.push(await compressPhoto(f, 1080)); }catch{ toast("That photo didn't open. Try another."); } }
+      }finally{ add.classList.remove("is-busy"); }
+      if (pics.length) scope = "friends";
+      paintPics();
+    };
+
+    const tools = el("div", "cp-tools"); tools.append(add, file, count);
+    const err = el("p", "err"); err.hidden = true; err.setAttribute("role", "alert");
+    const rules = el("p", "cp-rules", "Keep it friendly: no slurs, contact details, links or threats.");
+
+    go.onclick = async () => {
+      if (busy) return;
+      const text = t.value.trim(); err.hidden = true;
+      if (text.length < 4){ err.hidden = false; err.textContent = "Write your question first."; t.focus(); return; }
+      busy = true; go.disabled = true; go.textContent = "Posting…";
+      try{
+        const p = myPlace(), photo = pics.length > 0;
+        await ctx.backend.rpc("create_post", { body: text, color: 3, scope: photo ? "friends" : scope, cc: p.country || "XX", st: p.state || null, ci: p.city || null,
+          opt_a: photo ? null : a.value.trim() || null, opt_b: photo ? null : bb.value.trim() || null, pics: photo ? pics.map(x => x.b64) : null }, true);
         close(); toast("Posted."); if (after) after();
       }catch(e){
-        go.disabled = false; const m = (e && e.message) || "";
+        busy = false; go.disabled = false; go.textContent = "Post"; const m = (e && e.message) || "";
         if (/set your place/.test(m)){ close(true); ctx.navigate ? ctx.navigate("/settings#place") : (location.href = "/settings#place"); toast("Set your place first."); return; }
         if (/sign in|age needed|13 and older/.test(m)){ close(true); if (/13 and older/.test(m)) toast("Posting is for 13 and older."); else ctx.signIn("post"); return; }
         err.hidden = false;
-        err.textContent = /blocked words/.test(m) ? "Keep it friendly: no slurs, contact details, links or threats." : /enough posts/.test(m) ? "That's the limit for today." : /next public post in (\d+)/.test(m) ? "You can post to the world again in " + /next public post in (\d+)/.exec(m)[1] + " minutes."
+        err.textContent = /blocked words/.test(m) ? "Keep it friendly: no slurs, contact details, links or threats." : /enough posts/.test(m) ? "That's the limit for today."
+          : /enough photo posts/.test(m) ? "That's 3 photo posts today. Try again tomorrow." : /photos are off/.test(m) ? "Photo posts are paused right now. Remove the photos to post."
+          : /bad photo|at most 2 photos/.test(m) ? "One of those photos didn't work. Try another." : /next public post in (\d+)/.test(m) ? "You can post to " + WHO[scope][1] + " again in " + /next public post in (\d+)/.exec(m)[1] + " minutes."
           : /two different/.test(m) ? "Make the two answers different." : /1 to 30/.test(m) ? "Keep each answer to 30 characters." : /closed/.test(m) ? "Posting is paused right now." : /wait a moment/.test(m) ? "Wait a moment before the next one." : "Couldn't post it. Check your connection and try again.";
       }
     };
-    body.append(qf, two, err, go);
+
+    body.append(who, whoNote, t, grid, picNote, two, tools, err, rules);
+    paintPics();
+    setTimeout(() => t.focus({ preventScroll: true }), 0);
   } });
 }
