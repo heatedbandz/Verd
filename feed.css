@@ -59,3 +59,11 @@
 .tf-end{padding:var(--space-8) var(--gutter);text-align:center;color:var(--color-ink-muted)}
 .tf-end p{margin:0 0 var(--space-3)}
 @media (min-width:1080px){.tfeed{margin-left:0;margin-right:0}.tf-card,.tf-compose{padding-left:0;padding-right:0}}
+
+/* A photo post's photos: one fills the card's width, two sit side by side (This one, That one). */
+.tf-pics{display:grid;grid-template-columns:1fr;gap:var(--space-1);margin:var(--space-3) 0 var(--space-1);border-radius:var(--radius-card);overflow:hidden}
+.tf-pics.two{grid-template-columns:1fr 1fr}
+.tf-pic{margin:0;background:var(--color-surface);aspect-ratio:4/5;max-height:520px}
+.tf-pics.two .tf-pic{aspect-ratio:3/4}
+.tf-pic img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity var(--motion-duration) var(--ease-out)}
+.tf-pic img.in{opacity:1}

@@ -121,12 +121,13 @@ function composer(scope){
 // ---------- A post: the question, its answers as buttons, and its comments right there ----------
 function postCard(p){
   const c = el("article", "tf-card tf-post");
-  const yes = p.a || "Yes", no = p.b || "No";
+  const shots = n(p.photos), yes = shots === 2 ? "This one" : p.a || "Yes", no = shots === 2 ? "That one" : p.b || "No";
   const kick = el("div", "tf-kick");
   kick.append(el("b", "", p.scope === "friends" ? "Friends" : p.scope === "world" ? "World" : placeLabel(p.scope)), el("span", "", ago(p.t)));
   if (p.mine) kick.append(el("span", "tf-tag", p.status && p.status !== "approved" ? (p.status === "pending" ? "Yours · waiting for review" : "Yours · " + p.status) : "Yours"));
   kick.append(moreBtn(p, c));
   c.append(kick, el("h3", "tf-title", p.body));
+  if (shots) c.append(photoBox(p, shots));
   const sides = el("div", "tf-sides"), result = el("div", "tf-split-wrap");
   sides.setAttribute("role", "group"); sides.setAttribute("aria-label", "Answer: " + p.body);
   const paint = () => {
@@ -152,6 +153,17 @@ function postCard(p){
   paint();
   c.append(sides, result, commentBar(p, c));
   return c;
+}
+// A photo post's photos (friends only): their places are kept at once so nothing jumps, and the photos arrive a
+// moment after the post, fetched once each.
+const photoCache = new Map();
+function photoBox(p, shots){
+  const g = el("div", "tf-pics" + (shots === 2 ? " two" : ""));
+  const imgs = Array.from({ length: shots }, (_, i) => { const f = el("figure", "tf-pic"), im = el("img"); im.alt = shots === 2 ? (i ? "That one" : "This one") : "Photo"; im.decoding = "async"; f.append(im); g.append(f); return im; });
+  const id = pid(p);
+  if (!photoCache.has(id)) photoCache.set(id, ctx.backend.rpc("get_photos", { pid: id }, true).catch(() => { photoCache.delete(id); return null; }));
+  photoCache.get(id).then(list => { if (!list) return; imgs.forEach((im, i) => { if (!list[i]) return; im.onload = () => im.classList.add("in"); im.src = "data:image/jpeg;base64," + list[i]; }); });
+  return g;
 }
 const placeLabel = k => { const pl = myPlace(); return k === "city" ? pl.city || "City" : k === "state" ? pl.state || "State" : "Country"; };
 function splitBar(a, b, la, lb, mine){
