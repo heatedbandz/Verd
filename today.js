@@ -139,15 +139,22 @@ function paintStatus(m, read){
   unlock.hidden = bar == null;
   if (bar != null){
     $("unlockFill").style.transform = "scaleX(" + Math.min(1, bar / VERDICT) + ")";
-    $("unlockText").textContent = "Verdict unlocks at " + VERDICT + " votes. Send it to a friend.";
+    $("unlockText").textContent = "Verdict unlocks at " + VERDICT + " votes.";
   }
 }
 const placeName = lv => { const p = myPlace(); return lv === "country" ? COUNTRIES[p.country] || "your country" : lv === "state" ? p.state || "your state" : p.city || "your city"; };
 
-// The scope chip: World, and a place only once you've set one and it has enough votes to show.
+// The tabs at the top (Friends, World, Country, State, City): which feed you're scrolling. The question's split
+// follows the place tabs once that place has enough votes; Friends and a place without enough votes show the world's.
+const SCOPES = ["friends", "world", "country", "state", "city"];
+if (!SCOPES.includes(scope)) scope = "world";
+export const currentScope = () => scope;
 function paintScope(){
-  const lv = level(res), key = lv ? lv.key : "world";
-  $("scopeLabel").textContent = key === "world" ? "World" : placeName(key);
+  document.querySelectorAll("#ftabs .ftab").forEach(b => {
+    const k = b.dataset.scope, on = k === scope;
+    if (b.getAttribute("aria-pressed") !== String(on)) b.setAttribute("aria-pressed", String(on));
+    if (k === "country" || k === "state" || k === "city"){ const t = placeSet() ? placeName(k) : ""; if (b.title !== t) b.title = t; }
+  });
 }
 export function scopeOptions(){
   const out = [{ key: "world", label: "World", sub: "Everyone on Verd", on: true }];
@@ -158,7 +165,11 @@ export function scopeOptions(){
   }
   return { out, nearMe: out.length === 1 };
 }
-export function setScope(k){ scope = k; store.set("scope", k); paint(); }
+export function setScope(k){
+  if (!SCOPES.includes(k) || k === scope) return;
+  scope = k; store.set("scope", k); paint();
+  dispatchEvent(new CustomEvent("verd:scope", { detail: k }));
+}
 
 function paintStreak(){
   const n = streakShown(), chip = $("streakChip");
@@ -246,28 +257,21 @@ function onResults(r){
   paintBelow();
 }
 
-// ---------- Below the fold: a short, finite page ----------
+// ---------- Under the question: its comments, then the feed ----------
 const BELOW = [];
-// Extra sections other threads can add between the built-in ones: { id, order, render(el, ctx) } (built-in: 10 yesterday,
-// 20 tomorrow's question, 30 past verdicts, 40 ask the world, 90 the end).
+// Extra sections other threads can add under the question: { id, order, render(el, ctx) } (built-in: 2 comments).
 export function registerTodaySection(s){ BELOW.push({ order: 50, ...s }); }
-let yres = null, queueTop = store.get("queueTop", null), belowT = 0;
+let queueTop = store.get("queueTop", null), belowT = 0;
 function paintBelow(){ clearTimeout(belowT); belowT = setTimeout(drawBelow, 30); }
 function drawBelow(){
   const box = $("below"); if (!box || !q) return;
-  // Thread 3's look settings (es_look): extras puts yesterday, queue and archive in your order; hidden leaves ids out.
-  const look = store.get("look", null) || {}, order = Array.isArray(look.extras) ? look.extras : null, hide = new Set(Array.isArray(look.hidden) ? look.hidden : []);
+  // Thread 3's look settings (es_look): hidden leaves ids out.
+  const look = store.get("look", null) || {}, hide = new Set(Array.isArray(look.hidden) ? look.hidden : []);
   loadComments();
-  const own = [{ id: "yesterday", order: 10, render: yesterdayCard }, { id: "queue", order: 20, render: queueCard }, { id: "archive", order: 30, render: archiveCard }];
-  if (order) own.forEach(p => { const i = order.indexOf(p.id); if (i >= 0) p.order = 10 + i * 10; });
-  const parts = [
-    { id: "comments", order: 2, render: commentsCard },
-    { id: "debate", order: 8, render: debateCard },
-    ...own,
-    { id: "ask", order: 40, render: askCard },
-    ...BELOW,
-    { id: "end", order: 90, render: endCard }
-  ].filter(p => !p.id || p.id === "end" || !hide.has(p.id)).sort((a, b) => a.order - b.order);
+  // Only the conversation sits under the question now. Yesterday's verdict, past verdicts and the question queue
+  // live on their own pages (Me > Verdict history, /archive, /queue); the feed (today-feed.js) is what's below.
+  const parts = [{ id: "comments", order: 2, render: commentsCard }, ...BELOW]
+    .filter(p => !p.id || !hide.has(p.id)).sort((a, b) => a.order - b.order);
   const frag = document.createDocumentFragment();
   for (const p of parts){ const sec = el("section", "tcard"); try{ if (p.render(sec, ctx) !== false && sec.childNodes.length) frag.append(sec); }catch{} }
   box.replaceChildren(frag);
@@ -289,14 +293,14 @@ const cmCount = () => { const n = cmItems().length; return n >= 30 ? "30+" : n ?
 function paintCommentBtn(){
   const b = $("commentBtn"); if (!b) return;
   const n = cmCount(); b.querySelector(".icon-badge").textContent = n;
-  b.setAttribute("aria-label", n ? "Comments, " + n : "Comments");
+  b.setAttribute("aria-label", n ? "Comments, " + n : mine() ? "Comments" : "Comments. Answer to join in");
 }
 function commentsCard(sec){
   if (ctx.backend.mode !== "live") return false;
   const open = () => ctx.openComments(S.todayKey), items = cmItems();
   sec.classList.add("tcard-cm");
   const h = el("h2", "tcard-h"); h.innerHTML = icon("comment") + "<span>Comments</span>";
-  if (!mine()){ sec.append(h, el("p", "tcard-p", "Answer to see what everyone is saying.")); return; }
+  if (!mine()) return false;   // the Comments button on the card says it; nothing extra under the question before you answer
   if (items.length){ const all = el("button", "tcard-more", "See all " + cmCount()); all.type = "button"; all.onclick = open; h.append(all); }
   sec.append(h);
   for (const c of items.slice(0, 2)){
@@ -310,61 +314,6 @@ function commentsCard(sec){
   sec.append(add);
 }
 
-// ---------- The debate everyone's in right now, from the arena ----------
-let hotDebate = store.get("hotDebate", null);
-function debateCard(sec){
-  if (!ctx.flag("FEATURE_DEBATES") || !hotDebate || !hotDebate.id) return false;
-  const a = el("a", "tlink-card row-link"); a.href = "/debates/" + hotDebate.id; a.dataset.route = "";
-  const t = el("span"); t.append(el("b", "", hotDebate.title), el("small", "", ["Hot in Debates", hotDebate.votes ? pluralize(hotDebate.votes, "vote", "votes") : "", hotDebate.args ? pluralize(hotDebate.args, "argument", "arguments") : ""].filter(Boolean).join(" · ")));
-  a.innerHTML = icon("debates"); a.append(t); a.insertAdjacentHTML("beforeend", icon("right"));
-  sec.classList.add("tcard-flat"); sec.append(a);
-}
-function loadDebate(){
-  if (!ctx.flag("FEATURE_DEBATES") || ctx.backend.mode !== "live") return;
-  ctx.backend.rpc("debates_feed", { f: "hot", lim: 1 }).then(r => {
-    const d = r && !r.off && r.items && r.items[0];
-    const k = (d && d.counts) || {};
-    hotDebate = d ? { id: d.id, title: d.title, votes: (+k.a || 0) + (+k.b || 0), args: +k.args || +k.solutions || 0 } : null;
-    store.set("hotDebate", hotDebate); paintBelow();
-  }).catch(() => {});
-}
-
-function yesterdayCard(sec, opts = {}){
-  const yq = qFor(S.today - 1), lv = yres && yres.world, counts = lv && lv.counts;
-  if (S.today < 1) return false;
-  sec.classList.add("tcard-yday");
-  const h = el("h2", "tcard-h"); h.innerHTML = icon("archive") + "<span>Yesterday's verdict</span>"; sec.append(h);
-  const link = el("a", "yday"); link.href = "/archive?d=" + dayKey(S.today - 1); link.dataset.route = "";
-  link.append(el("p", "yday-q", yq.text));
-  if (counts && sum(counts) >= 3){
-    const p = shares(counts), top = counts.indexOf(Math.max(...counts)), n = sum(counts);
-    const row = el("div", "split"); row.setAttribute("aria-hidden", "true");
-    counts.forEach((c, i) => { const s = el("i", "split-seg seg-" + ANS[i]); s.style.flexGrow = Math.max(c, 0.0001); row.append(s); });
-    link.append(row, el("p", "yday-v", (n >= EARLY ? p[top] + "% picked " : num(counts[top]) + " of " + num(n) + " picked ") + yq.answers[top] + (n >= EARLY ? "" : " (early read)") + "."));
-    const my = mine(dayKey(S.today - 1));
-    if (my) link.append(el("p", "yday-me", "You picked " + yq.answers[my.choice] + (n >= EARLY ? ", with " + p[my.choice] + "%." : ".")));
-  } else link.append(el("p", "yday-v", lv ? (lv.n ? pluralize(lv.n, "vote", "votes") + ". Too few for a split." : "Nobody answered.") : "See how it ended."));
-  sec.append(link);
-  if (opts.rail) return;
-}
-
-function queueCard(sec){
-  if (ctx.backend.mode !== "live" || !queueTop) return false;
-  const items = (queueTop.items || []).slice(0, 3);
-  const left = countdown(nextAt(S.today) - Date.now());
-  // Nothing asked yet: one row to the queue. Questions waiting: the top three to upvote right here.
-  if (!items.length){
-    const a = el("a", "tlink-card row-link"); a.href = "/queue"; a.dataset.route = "";
-    a.innerHTML = icon("up") + "<span><b>Pick tomorrow's question</b><small>Nobody has asked yet. The most upvoted runs as a daily question.</small></span>" + icon("right");
-    sec.classList.add("tcard-flat"); sec.append(a); return;
-  }
-  const h = el("h2", "tcard-h"); h.innerHTML = icon("up") + "<span>Pick tomorrow's question</span>";
-  const more = el("a", "tcard-more", queueTop.total > 3 ? "All " + queueTop.total : "Open"); more.href = "/queue"; more.dataset.route = ""; h.append(more);
-  sec.append(h, el("p", "tcard-p", "The most upvoted with " + queueTop.min_upvotes + "+ upvotes runs tomorrow. Picked in " + left + "."));
-  const list = el("ol", "qlist");
-  for (const it of items) list.append(queueRow(it, queueTop));
-  sec.append(list);
-}
 export function queueRow(it, meta, onChange){
   const li = el("li", "qrow"), up = el("button", "upv" + (it.upvoted ? " on" : "")); up.type = "button";
   const can = meta && meta.can_upvote && !it.mine;
@@ -386,43 +335,6 @@ export function queueRow(it, meta, onChange){
   return li;
 }
 
-function archiveCard(sec){
-  const a = el("a", "tlink-card row-link"); a.href = "/archive"; a.dataset.route = "";
-  a.innerHTML = icon("search") + "<span><b>Past verdicts</b><small>Every daily question. Search them.</small></span>" + icon("right");
-  sec.classList.add("tcard-flat"); sec.append(a);
-}
-function askCard(sec){
-  const a = el("a", "tlink-card row-link"); a.href = "/queue?ask=1"; a.dataset.route = "";
-  a.innerHTML = icon("globe") + "<span><b>Ask the world</b><small>The most upvoted becomes a daily question.</small></span>" + icon("right");
-  sec.classList.add("tcard-flat"); sec.append(a);
-}
-
-// The end of Today. Not answered: back up to the question. Answered: when the next one opens, and what to do now.
-function endCard(sec){
-  const m = mine();
-  sec.classList.add("tcard-end");
-  if (!m){
-    sec.append(el("h2", "tcard-h", "Today's question is waiting"), el("p", "tcard-p", "It takes ten seconds. Your answer shows you where you stand."));
-    const b = el("button", "btn btn-primary", "Answer today's question"); b.type = "button";
-    b.onclick = () => { scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" }); const f = $("answers").querySelector(".ans"); if (f) f.focus({ preventScroll: true }); };
-    sec.append(b);
-    return;
-  }
-  const left = countdown(nextAt(S.today) - Date.now());
-  const p = el("p", "tcard-p"); p.append("You're in. The next question opens in ", el("b", "countdown", left), ".");
-  sec.append(p);
-  const nt = store.get("nextTopic", null);
-  if (nt && nt.day === S.todayKey && nt.topic) sec.append(el("p", "tcard-p", "Tomorrow's topic: " + topicName(nt.topic) + "."));
-  else if (nt && nt.day === S.todayKey && nt.fromQueue) sec.append(el("p", "tcard-p", "Tomorrow's question comes from the queue."));
-  const row = el("div", "tcard-acts");
-  const remind = el("button", "btn btn-ghost"); remind.type = "button"; remind.innerHTML = icon("calendar") + "<span>Remind me</span>";
-  remind.onclick = () => remindMe();
-  const ask = el("button", "btn btn-ghost"); ask.type = "button"; ask.innerHTML = icon("ask") + "<span>Ask a friend</span>";
-  ask.onclick = () => ctx.askFriend();
-  row.append(remind, ask);
-  sec.append(row);
-}
-
 // Remind me: a calendar event at the moment the next question opens. No notifications, ever: your calendar reminds you.
 export function remindMe(){
   const at = nextAt(S.today), stamp = t => new Date(t).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -436,9 +348,8 @@ export function remindMe(){
   toast("Added to your calendar file. Open it to save the reminder.");
 }
 
-// ---------- Desktop rail: yesterday's verdict and the countdown ----------
+// ---------- Desktop rail: the countdown (yesterday's verdict lives in Verdict history) ----------
 registerRail({ space: "today", render(box){
-  const y = el("section", "tcard"); if (yesterdayCard(y, { rail: true }) !== false) box.append(y);
   const c = el("section", "tcard"), left = countdown(nextAt(S.today) - Date.now());
   c.append(el("h2", "tcard-h", "Next question"));
   const p = el("p", "rail-count"); p.append(el("b", "countdown", left)); c.append(p, el("p", "tcard-p", "A new question opens at midnight in Los Angeles."));
@@ -454,11 +365,9 @@ export function mountToday(c){
   // The page's own early-tap handlers (index.html) step aside: from here every tap goes through vote().
   $("answers").querySelectorAll(".ans").forEach(b => { b.onclick = null; });
   $("answers").addEventListener("click", e => { const b = e.target.closest(".ans"); if (b && !b.disabled) vote(+b.dataset.i); });
-  $("shareBtn").onclick = () => ctx.shareVerdict();
-  $("askBtn").onclick = () => ctx.askFriend();
   $("moreBtn").onclick = () => ctx.openMore();
   $("commentBtn").onclick = () => ctx.openComments(S.todayKey);
-  $("scopeChip").onclick = () => ctx.openScope();
+  $("ftabs").addEventListener("click", e => { const b = e.target.closest(".ftab"); if (b) setScope(b.dataset.scope); });
   const ex = $("explainer");
   if (ex){ const x = ex.querySelector("button"); if (x) x.onclick = () => { ex.hidden = true; store.set("explained", true); }; }
   watch();
@@ -472,16 +381,10 @@ function watch(){
   if (unwatch) unwatch();
   unwatch = ctx.backend.watch(S.todayKey, q.answers.length, myPlace(), onResults);
 }
-// Yesterday's final count (open to everyone) and the queue's top three, once the browser is idle.
+// The feed under the question (today-feed.js), once the browser is idle.
 export function loadExtras(){
   const b = ctx.backend; if (b.mode !== "live") return;
-  if (S.today >= 1){
-    const yk = dayKey(S.today - 1), yq = qFor(S.today - 1);
-    yres = store.get("res:" + yk, null); if (yres) paintBelow();
-    b.results(yk, yq.answers.length, myPlace()).then(r => { yres = r; paintBelow(); ctx.refreshRail && ctx.refreshRail(); }).catch(() => {});
-  }
-  refreshQueue();
-  loadDebate();
+  import("./today-feed.js").then(m => m.mountFeed(ctx)).catch(() => {});
 }
 export function refreshQueue(){
   const b = ctx.backend; if (b.mode !== "live") return Promise.resolve();

@@ -51,7 +51,7 @@ html[data-vt="back"]::view-transition-new(root){animation:var(--motion-duration)
 .nav-item[aria-current="page"] .i{color:var(--color-accent)}
 .nav-item:active{transform:scale(var(--press-scale))}
 .nav-plus{flex:none;align-self:center;width:48px;height:var(--tap);margin:0 var(--space-1);display:flex;align-items:center;justify-content:center;border:0;
-  border-radius:var(--radius-lg);background:var(--color-accent);color:var(--color-on-accent);box-shadow:var(--shadow-1);
+  border-radius:var(--radius-lg);background:var(--color-ink);color:var(--color-bg);
   transition:transform var(--motion-fast) var(--ease-out)}
 .nav-plus span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .nav-plus .i{stroke-width:2.4}
@@ -82,19 +82,33 @@ button.chip{cursor:pointer}
 .emojis .chip{width:var(--tap);justify-content:center;padding:0;font-size:var(--font-size-xl)}
 html.calm .chip-streak{display:none !important}
 
-.qcard{position:relative;overflow:hidden;padding:var(--space-5) var(--space-4) var(--space-4);border-radius:var(--radius-card);background:var(--color-card);
-  border:1px solid var(--color-card-edge);box-shadow:var(--shadow-2),var(--highlight);isolation:isolate}
-.qcard::before{content:"";position:absolute;z-index:-1;inset:-30% -30% auto auto;width:80%;height:70%;background:radial-gradient(closest-side,var(--color-glow),transparent);pointer-events:none}
+/* The tabs: whose feed you're scrolling. Sticky under the status bar, all five in view at 320px. */
+.ftabs{position:sticky;z-index:20;top:0;display:flex;gap:2px;margin:0 calc(-1 * var(--gutter)) var(--space-3);padding:calc(var(--safe-t) + 2px) var(--gutter) 0;
+  background:var(--color-bg);border-bottom:1px solid var(--color-line)}
+.ftab{flex:1 1 0;min-width:0;min-height:var(--tap);padding:0 2px;border:0;background:none;color:var(--color-ink-muted);font-size:var(--font-size-md);font-weight:var(--font-weight-bold);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;cursor:pointer}
+.ftab[aria-pressed="true"]{color:var(--color-ink)}
+.ftab[aria-pressed="true"]::after{content:"";position:absolute;left:22%;right:22%;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--color-accent)}
+.vact-cm{flex:1 1 auto}
+.vact-cm .icon-badge:empty{display:none}
+.vact-cm .icon-badge{position:static;margin-left:2px}
+.tfeed:empty{display:none}
+.me-links{display:flex;gap:var(--space-2);overflow-x:auto;scrollbar-width:none;margin:0 calc(-1 * var(--gutter)) var(--space-4);padding:0 var(--gutter)}
+.me-link{display:inline-flex;align-items:center;gap:var(--space-2);flex:none;min-height:40px;padding:0 var(--space-3);border-radius:var(--radius-pill);border:1px solid var(--color-line);
+  color:var(--color-ink);font-size:var(--font-size-md);font-weight:var(--font-weight-bold);text-decoration:none}
+.me-link .i{width:18px;height:18px;color:var(--color-accent)}
+/* Today's question sits on the page like the first post, not in a box. */
+.qcard{position:relative;padding:var(--space-2) 0 var(--space-4);isolation:isolate}
 .kicker{margin:0 0 var(--space-2);color:var(--color-ink-muted);font-size:var(--font-size-sm);font-weight:var(--font-weight-medium);letter-spacing:.01em}
 .q{margin:0;font-size:var(--font-size-display);line-height:1.06;font-weight:var(--font-weight-heavy);letter-spacing:var(--tracking-display);text-wrap:balance;overflow-wrap:anywhere}
 .q.q-mid{font-size:var(--font-size-display-m)}
 .q.q-long{font-size:var(--font-size-display-s);line-height:1.1}
 .asked{margin:var(--space-2) 0 0;color:var(--color-accent-ink);font-size:var(--font-size-sm);font-weight:var(--font-weight-medium)}
-.answers{display:grid;gap:var(--space-2);margin-top:var(--space-5)}
-.ans{position:relative;display:flex;align-items:center;gap:var(--space-3);width:100%;height:76px;padding:0 var(--space-4);border-radius:var(--radius-lg);overflow:hidden;
-  border:1.5px solid var(--edge);background:var(--tint);color:var(--color-ink);text-align:left;isolation:isolate;
+.answers{display:grid;gap:var(--space-2);margin-top:var(--space-4)}
+.ans{position:relative;display:flex;align-items:center;gap:var(--space-3);width:100%;height:58px;padding:0 var(--space-4);border-radius:var(--radius-lg);overflow:hidden;
+  border:1px solid var(--edge);background:none;color:var(--color-ink);text-align:left;isolation:isolate;
   transition:transform var(--motion-fast) var(--ease-out),border-color var(--motion-fast) var(--ease-out),opacity var(--motion-fast) var(--ease-out)}
-.answers-many .ans{height:60px}
+.answers-many .ans{height:52px}
 .ans-a{--accent:var(--color-answer-a);--tint:var(--color-answer-a-tint);--edge:var(--color-answer-a-edge)}
 .ans-b{--accent:var(--color-answer-b);--tint:var(--color-answer-b-tint);--edge:var(--color-answer-b-edge)}
 .ans-c{--accent:var(--color-answer-c);--tint:var(--color-answer-c-tint);--edge:var(--color-answer-c-edge)}
@@ -102,7 +116,7 @@ html.calm .chip-streak{display:none !important}
 .ans:not(:disabled):active{transform:scale(var(--press-scale))}
 @media (hover:hover){.ans:not(:disabled):hover{border-color:var(--accent)}}
 .ans:disabled{cursor:default}
-.ans-label{flex:1;min-width:0;font-size:var(--font-size-xl);font-weight:var(--font-weight-bold);letter-spacing:-.01em;line-height:1.15;overflow-wrap:anywhere}
+.ans-label{flex:1;min-width:0;font-size:var(--font-size-lg);font-weight:var(--font-weight-bold);letter-spacing:-.01em;line-height:1.15;overflow-wrap:anywhere}
 .answers-many .ans-label{font-size:var(--font-size-lg)}
 .ans-val{flex:none;font-size:var(--font-size-xl);font-weight:var(--font-weight-heavy);font-variant-numeric:tabular-nums;color:var(--color-ink)}
 .ans-mine .ans-val:not(:empty){color:var(--accent)}
@@ -116,7 +130,7 @@ html.calm .chip-streak{display:none !important}
 .predict-slot:empty{display:none}
 .predict-slot{margin-top:var(--space-4)}
 .status{min-height:60px;margin-top:var(--space-3)}
-.status-main{margin:0;font-size:var(--font-size-lg);font-weight:var(--font-weight-bold);letter-spacing:-.01em}
+.status-main{margin:0;font-size:var(--font-size-base);font-weight:var(--font-weight-bold)}
 .status-sub{margin:var(--space-1) 0 0;color:var(--color-ink-muted);font-size:var(--font-size-md)}
 .status-sub:empty{display:none}
 .unlock{display:flex;flex-direction:column;gap:6px;margin-top:var(--space-3)}
@@ -127,7 +141,7 @@ html.calm .chip-streak{display:none !important}
    card never changes height. Buttons size to their words, then share what's left. */
 .vacts{display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-3)}
 .vacts:not(.on) #shareBtn{display:none}
-@media (max-width:420px){.vacts .btn{padding:0 var(--space-3)}.vacts .btn .i{display:none}}
+@media (max-width:420px){.vacts .btn{padding:0 var(--space-3)}}
 .vacts .btn{flex:1 1 auto;min-width:0;padding:0 var(--space-4);font-size:var(--font-size-md)}
 .vacts .btn span{overflow:hidden;text-overflow:ellipsis}
 
@@ -156,7 +170,7 @@ html.calm .chip-streak{display:none !important}
 
 /* ---------- Below the fold on Today ---------- */
 /* One grouped list under the question, like a phone app's: rows split by hairlines, not a stack of cards. */
-.below{display:grid;margin-top:var(--space-3);border-radius:var(--radius-card);background:var(--color-surface);overflow:hidden}
+.below{display:grid;margin:0 calc(-1 * var(--gutter));padding:0 var(--gutter);border-top:1px solid var(--color-line)}
 .below:empty{display:none}
 .tcard{padding:var(--space-4);border-radius:var(--radius-card);background:var(--color-surface);border:1px solid var(--color-card-edge)}
 .below>.tcard{padding:var(--space-3) var(--space-4);border:0;border-radius:0;background:none}

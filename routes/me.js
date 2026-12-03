@@ -30,6 +30,13 @@ async function draw(){
   const head = el("header", "page-head"); head.append(el("h1", "", "Me"));
   const gear = el("a", "icon-btn"); gear.href = "/settings"; gear.dataset.route = ""; gear.setAttribute("aria-label", "Settings"); gear.innerHTML = icon("gear");
   head.append(gear); page.append(head);
+  // The things you go looking for, one tap each: they're off Today so the feed stays about people.
+  const links = el("nav", "me-links"); links.setAttribute("aria-label", "More on Verd");
+  for (const [href, label, ic, f] of [["/archive", "Verdict history", "archive"], ["/queue", "Tomorrow's question", "up"], ["/friends?tab=people", "Find friends", "friends", "FEATURE_FRIENDS"]]){
+    if (f && !ctx.flag(f)) continue;
+    const a = el("a", "me-link"); a.href = href; a.dataset.route = ""; a.innerHTML = icon(ic); a.append(el("span", "", label)); links.append(a);
+  }
+  page.append(links);
   // With FEATURE_FRIENDS on, Thread 3's own Opinion type and Your stats cards (from the database) take the place of
   // these two, so Me never shows the same thing twice.
   const mine = !ctx.flag("FEATURE_FRIENDS");

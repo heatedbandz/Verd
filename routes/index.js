@@ -2,6 +2,7 @@
 // Threads 2 and 3 fill in routes/debates.js and routes/friends.js and their + entries here; their flags keep them out
 // of sight until they're done (flags.js).
 import { registerRoute, registerCreate } from "../router.js";
+import { currentScope } from "../today.js";
 
 registerRoute({ name: "today", path: "/", title: "", swipe: true, nav: { label: "Today", icon: "today", order: 1 } });
 registerRoute({ name: "debates", path: "/debates", flag: "FEATURE_DEBATES", title: "Debates", swipe: true,
@@ -13,9 +14,10 @@ registerRoute({ name: "settings", path: "/settings", title: "Settings", load: ()
 registerRoute({ name: "archive", path: "/archive", title: "Past verdicts", load: () => import("./archive.js") });
 registerRoute({ name: "queue", path: "/queue", title: "Ask the world", load: () => import("./queue.js") });
 
-// The + button: on Today it asks the world (the question queue). Debates and Friends add theirs with their flags.
-registerCreate({ space: "today", id: "ask-world", label: "Ask the world", sub: "Suggest a question. The most upvoted becomes a daily question.", icon: "globe",
-  run: ctx => ctx.navigate("/queue?ask=1") });
+// The + button: on Today it's a new post for the tab you're on (Friends, World, Country...). Debates and Friends add
+// theirs with their flags. Suggesting a daily question lives on /queue (Me > Verdict history).
+registerCreate({ space: "today", id: "post", label: "New post", sub: "A question for the tab you're on", icon: "plus",
+  run: ctx => import("../posts.js").then(m => m.compose(ctx, () => dispatchEvent(new Event("verd:posted")), currentScope())) });
 registerCreate({ space: "debates", id: "start-debate", flag: "FEATURE_DEBATES", label: "Start a debate", sub: "Put a question to the arena.", icon: "debates",
   run: ctx => ctx.navigate("/debates?new=debate") });
 registerCreate({ space: "debates", id: "fix-issue", flag: "FEATURE_DEBATES", label: "Post an issue to fix", sub: "Ask people how they'd solve it.", icon: "fix",

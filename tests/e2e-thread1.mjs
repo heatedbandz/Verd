@@ -160,7 +160,7 @@ test('Debates and Friends show by default without loading on Today, stay out of 
   // Switched off (outside production): no nav item, the not-found screen, and the code never downloaded.
   const off = await open('/?flags=-debates,-friends');
   assert.deepEqual(await off.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav)), ['today', 'me']);
-  assert.equal(await off.p.getAttribute('#navPlus', 'aria-label'), 'Ask the world');
+  assert.equal(await off.p.getAttribute('#navPlus', 'aria-label'), 'New post');
   for (const path of ['/debates', '/friends']){
     await off.p.goto(site + path);
     await off.p.waitForSelector('.nf-h');

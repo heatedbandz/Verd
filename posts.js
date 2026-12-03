@@ -72,8 +72,11 @@ function card(p, ctx){
 }
 
 // Ask the world: a real account, 13 or older (the database checks; signing in is offered when it says so).
-export function compose(ctx, after){
-  ctx.openSheet({ title: "Ask the world", sub: "A yes-or-no question for everyone on Verd. Keep it friendly: no slurs, contact details, links or threats.", build(body, close){
+const WHO = { world: ["Ask the world", "everyone on Verd"], friends: ["Ask your friends", "only your friends"], country: ["Ask your country", "people in your country"],
+  state: ["Ask your state", "people in your state"], city: ["Ask your city", "people in your city"] };
+export function compose(ctx, after, scope = "world"){
+  if (!WHO[scope]) scope = "world";
+  ctx.openSheet({ title: WHO[scope][0], sub: "A question for " + WHO[scope][1] + ". Keep it friendly: no slurs, contact details, links or threats.", build(body, close){
     const qf = el("label", "field"), t = el("textarea", "input"); t.maxLength = 200; t.rows = 3; t.placeholder = "Would you…?"; qf.append(el("span", "field-l", "Your question"), t);
     const two = el("div", "opts"), af = el("label", "field"), bf = el("label", "field"), a = el("input", "input"), bb = el("input", "input");
     a.maxLength = bb.maxLength = 30; a.placeholder = "Yes"; bb.placeholder = "No";
@@ -85,11 +88,12 @@ export function compose(ctx, after){
       go.disabled = true;
       try{
         const p = myPlace();
-        await ctx.backend.rpc("create_post", { body: text, color: Math.floor(Math.random() * 8), scope: "world", cc: p.country || "XX", st: p.state || null, ci: p.city || null,
+        await ctx.backend.rpc("create_post", { body: text, color: Math.floor(Math.random() * 8), scope, cc: p.country || "XX", st: p.state || null, ci: p.city || null,
           opt_a: a.value.trim() || null, opt_b: bb.value.trim() || null, pics: null }, true);
         close(); toast("Posted."); if (after) after();
       }catch(e){
         go.disabled = false; const m = (e && e.message) || "";
+        if (/set your place/.test(m)){ close(true); ctx.navigate ? ctx.navigate("/settings#place") : (location.href = "/settings#place"); toast("Set your place first."); return; }
         if (/sign in|age needed|13 and older/.test(m)){ close(true); if (/13 and older/.test(m)) toast("Posting is for 13 and older."); else ctx.signIn("post"); return; }
         err.hidden = false;
         err.textContent = /blocked words/.test(m) ? "Keep it friendly: no slurs, contact details, links or threats." : /enough posts/.test(m) ? "That's the limit for today." : /next public post in (\d+)/.test(m) ? "You can post to the world again in " + /next public post in (\d+)/.exec(m)[1] + " minutes."
