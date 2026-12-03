@@ -7,7 +7,7 @@ on:
   pull_request:
     paths: [thread3.js, friends-data.js, friends.css, rewards.js, rewards.css, predict.js, me-rewards.js, settings-look.js, look-sync.js,
             load-css.js, avatar.js, notify.js, metrics.js, share-card.js, theme.js, flags.js, tokens.css, 'routes/friends.js', 'routes/f.js',
-            'routes/admin.js', setup.sql, 'supabase/**', vercel.json, 'tests/*thread3*', tests/db-friends.test.mjs, tests/rewards.test.mjs,
+            'routes/admin.js', setup.sql, 'supabase/**', vercel.json, 'tests/*thread3*', tests/db-friends.test.mjs, tests/db-flames.test.mjs, tests/rewards.test.mjs,
             tests/fake-supabase.mjs, tests/supabase-stub.sql, tools/thread3-review.mjs, .github/workflows/friends-checks.yml]
   workflow_dispatch:
 permissions:
@@ -43,7 +43,7 @@ jobs:
       - name: setup.sql matches the migrations
         run: node tools/build-setup.mjs --check
       - name: Rewards rules and the database (privacy included)
-        run: node --test --test-concurrency=1 tests/rewards.test.mjs tests/db-friends.test.mjs
+        run: node --test --test-concurrency=1 tests/rewards.test.mjs tests/db-friends.test.mjs tests/db-flames.test.mjs
       - name: End to end, in a browser
         run: node --test tests/e2e-thread3.mjs
       - name: Lighthouse on the Friends pages

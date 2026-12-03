@@ -33,6 +33,7 @@
   --color-answer-d-tint:rgba(127,224,208,.12);
   --color-answer-d-edge:rgba(255,255,255,.2);
   --color-danger:#ff8f80;
+  --color-flame:#ff8a3d;         /* a flame (like) you gave */
   --color-nav:rgba(0,0,0,.92);
   --color-nav-solid:#000000;
   --color-scrim:rgba(0,0,0,.7);
@@ -107,7 +108,7 @@
   --color-answer-b:#b85c00; --color-answer-b-tint:rgba(184,92,0,.1); --color-answer-b-edge:rgba(184,92,0,.4);
   --color-answer-c:#7a3fd6; --color-answer-c-tint:rgba(122,63,214,.1); --color-answer-c-edge:rgba(122,63,214,.4);
   --color-answer-d:#0b7f72; --color-answer-d-tint:rgba(11,127,114,.1); --color-answer-d-edge:rgba(11,127,114,.4);
-  --color-danger:#b42318; --color-nav:rgba(255,255,255,.88); --color-nav-solid:#ffffff; --color-scrim:rgba(10,20,40,.4);
+  --color-danger:#b42318; --color-flame:#c2410c; --color-nav:rgba(255,255,255,.88); --color-nav-solid:#ffffff; --color-scrim:rgba(10,20,40,.4);
   --color-focus:#0a7f4f; --color-glow:rgba(10,127,79,.12);
   --gradient-page:linear-gradient(170deg,var(--color-bg),var(--color-bg-2));
   --highlight:inset 0 1px 0 rgba(255,255,255,.8);

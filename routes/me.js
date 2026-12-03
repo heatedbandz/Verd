@@ -5,6 +5,7 @@ import { el, store, toast, icon, pluralize } from "../util.js";
 import { sectionsFor } from "../router.js";
 import { S, profileStats, recapData, streakShown, streakNow, streakState, answeredDays, under13, dayKey, qFor, cleanName } from "../state.js";
 import { streakNote } from "../core.js";
+import { facePhoto, setMyPhoto } from "../photos.js";
 
 const TITLES = { night_owl: "Night owl", early_bird: "Early bird", hot_takes: "Hot takes", fence_sitter: "Fence sitter", devils_advocate: "Devil's advocate",
   optimist: "Optimist", realist: "Realist", question_asker: "Question asker" };
@@ -62,14 +63,26 @@ async function draw(){
 // ---------- You ----------
 function profile(sec){
   const real = !!(acct && acct.real), b = ctx.backend;
-  const top = el("div", "prof"), face = el("span", "face");
+  const top = el("div", "prof"), face = el("span", "face face-lg");
   if (acct && acct.avatar) face.textContent = acct.avatar; else face.innerHTML = icon("user");
   face.setAttribute("aria-hidden", "true");
+  if (real && acct.code) facePhoto(face, acct.code, b);
   const t = el("div", "prof-t");
   t.append(el("p", "prof-name", real && acct.username ? "@" + acct.username : real ? "Signed in" : "Guest"));
   t.append(el("p", "prof-sub", real ? (acct.title && TITLES[acct.title] ? TITLES[acct.title] + " · " : "") + "Signed in with Google" : b.mode === "live" ? "Playing as a guest" : "On this browser"));
   if (real && acct.bio) t.append(el("p", "prof-bio", acct.bio));
   top.append(face, t); sec.append(top);
+  // How many friends, as a number; tapping it shows the whole list.
+  if (real && ctx.flag("FEATURE_FRIENDS")){
+    const cnt = el("button", "prof-count"); cnt.type = "button"; cnt.hidden = true;
+    t.append(cnt);
+    b.myFriends().then(f => {
+      const list = (f && f.friends) || [];
+      cnt.replaceChildren(el("b", "", String(list.length)), el("span", "", list.length === 1 ? " friend" : " friends"));
+      cnt.setAttribute("aria-label", pluralize(list.length, "friend", "friends") + ". Show the list");
+      cnt.hidden = false; cnt.onclick = () => friendsList(list);
+    }).catch(() => {});
+  }
   if (b.mode !== "live") { sec.append(el("p", "", "This copy of Verd isn't connected to its database, so your answers stay on this browser.")); return; }
   if (!real && !under13()){
     const w = el("div", "warn");
@@ -86,11 +99,23 @@ function profile(sec){
     return;
   }
   if (real){
-    const row = el("div", "row-actions prof-acts"), edit = el("button", "btn btn-ghost", "Name and picture"), prof = el("button", "btn btn-ghost", acct.bio ? "Bio and title" : "Add a bio");
+    const row = el("div", "row-actions prof-acts"), edit = el("button", "btn btn-ghost", "Name and emoji"), prof = el("button", "btn btn-ghost", acct.bio ? "Bio and title" : "Add a bio");
     edit.type = prof.type = "button";
     edit.onclick = () => import("../signin.js").then(m => m.nameSheet(ctx, acct));
     prof.onclick = () => editProfile();
-    row.append(edit, prof); sec.append(row);
+    // A profile photo: only you and your friends ever see it.
+    const file = el("input"); file.type = "file"; file.accept = "image/*"; file.hidden = true; file.id = "mePhoto";
+    const ph = el("label", "btn btn-ghost", "Photo"); ph.htmlFor = file.id; ph.tabIndex = 0; ph.setAttribute("role", "button");
+    ph.onkeydown = e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); file.click(); } };
+    file.onchange = async () => {
+      const f0 = file.files[0]; file.value = ""; if (!f0) return;
+      try{
+        const url = await setMyPhoto(b, acct.code, f0);
+        const img = el("img"); img.alt = ""; img.src = url; face.classList.add("has-photo"); face.replaceChildren(img);
+        toast("Photo saved. Only your friends see it.");
+      }catch(e){ const m = (e && e.message) || ""; toast(/13 and older/.test(m) ? "Profile photos are for 13 and older." : /age needed/.test(m) ? "Add your birthday in Settings first." : "That photo didn't work. Try another."); }
+    };
+    row.append(edit, prof, ph, file); sec.append(row);
   }
 }
 function editProfile(){
@@ -212,8 +237,20 @@ async function friendsSection(sec){
   if (friends.sent && friends.sent.length) sec.append(el("p", "note", pluralize(friends.sent.length, "request", "requests") + " waiting for an answer."));
 }
 const who = p => p.username ? "@" + p.username : p.name || "A friend";
+// Everyone you're friends with, in a sheet (the number on your profile opens it).
+function friendsList(list){
+  ctx.openSheet({ title: pluralize(list.length, "friend", "friends"), build(body, close){
+    if (!list.length){ body.append(el("p", "sheet-p", "No friends yet. Send your invite link: whoever joins with it is your friend straight away.")); }
+    const ul = el("ul", "list");
+    for (const f of list) ul.append(personRow(f, f.agree != null ? "You agree " + f.agree + "% of the time" : f.private ? "Keeps answers private" : "Friends"));
+    body.append(ul);
+    const all = el("a", "btn btn-ghost btn-wide", "Add or manage friends"); all.href = "/friends?tab=people"; all.dataset.route = ""; all.onclick = () => close(true);
+    body.append(all);
+  } });
+}
 function personRow(p, sub, ...acts){
   const li = el("li", "item"), f = el("span", "face"); if (p.avatar) f.textContent = p.avatar; else f.innerHTML = icon("user"); f.setAttribute("aria-hidden", "true");
+  facePhoto(f, p.code, ctx.backend);
   const t = el("span", "item-t"); t.append(el("b", "", who(p)), el("small", "", sub));
   li.append(f, t);
   for (const a of acts.filter(Boolean)){ const x = el("button", "btn " + (a[0] === "Accept" || a[0] === "Add" ? "btn-primary" : "btn-ghost"), a[0]); x.type = "button"; x.onclick = () => { x.disabled = true; a[1](); }; li.append(x); }

@@ -58,7 +58,7 @@ registerStart(async c => {
     const m = await quiet(predictJs());   // so Predict opens at once on the first tap
     if (m && !calmMode()) m.xpChip(c);
     // Opening Verd counts as opening its notifications (they stop after 3 days of not being opened).
-    c.backend.rpc("my_notifications", {}, true).then(n => { store.set("inboxUnread", ((n && n.items) || []).filter(x => !x.read).length); paintBell(); }).catch(() => {});
+    c.backend.rpc("my_notifications", {}, true).then(n => { store.set("inboxUnread", ((n && n.items) || []).filter(x => !x.read && (flag("FEATURE_ASKS") || !["ask", "ask_direct", "answer", "helpful", "nudge"].includes(x.kind))).length); paintBell(); }).catch(() => {});
     friendsWaiting();
   });
 });
