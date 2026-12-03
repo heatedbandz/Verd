@@ -11,6 +11,7 @@ import { el, icon, store, toast, haptics } from "../util.js";
 import { friendsData, KINDS, choiceLabels, verdictLine, timeLeft } from "../friends-data.js";
 import { createOutbox } from "../outbox.js";
 import { metric } from "../metrics.js";
+import { flag } from "../flags.js";
 
 const styled = loadCss(new URL("../friends.css", import.meta.url).href);
 let root = null, ctx = null, F = null, view = null, tok = "", off = null, busy = false, early = null;
@@ -34,13 +35,14 @@ const home = () => { const a = el("a", "btn btn-primary", "See today's question"
 
 const usable = () => /^[a-z0-9]{6,40}$/.test(tok) && ctx.backend && ctx.backend.mode === "live";
 function askEarly(){
-  if (!usable()) return null;
+  if (!usable() || !flag("FEATURE_ASKS")) return null;
   F = friendsData(ctx.backend, createOutbox);
   const p = F.linkAsk(tok); p.catch(() => {});   // load() reports a failure
   return p;
 }
 async function start(){
   if (!root) return;
+  if (!flag("FEATURE_ASKS")) return closed("Asks aren't on Verd anymore", "Verd is about what you think. Answer today's question and see where everyone lands.");
   page(card(el("div", "fx-skel"), el("div", "fx-skel")));
   if (!/^[a-z0-9]{6,40}$/.test(tok)) return closed("This link isn't complete", "Ask your friend to send it again.");
   if (!ctx.backend || ctx.backend.mode !== "live") return closed("This needs the live Verd", "Open the link on verd-nine.vercel.app.");

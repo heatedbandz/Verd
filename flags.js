@@ -14,7 +14,11 @@
 
 export const FLAGS = Object.freeze({
   FEATURE_DEBATES: true,    // Thread 2: the public arena, ranks, Top 10 (on since its checks passed: CHANGELOG-thread-2.md)
-  FEATURE_FRIENDS: true     // Thread 3: private asks, rewards, customization (on since its checks passed: CHANGELOG-thread-3.md)
+  FEATURE_FRIENDS: true,    // Thread 3: friends, circles, rewards, customization (on since its checks passed: CHANGELOG-thread-3.md)
+  // Friends' asks (Approve me, Pick for me, Advice, Rate my take, Guess my pick) and their /f/ links. Off since
+  // 2026-12-03 (Heaton: "there should be no ask a friend button, that kills personal opinion"). The database keeps
+  // them; turning this on brings the screens back.
+  FEATURE_ASKS: false
 });
 
 const ENV = (() => { try{ return import.meta.env || {}; }catch{ return {}; } })();

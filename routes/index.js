@@ -22,6 +22,6 @@ registerCreate({ space: "debates", id: "start-debate", flag: "FEATURE_DEBATES", 
   run: ctx => ctx.navigate("/debates?new=debate") });
 registerCreate({ space: "debates", id: "fix-issue", flag: "FEATURE_DEBATES", label: "Post an issue to fix", sub: "Ask people how they'd solve it.", icon: "fix",
   run: ctx => ctx.navigate("/debates?new=fix") });
-registerCreate({ space: "friends", id: "ask-friends", flag: "FEATURE_FRIENDS", label: "Ask my friends", sub: "Only your friends see it.", icon: "friends",
+registerCreate({ space: "friends", id: "ask-friends", flag: "FEATURE_ASKS", label: "Ask my friends", sub: "Only your friends see it.", icon: "friends",
   run: ctx => ctx.navigate("/friends?new=ask") });
 import "../thread3.js";   // Thread 3: Friends, rewards and customization (its pages, sections and start hooks)

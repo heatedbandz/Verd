@@ -1,7 +1,7 @@
 // The feed under today's question: what people are asking, for the tab you're on (Friends, World, Country, State,
 // City), answered and talked about right where you are. Each post's answers are buttons and its comments open in
-// place; nothing sends you to another page to take part. World also has the open debates mixed in, and Friends has
-// what your friends asked you.
+// place; nothing sends you to another page to take part. World also has the open debates mixed in.
+// (Friends' asks are off: FEATURE_ASKS in flags.js.)
 //
 // Downloads once the browser is idle after Today is up (today.js loadExtras), so the question's first paint and first
 // tap stay as fast as before. It draws into #tfeed (index.html), which #below's redraws never touch, so a half-written
@@ -45,7 +45,7 @@ async function load(){
   const [posts, debates, asks] = await Promise.all([
     b.rpc("get_posts", placeArgs()).catch(() => null),
     ctx.flag("FEATURE_DEBATES") ? b.rpc("debates_feed", { f: "hot", lim: 30 }).catch(() => null) : null,
-    ctx.flag("FEATURE_FRIENDS") && signedIn() ? friendsAsks() : []
+    ctx.flag("FEATURE_ASKS") && signedIn() ? friendsAsks() : []
   ]);
   data = {
     posts: (posts && posts.posts) || [], open: !posts || posts.open !== false,
@@ -112,7 +112,7 @@ function endCard(){
 function composer(scope){
   const c = btn("tf-compose", "");
   c.innerHTML = icon("plus");
-  c.append(el("span", "", scope === "friends" ? "Ask your friends something…" : "Ask " + TAB[scope] + " something…"));
+  c.append(el("span", "", "Post to " + TAB[scope] + "…"));
   c.setAttribute("aria-label", "New post for " + TAB[scope]);
   c.onclick = () => import("./posts.js").then(m => m.compose(ctx, () => dispatchEvent(new Event("verd:posted")), scope));
   return c;

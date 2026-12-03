@@ -161,7 +161,7 @@ registerSettingsSection({ id: "feel", order: 48, flag: ON, render: section("Feel
 registerSettingsSection({ id: "notify", order: 49, flag: ON, render: section("Notifications", "One a day at most, unless you choose more", "renderNotify") });
 
 // ---------- The first-run tour ----------
-registerTourCard({ id: "friends", flag: ON, order: 4, title: "Friends", body: "Ask your friends anything: approve me, pick for me, advice. Only the people you pick see it." });
+registerTourCard({ id: "friends", flag: ON, order: 4, title: "Friends", body: "Add your friends and see what they post in the Friends tab. Only your friends see what you post there." });
 registerTourCard({ id: "rewards", flag: ON, order: 8, title: "Earn as you go", body: "Answers earn XP. Levels unlock themes, titles and avatar pieces. Nothing is for sale." });
 
 // ---------- Add to home screen: after your third day, asked at most twice ----------
