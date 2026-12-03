@@ -1,42 +1,44 @@
+@font-face{font-family:"Inter";src:url(/fonts/inter-latin.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Inter fallback";src:local("Arial");size-adjust:107.1%;ascent-override:90.4%;descent-override:22.5%;line-gap-override:0%}
 /* Verd's design tokens. Every colour, space, radius, type size, shadow, blur and duration lives here, and components
    use only these names (tests/guardrails.mjs checks that app.css has no colour of its own). Theming (Thread 3)
    overrides them on :root or html[data-theme="..."]. The names are a contract: docs/CONTRACT-thread-1.md.
    Colour pairs are checked for WCAG AA by tests/contrast.mjs. */
 :root{
-  /* ---- Colour: deep navy, glass, one mint accent ---- */
-  --color-bg:#07101f;            /* the page, under the gradient */
-  --color-bg-2:#0b1730;          /* the gradient's far end */
-  --color-surface:#0f1d3a;       /* every card, one base for all of them */
-  --color-surface-2:#172a52;     /* raised: inputs, pressed rows, chips */
-  --color-card:rgba(19,35,70,.78);           /* glass cards over the gradient */
-  --color-card-edge:rgba(255,255,255,.055);  /* the hairline round a card: barely there, so screens read as one surface */
-  --color-ink:#f3f6fb;
-  --color-ink-muted:#b2bfd4;
-  --color-ink-faint:#8a98b0;     /* the quietest text that still passes AA on the page */
-  --color-line:rgba(255,255,255,.1);
+  /* ---- Colour: black and white, one mint accent. Plain on purpose: the people and their posts are the colour. ---- */
+  --color-bg:#000000;            /* the page */
+  --color-bg-2:#000000;
+  --color-surface:#121212;       /* sheets, menus, inputs */
+  --color-surface-2:#1f1f1f;     /* raised: inputs, pressed rows, chips */
+  --color-card:#000000;          /* today's question sits on the page itself */
+  --color-card-edge:rgba(255,255,255,.08);
+  --color-ink:#f5f5f5;
+  --color-ink-muted:#a8a8a8;
+  --color-ink-faint:#8c8c8c;     /* the quietest text that still passes AA on the page */
+  --color-line:rgba(255,255,255,.13);
   --color-accent:#2bd98a;        /* the favicon's mint */
   --color-accent-ink:#3fe39a;
-  --color-accent-tint:rgba(43,217,138,.14);
+  --color-accent-tint:rgba(43,217,138,.13);
   --color-on-accent:#04170e;
-  --color-answer-a:#6cb6ff;      /* the first answer: cool */
-  --color-answer-a-tint:rgba(108,182,255,.15);
-  --color-answer-a-edge:rgba(108,182,255,.42);
-  --color-answer-b:#ffb866;      /* the second answer: warm */
-  --color-answer-b-tint:rgba(255,184,102,.14);
-  --color-answer-b-edge:rgba(255,184,102,.42);
-  --color-answer-c:#c9a2ff;      /* a third and fourth, for the few questions that have them */
-  --color-answer-c-tint:rgba(201,162,255,.14);
-  --color-answer-c-edge:rgba(201,162,255,.42);
+  --color-answer-a:#7cb8ff;      /* the first answer, once the split shows */
+  --color-answer-a-tint:rgba(124,184,255,.13);
+  --color-answer-a-edge:rgba(255,255,255,.2);
+  --color-answer-b:#f2b46d;      /* the second */
+  --color-answer-b-tint:rgba(242,180,109,.13);
+  --color-answer-b-edge:rgba(255,255,255,.2);
+  --color-answer-c:#c9a2ff;
+  --color-answer-c-tint:rgba(201,162,255,.13);
+  --color-answer-c-edge:rgba(255,255,255,.2);
   --color-answer-d:#7fe0d0;
-  --color-answer-d-tint:rgba(127,224,208,.13);
-  --color-answer-d-edge:rgba(127,224,208,.4);
+  --color-answer-d-tint:rgba(127,224,208,.12);
+  --color-answer-d-edge:rgba(255,255,255,.2);
   --color-danger:#ff8f80;
-  --color-nav:rgba(10,20,40,.84);           /* the floating nav: opaque enough that nothing reads through it */
-  --color-nav-solid:#0c1a33;                /* where the browser has no blur */
-  --color-scrim:rgba(3,8,18,.66);
+  --color-nav:rgba(0,0,0,.92);
+  --color-nav-solid:#000000;
+  --color-scrim:rgba(0,0,0,.7);
   --color-focus:#7cf0bb;
-  --color-glow:rgba(43,217,138,.16);        /* the per-question accent glow in one corner of a card */
-  --gradient-page:radial-gradient(120% 80% at 0% 0%,#15305e 0%,transparent 55%),radial-gradient(90% 70% at 100% 100%,#0d2147 0%,transparent 60%),linear-gradient(170deg,var(--color-bg-2),var(--color-bg));
+  --color-glow:transparent;
+  --gradient-page:linear-gradient(var(--color-bg),var(--color-bg));
 
   /* ---- Knobs (Thread 3 customization) ---- */
   --density:1;        /* multiplies every space */
@@ -50,10 +52,10 @@
   --gutter:max(var(--space-4),env(safe-area-inset-left,0px));
 
   /* ---- Radius ---- */
-  --radius-sm:8px; --radius-md:10px; --radius-lg:12px; --radius-card:14px; --radius-pill:999px;
+  --radius-sm:6px; --radius-md:8px; --radius-lg:10px; --radius-card:12px; --radius-pill:999px;
 
-  /* ---- Type: the system font stack (no web fonts) ---- */
-  --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  /* ---- Type: Inter, one file (/fonts, latin, every weight), with a fallback sized to match it so nothing moves when it lands ---- */
+  --font-sans:"Inter","Inter fallback",-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,Arial,sans-serif;
   --font-size-xs:calc(.75rem * var(--text-scale));     /* 12px: the smallest label anywhere */
   --font-size-sm:calc(.8125rem * var(--text-scale));   /* 13px */
   --font-size-md:calc(.875rem * var(--text-scale));    /* 14px: the smallest interactive text */
@@ -63,17 +65,17 @@
   --font-size-2xl:calc(1.5rem * var(--text-scale));
   --font-size-3xl:calc(1.75rem * var(--text-scale));
   --font-size-4xl:calc(2.25rem * var(--text-scale));
-  --font-size-display:calc(clamp(1.9rem,7.4vw,2.75rem) * var(--text-scale));     /* today's question */
-  --font-size-display-m:calc(clamp(1.6rem,6.2vw,2.2rem) * var(--text-scale));    /* a long question */
-  --font-size-display-s:calc(clamp(1.35rem,5.2vw,1.8rem) * var(--text-scale));   /* a very long one */
-  --font-weight-heavy:850; --font-weight-bold:700; --font-weight-medium:600;
-  --tracking-tight:-.035em; --tracking-display:-.045em;
+  --font-size-display:calc(clamp(1.6rem,6.6vw,2.15rem) * var(--text-scale));    /* today's question */
+  --font-size-display-m:calc(clamp(1.4rem,5.6vw,1.85rem) * var(--text-scale));   /* a long question */
+  --font-size-display-s:calc(clamp(1.25rem,4.8vw,1.6rem) * var(--text-scale));   /* a very long one */
+  --font-weight-heavy:700; --font-weight-bold:600; --font-weight-medium:500;
+  --tracking-tight:-.012em; --tracking-display:-.022em;
 
   /* ---- Depth ---- */
   --shadow-1:0 1px 2px rgba(0,0,0,.18);
-  --shadow-2:0 1px 2px rgba(0,0,0,.24),0 12px 32px -10px rgba(0,0,0,.55);
+  --shadow-2:none;
   --shadow-3:0 24px 64px -16px rgba(0,0,0,.7);
-  --highlight:inset 0 1px 0 rgba(255,255,255,.09);
+  --highlight:inset 0 0 0 transparent;
   --blur-glass:blur(16px) saturate(140%);
 
   /* ---- Motion: compositor only (transform, opacity). Zero with Reduce Motion. ---- */
@@ -95,7 +97,7 @@
   --clear-nav:calc(var(--nav-h) + var(--nav-gap) + var(--safe-b) + var(--space-4));
   color-scheme:dark;
 }
-/* Verd is dark by design in both system themes (its navy is the brand). An opt-in light theme exists for Thread 3. */
+/* Verd is dark by design in both system themes (black and white is the brand). An opt-in light theme exists for Thread 3. */
 :root[data-theme="light"]{
   --color-bg:#eef2f8; --color-bg-2:#dde5f2; --color-surface:#ffffff; --color-surface-2:#e8edf6;
   --color-card:rgba(255,255,255,.86); --color-card-edge:rgba(10,25,55,.07);

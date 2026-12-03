@@ -294,9 +294,9 @@ test('a theme change applies at once, with no reload; a refused accent says why'
   await page.locator('summary.set-row', { hasText: /^Look/ }).click();
   const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim());
   const before = await bg();
-  await page.getByRole('button', { name: /^Pure Black/ }).click();
-  await waitFor(async () => (await bg()) === '#000000', 'Pure Black on the page');
-  assert.notEqual(before, '#000000');
+  await page.getByRole('button', { name: /^Navy/ }).click();
+  await waitFor(async () => (await bg()) === '#07101f', 'Navy on the page');
+  assert.notEqual(before, '#07101f');
   await page.getByRole('button', { name: /^Light/ }).click();
   await waitFor(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light', 'Light on the page');
   const sun = page.getByRole('button', { name: /^Sun, too hard to read on Light/ });

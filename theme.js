@@ -14,13 +14,15 @@ export function contrast(a, b){ const x = luminance(a), y = luminance(b); return
 export const AA = 4.5;
 
 // ---------- Themes ----------
-// Midnight is Verd's own deep navy (tokens.css, Thread 1) and sets nothing. Light turns on tokens.css's light set.
+// Midnight (shown as "Verd") is the app's own black and white (tokens.css) and sets nothing; its id stays "midnight"
+// so saved looks keep working. Navy is the deep navy Verd had before. Light turns on tokens.css's light set.
 // The others replace the page colours and the gradient behind everything. Every pair is checked by
 // tests/rewards.test.mjs: ink, muted and faint text on the page, the cards and raised surfaces, and the accent.
 // Locked ones open with levels (rewards.js LEVEL_REWARDS); none can be bought.
 // Keys are tokens.css names without "--color-"; g0 and g1 are the two glows of the page gradient.
 export const THEMES = {
-  midnight: { name: "Midnight", mode: "dark", tokens: {} },
+  midnight: { name: "Verd", mode: "dark", tokens: {} },
+  navy:     { name: "Navy", mode: "dark", tokens: { bg: "#07101f", "bg-2": "#0b1730", surface: "#0f1d3a", "surface-2": "#172a52", ink: "#f3f6fb", "ink-muted": "#b2bfd4", "ink-faint": "#8a98b0", nav: "rgba(10,20,40,.84)", "nav-solid": "#0c1a33", g0: "#15305e", g1: "#0d2147" } },
   aurora:   { name: "Aurora", mode: "dark", level: 3, tokens: { bg: "#06131a", "bg-2": "#0a2228", surface: "#0e2830", "surface-2": "#15383f", ink: "#ecfaf7", "ink-muted": "#a6c6c1", "ink-faint": "#86a8a3", nav: "rgba(6,24,28,.86)", "nav-solid": "#0a2228", g0: "#0f4f55", g1: "#1d1f55" } },
   sunset:   { name: "Sunset", mode: "dark", level: 5, tokens: { bg: "#160b16", "bg-2": "#241025", surface: "#2a1529", "surface-2": "#3a1f38", ink: "#fbf1ee", "ink-muted": "#d2b4b6", "ink-faint": "#b0959a", nav: "rgba(28,12,26,.86)", "nav-solid": "#241025", g0: "#6e2534", g1: "#2e1650" } },
   forest:   { name: "Forest", mode: "dark", level: 7, tokens: { bg: "#08130d", "bg-2": "#0d2016", surface: "#11261b", "surface-2": "#193526", ink: "#eef6f0", "ink-muted": "#a9c2b1", "ink-faint": "#8aa592", nav: "rgba(8,24,15,.86)", "nav-solid": "#0d2016", g0: "#1b4a30", g1: "#0f2e2a" } },
@@ -29,7 +31,7 @@ export const THEMES = {
   light:    { name: "Light", mode: "light", tokens: {}, base: { bg: "#eef2f8", surface: "#ffffff", "surface-2": "#e8edf6", ink: "#0b1630", "ink-muted": "#3e4c66", "ink-faint": "#56627a" } }
 };
 // What each theme's page actually looks like (its own tokens, or tokens.css's for Midnight and Light), for the checks.
-const MIDNIGHT = { bg: "#07101f", surface: "#0f1d3a", "surface-2": "#172a52", ink: "#f3f6fb", "ink-muted": "#b2bfd4", "ink-faint": "#8a98b0" };
+const MIDNIGHT = { bg: "#000000", surface: "#121212", "surface-2": "#1f1f1f", ink: "#f5f5f5", "ink-muted": "#a8a8a8", "ink-faint": "#8c8c8c" };
 export const paletteOf = id => { const t = THEMES[id] || THEMES.midnight; return { ...(t.mode === "light" ? t.base : MIDNIGHT), ...t.tokens }; };
 
 // ---------- Accents ----------

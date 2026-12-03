@@ -208,7 +208,7 @@ test('every theme passes contrast: ink, muted and faint text on the page, cards 
 test('the accent picker refuses a colour that fails 4.5:1 on the chosen theme, and falls back to mint', () => {
   assert.equal(accentCheck('mint', 'midnight').ok, true);
   assert.equal(accentCheck('ocean', 'midnight').ok, false);
-  assert.match(accentCheck('ocean', 'midnight').why, /Too hard to read on Midnight/);
+  assert.match(accentCheck('ocean', 'midnight').why, /Too hard to read on Verd/);
   assert.equal(accentCheck('ocean', 'light').ok, true);
   assert.equal(accentCheck('sun', 'light').ok, false);
   for (const t of Object.keys(THEMES)) assert.ok(accentCheck('mint', t).ok, 'mint works everywhere: ' + t);
