@@ -942,6 +942,11 @@ const ADDED = {
       'set_contact_hashes(hs text[])',
       'set_prediction(d date, g smallint, c smallint)']
   },
+  // Flames (likes) on posts and profile photos: 20261203000100_flames_and_profile_photos.sql. Signed in only.
+  flames: {
+    anon: [],
+    authenticated: ['like_post(pid bigint, liked boolean, cc text, st text, ci text)', 'profile_photos(codes text[])', 'set_profile_photo(pic text)']
+  },
   // Thread 2 (Debates, ranks and Top 10): 20261202100000_debates.sql. Reading the arena needs no account.
   thread2: {
     anon: ['debates_board(board text)', 'debates_feed(f text, lim integer)', 'debates_search(q text)', 'get_debate(did bigint)',

@@ -272,7 +272,7 @@ document.addEventListener("keydown", e => {
 });
 function keysSheet(){
   const rows = [["1", "2"], "Pick the first or second answer", ["←", "→"], "Move between answers, then Enter", ["J", "K"], "Next or previous card",
-    ["G", "T"], "Today", ["G", "M"], "Me", ["?"], "This list"];
+    ["G", "T"], "Home", ["G", "M"], "Me", ["?"], "This list"];
   if (flag("FEATURE_DEBATES")) rows.splice(8, 0, ["G", "D"], "Debates");
   if (flag("FEATURE_FRIENDS")) rows.splice(8, 0, ["G", "F"], "Friends");
   openSheet({ title: "Keyboard shortcuts", build(body){

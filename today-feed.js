@@ -36,6 +36,7 @@ export async function mountFeed(c){
   addEventListener("verd:scope", () => { if (Date.now() - loadedAt > 60000) load().then(draw); else draw(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - loadedAt > 120000) load().then(draw); });
   addEventListener("verd:posted", () => load().then(draw));
+  addEventListener("verd:unfold", () => { if (todaySlot) todaySlot.remove(); todaySlot = null; });
   await load(); draw();
 }
 
@@ -53,6 +54,24 @@ async function load(){
     asks: asks || []
   };
   loadedAt = Date.now();
+}
+
+// Today's question once you've answered it (index.html/today.js set html.q-done): the same card, folded small, a
+// couple of posts down the feed instead of on top of it. "See the results" opens the bars in place.
+let todaySlot = null;
+function todayCard(){
+  if (!document.documentElement.classList.contains("q-done")) return null;
+  if (todaySlot) return todaySlot;   // the card lives in it now, out of the page while the feed redraws
+  const qc = $("qcard"); if (!qc) return null;
+  {
+    todaySlot = el("section", "tf-card tf-today"); todaySlot.setAttribute("aria-label", "Today's question");
+    qc.classList.add("q-mini");
+    const more = btn("tf-today-more", "See the results");
+    more.setAttribute("aria-expanded", "false");
+    more.onclick = () => { const o = !qc.classList.contains("q-open"); qc.classList.toggle("q-open", o); more.textContent = o ? "Hide the results" : "See the results"; more.setAttribute("aria-expanded", String(o)); };
+    todaySlot.append(qc, more);
+  }
+  return todaySlot;
 }
 
 function itemsFor(scope){
@@ -74,10 +93,13 @@ function draw(){
   const list = el("div", "tf-list"), more = el("div", "tf-more");
   box.replaceChildren(composer(scope), list);
   drawn = scope;
+  const tc = todayCard();
+  if (tc) list.append(tc);   // moved two posts down below, once there are posts
   const local = scope === "country" || scope === "state" || scope === "city";
   if (local && !placeSet()){ list.append(emptyCard("See what people near you are saying", "Add your country, state and city, and this tab fills with posts from there.", link("/settings#place", "btn btn-primary", "Set my place"))); return; }
   if (scope === "friends" && !signedIn()){ list.append(emptyCard("Your friends, in one feed", "Sign in, add your friends, and what they post shows up here.", btn("btn btn-primary", "Sign in", () => ctx.signIn && ctx.signIn("friends")))); return; }
   const items = itemsFor(scope);
+  if (tc && items.length) items.splice(Math.min(2, items.length), 0, { type: "today" });
   if (!items.length){
     list.append(scope === "friends"
       ? emptyCard("Nothing from friends yet", "Post something for them, or add more friends.", link("/friends?tab=people", "btn btn-ghost", "Find friends"))
@@ -86,7 +108,7 @@ function draw(){
   }
   let shown = 0;
   const add = () => {
-    for (const it of items.slice(shown, shown + STEP)){ try{ list.append(it.type === "post" ? postCard(it.p) : it.type === "debate" ? debateCard(it.d) : askCard(it.a)); }catch{} }
+    for (const it of items.slice(shown, shown + STEP)){ try{ list.append(it.type === "post" ? postCard(it.p) : it.type === "debate" ? debateCard(it.d) : it.type === "today" ? tc : askCard(it.a)); }catch{} }
     shown += STEP;
     if (shown >= items.length){ if (io){ io.disconnect(); io = null; } more.replaceWith(endCard()); }
   };
@@ -179,15 +201,37 @@ function splitBar(a, b, la, lb, mine){
 // add to it, in the card itself.
 function commentBar(p, c){
   const row = el("div", "tf-acts"), k = (p.comments || []).filter(x => !x.status || x.status === "approved" || x.mine).length;
-  const b = btn("tf-cm-btn", "");
+  row.append(flameBtn(p));
+  const b = btn("tf-act tf-cm-btn", "");
   b.innerHTML = icon("comment");
-  b.append(el("span", "", k ? pluralize(k, "comment", "comments") : "Comment"));
+  b.append(el("span", "", k ? String(k) : ""));
+  b.setAttribute("aria-label", k ? pluralize(k, "comment", "comments") : "Comment");
   b.setAttribute("aria-expanded", "false");
   b.onclick = () => { const open = c.querySelector(".tf-cm"); if (open){ open.remove(); b.setAttribute("aria-expanded", "false"); } else { openComments(p, c); } };
   const last = (p.comments || []).filter(x => x.status === "approved" || !x.status).slice(-1)[0];
   row.append(b);
   if (last){ const peek = btn("tf-peek", ""); peek.append(el("span", "", last.body)); peek.onclick = () => b.click(); row.append(peek); }
   return row;
+}
+// A flame (a like): one tap gives it, another takes it back. The count changes at once and settles on the database's.
+function flameBtn(p){
+  const f = btn("tf-act tf-flame", ""), num = el("span", "");
+  f.innerHTML = icon("flame"); f.append(num);
+  const paint = () => { const k = n(p.likes); num.textContent = k ? String(k) : ""; f.setAttribute("aria-pressed", String(!!p.liked)); f.setAttribute("aria-label", "Flame" + (k ? ", " + pluralize(k, "flame", "flames") : "")); };
+  let busy = false;
+  f.onclick = async () => {
+    if (busy) return; busy = true;
+    const was = !!p.liked; p.liked = !was; p.likes = n(p.likes) + (was ? -1 : 1); paint();
+    if (!was){ haptics.light(); f.classList.remove("pop"); void f.offsetWidth; f.classList.add("pop"); }
+    try{
+      await ctx.backend.ensureSession();
+      const r = await ctx.backend.rpc("like_post", { pid: pid(p), liked: !was, ...placeArgs() }, true);
+      if (r){ p.likes = n(r.likes); p.liked = !!r.liked; paint(); }
+      if (!was) metric("feed_flame", { scope: p.scope });
+    }catch(e){ p.liked = was; p.likes = n(p.likes) + (was ? 1 : -1); paint(); toast(/no such post/.test((e && e.message) || "") ? "That post isn't up anymore." : "Couldn't do that. Try again."); }
+    busy = false;
+  };
+  paint(); return f;
 }
 function openComments(p, c){
   const b = c.querySelector(".tf-cm-btn"); if (b) b.setAttribute("aria-expanded", "true");
@@ -210,7 +254,7 @@ function openComments(p, c){
       (p.comments = p.comments || []).push(x);
       const none = list.querySelector(".tf-cm-none"); if (none) none.remove();
       list.append(row(x)); t.value = "";
-      const lab = c.querySelector(".tf-cm-btn span"); if (lab) lab.textContent = pluralize(p.comments.length, "comment", "comments");
+      const cb = c.querySelector(".tf-cm-btn"), lab = cb && cb.querySelector("span"); if (lab){ lab.textContent = String(p.comments.length); cb.setAttribute("aria-label", pluralize(p.comments.length, "comment", "comments")); }
       metric("feed_comment", { scope: p.scope });
       if (x.status !== "approved") toast("Posted. It shows to others once it's checked.");
     }catch(e2){
@@ -245,7 +289,7 @@ function debateCard(d){
   else if (d.heat) kick.append(el("span", "tf-tag", "Heating up"));
   const title = link("/debates/" + d.id, "tf-title-link"); title.append(el("h3", "tf-title", d.title));
   c.append(kick, title);
-  const args = () => { const a = link("/debates/" + d.id + "#args", "tf-cm-btn"); a.innerHTML = icon("comment");
+  const args = () => { const a = link("/debates/" + d.id + "#args", "tf-act tf-cm-btn"); a.innerHTML = icon("comment");
     a.append(el("span", "", d.kind === "fixit" ? (n(k.solutions) ? pluralize(n(k.solutions), "fix", "fixes") : "Propose a fix") : n(k.args) ? pluralize(n(k.args), "argument", "arguments") : "Make the first argument"));
     const r = el("div", "tf-acts"); r.append(a); return r; };
   if (d.kind === "fixit"){ c.append(el("p", "tf-sub", "People are proposing fixes. Back the best one."), args()); return c; }

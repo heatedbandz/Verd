@@ -483,3 +483,24 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 .cp-add.is-busy{opacity:.6;pointer-events:none}
 .cp-count{color:var(--color-ink-faint);font-size:var(--font-size-sm);font-variant-numeric:tabular-nums}
 .cp-rules{margin:var(--space-4) 0 0;color:var(--color-ink-faint);font-size:var(--font-size-sm)}
+
+/* Answered before this visit: the question is a small card in the feed (today-feed.js .tf-today), not on top. */
+html.q-done #qcard:not(.q-mini),html.q-done #below{display:none}
+.qcard.q-mini{padding:0}
+.q-mini .kicker{margin-bottom:var(--space-1)}
+.q-mini .q,.q-mini .q.q-mid,.q-mini .q.q-long{font-size:var(--font-size-lg);font-weight:var(--font-weight-bold);line-height:1.25;letter-spacing:0}
+.q-mini .asked,.q-mini .predict-slot,.q-mini .unlock,.q-mini:not(.q-open) .answers{display:none}
+.q-mini .answers{margin-top:var(--space-3)}
+.q-mini .answers .ans{height:48px}
+.q-mini .status{min-height:0;margin-top:var(--space-2)}
+.q-mini .status-main{font-size:var(--font-size-md)}
+.q-mini .vacts{margin-top:var(--space-2)}
+/* A face with a profile photo (photos.js) */
+.face.has-photo,.fx-face.has-photo{overflow:hidden;background:var(--color-surface)}
+.face.has-photo img,.fx-face.has-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.prof .face.face-lg{width:64px;height:64px}
+.prof-count{display:inline-flex;align-items:baseline;gap:2px;min-height:32px;margin:var(--space-1) 0 0;padding:0;border:0;background:none;color:var(--color-ink-muted);font:inherit;font-size:var(--font-size-md);cursor:pointer}
+.prof-count b{color:var(--color-ink);font-weight:var(--font-weight-bold);font-variant-numeric:tabular-nums}
+.prof-count:hover span{text-decoration:underline}
+.q-mini .vacts .btn,.q-mini .vacts .icon-btn{min-height:40px;height:40px}
+.q-mini .vacts .vact-cm{flex:none;padding:0 var(--space-4);font-size:var(--font-size-sm)}

@@ -18,6 +18,7 @@ import { avatarSvg, normalizeAvatar } from "../avatar.js";
 import { metric } from "../metrics.js";
 import { siteUrl } from "../api.js";
 import { cleanName } from "../state.js";
+import { facePhoto } from "../photos.js";
 
 const styled = loadCss(new URL("../friends.css", import.meta.url).href);
 import { flag } from "../flags.js";
@@ -43,6 +44,7 @@ function face(p, size){
   if (a && a.shape) f.innerHTML = avatarSvg(normalizeAvatar(a, 50, ["streak", "oracle", "peacemaker"]));
   else if (p && p.avatar) f.textContent = p.avatar;
   else f.textContent = ((p && (p.name || p.username)) || "?").slice(0, 1).toUpperCase();
+  if (p && p.code && ctx) facePhoto(f, p.code, ctx.backend);
   return f;
 }
 function who(p, sub){
@@ -702,17 +704,16 @@ function peoplePanel(p){
     }
     p.append(l);
   }
-  const h = el("h2", "fx-h2", "Friends"); h.append(el("small", "", pe.friends.length ? pluralize(pe.friends.length, "friend", "friends") + ". Only friends see your asks and your answers." : "Nobody yet. Friends see each other's answers; strangers never do."));
-  p.append(h);
+  // Your friends as a number (and a few faces); tapping it shows the whole list.
   if (pe.friends.length){
-    const l = el("div", "fx-card fx-list");
-    for (const f of pe.friends){
-      const b = el("button", "fx-item"); b.type = "button";
-      b.append(who(f, [f.agree != null && f.shared ? Math.round(100 * f.agree / f.shared) + "% alike" : null, f.answered ? "Answered today" : null].filter(Boolean).join(" · ") || null));
-      b.append(iconEl("right")); b.onclick = () => friendCard(f); l.append(b);
-    }
-    p.append(l);
-  }
+    const c = el("button", "fx-card fx-count"); c.type = "button";
+    const faces = el("span", "fx-faces"); pe.friends.slice(0, 4).forEach(f => faces.append(face(f, "sm")));
+    const t = el("span", "fx-count-t"); t.append(el("b", "", String(pe.friends.length)), el("span", "", pe.friends.length === 1 ? "friend" : "friends"));
+    c.append(t, faces, iconEl("right"));
+    c.setAttribute("aria-label", pluralize(pe.friends.length, "friend", "friends") + ". Show the list");
+    c.onclick = () => friendsSheet(pe.friends);
+    p.append(c, el("p", "fx-p fx-note", "Only your friends see what you post to Friends, and your answers."));
+  } else p.append(el("h2", "fx-h2", "Friends"), el("p", "fx-p", "Nobody yet. Friends see each other's answers; strangers never do."));
   if (pe.suggestions && pe.suggestions.length){
     const hs = el("h2", "fx-h2", "Friends of friends"); hs.append(el("small", "", "People who chose to show up here."));
     p.append(hs);
@@ -723,6 +724,17 @@ function peoplePanel(p){
     const l = el("div", "fx-card fx-list"); for (const s of pe.sent) l.append(personRow(s, "Request sent")); p.append(l);
   }
   if (pe.blocked) p.append(btn("Blocked (" + pe.blocked + ")", "btn-ghost", blockedSheet));
+}
+function friendsSheet(list){
+  openSheet({ title: pluralize(list.length, "friend", "friends"), build(body, close){
+    const l = el("div", "fx-list");
+    for (const f of list){
+      const b = el("button", "fx-item"); b.type = "button";
+      b.append(who(f, [f.agree != null && f.shared ? Math.round(100 * f.agree / f.shared) + "% alike" : null, f.answered ? "Answered today" : null].filter(Boolean).join(" · ") || null));
+      b.append(iconEl("right")); b.onclick = () => { close(true); friendCard(f); }; l.append(b);
+    }
+    body.append(l);
+  } });
 }
 function personRow(r, sub){
   const it = el("div", "fx-item"); it.append(who(r, sub));

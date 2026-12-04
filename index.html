@@ -5,6 +5,9 @@
 <script>
 /* Opened straight at another page (/me, /archive...): Today stays out of sight until that page is up (app.css). */
 if (!/^\/(index\.html)?$/.test(location.pathname)) document.documentElement.setAttribute("data-route", "opening");
+/* Already answered today (Los Angeles day): the question folds into a small card in the feed (today-feed.js), so it
+   doesn't sit on top of everything. Hidden from the first paint so nothing jumps; today.js corrects this if it's wrong. */
+try{ if ((JSON.parse(localStorage.getItem("es_myVotes") || "{}") || {})[new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date())]) document.documentElement.classList.add("q-done"); }catch(e){}
 /* The look you picked (Thread 3's theme.js saves it as es_lookVars: { vars, attrs, classes }), on before the first
    paint. Only tokens.css names, the data-theme/look/card/density/motion attributes and the calm and reduce-motion classes. */
 (function(){ try{
@@ -50,7 +53,7 @@ if (!/^\/(index\.html)?$/.test(location.pathname)) document.documentElement.setA
   <nav class="nav" id="nav" aria-label="Main">
     <a class="nav-brand" href="/" data-route aria-label="Verd, today's question"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 10l6.2 13h1.6L22 10" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="22" r="2.4" fill="var(--color-accent)"/></svg><span>Verd</span></a>
     <div class="nav-items" id="navItems">
-      <a class="nav-item" href="/" data-route data-nav="today" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg><span>Today</span></a>
+      <a class="nav-item" href="/" data-route data-nav="today" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Home</span></a>
       <button class="nav-plus" id="navPlus" type="button" aria-label="Ask the world" aria-haspopup="dialog"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New</span></button>
       <a class="nav-item" href="/me" data-route data-nav="me"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>Me</span><b class="nav-dot" hidden></b></a>
     </div>

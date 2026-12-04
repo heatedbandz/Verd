@@ -49,7 +49,8 @@ export function readOf(r, choice){
 }
 
 // ---------- Painting ----------
-const card = () => $("qcard");
+let qcEl = null;   // kept: once answered, the card moves into the feed (today-feed.js)
+const card = () => qcEl || $("qcard");
 function answerLabel(i){ return q.answers[i] + ". " + q.text; }
 function paintQuestion(){
   const n = S.today + 1;
@@ -359,9 +360,11 @@ registerRail({ space: "today", render(box){
 // ---------- Starting up ----------
 // ctx: { backend, toast, askFriend, shareVerdict, openMore, openScope, navigate }
 export function mountToday(c){
-  ctx = c;
+  ctx = c; qcEl = $("qcard");
   q = qFor(S.today);
   paintQuestion();
+  // Answered before this visit: the question is a small card in the feed (today-feed.js). Not without the feed.
+  document.documentElement.classList.toggle("q-done", !!mine() && ctx.backend.mode === "live");
   // The page's own early-tap handlers (index.html) step aside: from here every tap goes through vote().
   $("answers").querySelectorAll(".ans").forEach(b => { b.onclick = null; });
   $("answers").addEventListener("click", e => { const b = e.target.closest(".ans"); if (b && !b.disabled) vote(+b.dataset.i); });
@@ -409,12 +412,20 @@ export async function checkToday(){
       await ctx.backend.outbox.remove("vote:" + S.todayKey); dropVote(S.todayKey);
       toast("Today's question just changed. Tap your answer again.");
     }
-    q = now; res = null; paintQuestion(); watch(); paint(); paintBelow();
+    q = now; res = null; if (!mine()) unfold(); paintQuestion(); watch(); paint(); paintBelow();
   }
+}
+// A new question with no answer yet: back on top, big.
+function unfold(){
+  if (mine()) return;
+  const h = document.documentElement, c = card();
+  h.classList.remove("q-done"); c.classList.remove("q-mini", "q-open");
+  const ex = $("explainer"); if (ex && c.nextElementSibling !== ex) ex.before(c);
+  dispatchEvent(new Event("verd:unfold"));   // today-feed.js lets go of its folded card
 }
 // Called every minute: countdowns, and a new day at midnight.
 export function tick(){
-  if (refreshDay()){ q = qFor(S.today); res = null; paintQuestion(); watch(); paint(); checkToday(); }
+  if (refreshDay()){ q = qFor(S.today); res = null; unfold(); paintQuestion(); watch(); paint(); checkToday(); }
   const left = countdown(nextAt(S.today) - Date.now());
   document.querySelectorAll(".countdown").forEach(e => { e.textContent = left; });
 }

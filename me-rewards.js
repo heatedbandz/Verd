@@ -104,12 +104,15 @@ export async function renderStats(root, ctx){
 // For you: Verd's own inbox. What friends asked or answered, yesterday's verdict, Sunday's recap, the daily cap and
 // quiet hours applied (verd_private.notify). A push to the phone is a copy of one of these, and only once Verd's push
 // sender is switched on; until then this is where they show. Unread ones only; nothing unread, no card.
+// Friends' asks are off (flags.js FEATURE_ASKS): their notes ("River answered your ask", "Leo wants your take") don't show.
+const ASK_KINDS = new Set(["ask", "ask_direct", "answer", "helpful", "nudge"]);
+export const inboxItems = (n, flag) => ((n && n.items) || []).filter(x => flag("FEATURE_ASKS") || !ASK_KINDS.has(x.kind));
 export async function renderInbox(root, ctx){
   await styled;
   let n = null; try{ n = await ctx.backend.rpc("my_notifications", {}, true); }catch{}
   // The same note several times ("River answered your ask") shows once, with how many.
   const items = [], seen = new Map();
-  for (const x of ((n && n.items) || []).filter(x => !x.read)){
+  for (const x of inboxItems(n, ctx.flag).filter(x => !x.read)){
     const had = seen.get(x.text); if (had){ had.n++; continue; }
     const it = { ...x, n: 1 }; seen.set(x.text, it); items.push(it);
   }
@@ -132,7 +135,7 @@ export async function renderInbox(root, ctx){
 export async function openInbox(ctx, after){
   await styled;
   let n = null; try{ n = await ctx.backend.rpc("my_notifications", {}, true); }catch{}
-  const all = (n && n.items) || [], unread = all.filter(x => !x.read).length;
+  const all = inboxItems(n, ctx.flag), unread = all.filter(x => !x.read).length;
   const when = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; };
   ctx.openSheet({ title: "For you", build(body, close){
     if (!all.length){ body.append(el("p", "sheet-p", "Nothing yet. Friend requests, yesterday's verdict and your weekly recap show up here.")); return; }

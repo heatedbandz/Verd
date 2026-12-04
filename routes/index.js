@@ -4,7 +4,7 @@
 import { registerRoute, registerCreate } from "../router.js";
 import { currentScope } from "../today.js";
 
-registerRoute({ name: "today", path: "/", title: "", swipe: true, nav: { label: "Today", icon: "today", order: 1 } });
+registerRoute({ name: "today", path: "/", title: "", swipe: true, nav: { label: "Home", icon: "life", order: 1 } });
 registerRoute({ name: "debates", path: "/debates", flag: "FEATURE_DEBATES", title: "Debates", swipe: true,
   nav: { label: "Debates", icon: "debates", order: 2 }, load: () => import("./debates.js") });
 registerRoute({ name: "friends", path: "/friends", flag: "FEATURE_FRIENDS", title: "Friends", swipe: true,
