@@ -483,6 +483,16 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 .cp-add.is-busy{opacity:.6;pointer-events:none}
 .cp-count{color:var(--color-ink-faint);font-size:var(--font-size-sm);font-variant-numeric:tabular-nums}
 .cp-rules{margin:var(--space-4) 0 0;color:var(--color-ink-faint);font-size:var(--font-size-sm)}
+.cp-far{margin-top:var(--space-2)}
+.cp-far[hidden],.cp-answers[hidden],.cp-draft[hidden]{display:none}
+.cp-far .cp-chip{min-height:34px}
+.cp-adv{display:block;margin-top:var(--space-2)}
+.cp-opt{display:flex;align-items:center;gap:4px;min-width:0}
+.cp-opt .input{flex:1;min-width:0}
+.cp-opt-x{flex:none;width:36px;height:36px}
+.cp-more{grid-column:1/-1;justify-self:start;padding-left:0}
+.cp-draft{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:0 0 var(--space-3)}
+.cp-draft .btn-text{min-height:32px;padding:0 4px}
 
 /* Answered before this visit: the question is a small card in the feed (today-feed.js .tf-today), not on top. */
 html.q-done #qcard:not(.q-mini),html.q-done #below{display:none}

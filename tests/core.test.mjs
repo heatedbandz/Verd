@@ -2,7 +2,7 @@
 //   cd tests && node --test core.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shares, leader, localLevel, dayState, promptLine, verdictMain, lockedLines, pickTeaser, guessLine, bucket, flavor, countdown, inDays, NO_STREAK, streakOn, answerOn, streakNote, publicWaitNote,
+import { shares, leader, localLevel, dayState, promptLine, verdictMain, lockedLines, pickTeaser, guessLine, bucket, flavor, countdown, inDays, NO_STREAK, streakOn, answerOn, streakNote, publicWaitNote, postAnswers, pickIndex, postCounts, canEdit, EDIT_MS,
   pacificDate, pacificMidnight, dayIndex, dayDate, dayAt, nextOpen, questionFor } from '../core.js';
 
 const MIN = { world: 10, country: 30, state: 30, city: 30 };
@@ -203,11 +203,10 @@ test('streaks: missing more days than your freezes is a fresh start that keeps y
   for (const n of notes) assert.doesNotMatch(n, /lost|lose|broke|ruin|gone|miss out|don't|!|shame|sad/i, n);
 });
 
-test('the public post wait reads plainly: how long is left, or how often, and how the streak shortens it', () => {
-  const w = every => ({ every, next: 0, step: 5, min: 5 });
-  assert.equal(publicWaitNote(w(30), 0), 'You can post publicly every 30 minutes. Each day of your streak takes 5 minutes off, down to 5 minutes.');
-  assert.equal(publicWaitNote(w(10), -3), 'You can post publicly every 10 minutes. Each day of your streak takes 5 minutes off, down to 5 minutes.');
-  assert.equal(publicWaitNote(w(5), 0), 'You can post publicly every 5 minutes.');
+test('the public post wait reads plainly: how long is left, or how often, and what changes after the first week', () => {
+  const w = every => ({ every, next: 0, step: 5, min: 10 });
+  assert.equal(publicWaitNote(w(30), 0), 'You can post publicly every 30 minutes in your first week, then every 10 minutes.');
+  assert.equal(publicWaitNote(w(10), -3), 'You can post publicly every 10 minutes.');
   assert.equal(publicWaitNote(w(30), 12), 'Your next public post can go in 12 minutes.');
   assert.equal(publicWaitNote(null, 1), 'Your next public post can go in 1 minute.');
 });
@@ -259,4 +258,21 @@ test('Los Angeles time by arithmetic matches the browser\'s time-zone data, ever
   }
   for (const [date, utc] of [['2027-03-14', '2027-03-14T08:00:00Z'], ['2027-03-15', '2027-03-15T07:00:00Z'], ['2026-11-01', '2026-11-01T07:00:00Z'], ['2026-11-02', '2026-11-02T08:00:00Z']])
     assert.equal(new Date(pacificMidnight(date)).toISOString(), utc.replace('Z', '.000Z'), date);
+});
+
+test('a post has its own answers (2 to 4), Yes and No, This one and That one, or none for advice', () => {
+  assert.deepEqual(postAnswers({}), ['Yes', 'No']);
+  assert.deepEqual(postAnswers({ a: 'Tea', b: 'Coffee' }), ['Tea', 'Coffee']);
+  assert.deepEqual(postAnswers({ a: 'A', b: 'B', c: 'C', d: 'D' }), ['A', 'B', 'C', 'D']);
+  assert.deepEqual(postAnswers({ photos: 2 }), ['This one', 'That one']);
+  assert.deepEqual(postAnswers({ kind: 'advice' }), []);
+  assert.deepEqual([true, 1, false, -1, 2, 3, null, undefined].map(pickIndex), [0, 0, 1, 1, 2, 3, null, null]);
+  assert.deepEqual(postCounts({ yes: 3, no: 1 }), [3, 1]);
+  assert.deepEqual(postCounts({ a: 'A', b: 'B', c: 'C', counts: [1, 0, 4, 0] }), [1, 0, 4]);
+  assert.deepEqual(postCounts({ kind: 'advice' }), [0, 0]);
+  const now = 1_000_000_000;
+  assert.equal(canEdit({ mine: true, t: now - EDIT_MS + 1000 }, now), true);
+  assert.equal(canEdit({ mine: true, t: now - EDIT_MS - 1 }, now), false);
+  assert.equal(canEdit({ mine: false, t: now }, now), false);
+  assert.equal(canEdit({ mine: true, t: now, status: 'rejected' }, now), false);
 });

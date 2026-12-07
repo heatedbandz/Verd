@@ -384,3 +384,86 @@ test('Predict the split before the reveal, saved before the vote; never on the v
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });
+
+test('posting and comments: a draft that comes back, a 3-answer poll, a reply and a comment flame, a 5-minute edit, and advice from friends', async () => {
+  const mod = await person('Mod');
+  await q('insert into public.moderators (user_id) values ($1) on conflict do nothing', [mod.id]);
+  await q(`update public.app_config set value = 0 where key in ('posting_paused', 'post_gap_seconds', 'comment_gap_seconds', 'public_wait_start', 'public_wait_min')`);
+  await q(`update public.app_config set value = 1 where key = 'auto_approve'`);
+  const me = await person('Sam'), river = await person('Rae');
+  await befriend(me, river);
+
+  // Sam starts a post, leaves, and comes back to it; then makes it a poll to friends with three answers.
+  const a = await phone(me, { asks: false });
+  await a.page.addInitScript(() => localStorage.setItem('es_scope', JSON.stringify('friends')));
+  await a.page.goto(site + '/');
+  await a.page.locator('.tf-compose').click();
+  await a.page.getByLabel('Your question').fill('Best pizza toping?');
+  await a.page.keyboard.press('Escape');
+  await a.page.locator('.sheet').waitFor({ state: 'detached' }).catch(() => {});
+  await a.page.locator('.tf-compose').click();
+  await a.page.getByText('Your draft is back.').waitFor();
+  assert.equal(await a.page.getByLabel('Your question').inputValue(), 'Best pizza toping?');
+  assert.equal(await a.page.locator('.cp-who [data-who="friends"]').getAttribute('aria-pressed'), 'true');
+  await a.page.getByLabel('First answer').fill('Cheese');
+  await a.page.getByLabel('Second answer').fill('Ham');
+  await a.page.getByRole('button', { name: '+ Add an answer' }).click();
+  await a.page.getByLabel('Third answer').fill('Corn');
+  await a.page.locator('.cp-go').click();
+  await a.page.getByText('Posted.').waitFor();
+  const post = await one(`select id, opt_a, opt_b, opt_c, scope, kind from public.posts where user_id = $1`, [me.id]);
+  assert.deepEqual([post.opt_a, post.opt_b, post.opt_c, post.scope, post.kind], ['Cheese', 'Ham', 'Corn', 'friends', 'post']);
+  assert.equal(await a.page.evaluate(() => localStorage.getItem('es_postDraft')), null, 'the draft is gone once posted');
+
+  // Sam fixes the typo within 5 minutes.
+  const mine = a.page.locator('.tf-post', { hasText: 'Best pizza toping?' });
+  await mine.waitFor();
+  await mine.locator('.tf-dots').click();
+  await a.page.getByRole('button', { name: /Edit/ }).click();
+  await a.page.getByLabel('Your post').fill('Best pizza topping?');
+  await sheet(a.page).getByRole('button', { name: 'Save', exact: true }).click();
+  await a.page.locator('.tf-post', { hasText: 'Best pizza topping?' }).locator('.tf-edited').waitFor();
+
+  // Rae picks the third answer, sees a bar for each, comments, replies, and flames a comment.
+  const b = await phone(river, { asks: false });
+  await b.page.addInitScript(() => localStorage.setItem('es_scope', JSON.stringify('friends')));
+  await b.page.goto(site + '/');
+  const card = b.page.locator('.tf-post', { hasText: 'Best pizza topping?' });
+  await card.waitFor();
+  assert.equal(await card.locator('.tf-edited').count(), 1, 'friends see it was edited');
+  assert.deepEqual(await card.locator('.tf-side').allTextContents(), ['Cheese', 'Ham', 'Corn']);
+  await card.getByRole('button', { name: 'Corn' }).click();
+  await card.locator('.tf-poll-row').first().waitFor();
+  assert.deepEqual(await card.locator('.tf-poll-row').allTextContents(), ['Cheese0%', 'Ham0%', 'Corn ✓100%']);
+  await card.getByLabel('Add a comment').fill('Corn all day');
+  await card.getByRole('button', { name: 'Send' }).click();
+  await card.getByText('Corn all day').waitFor();
+  await card.getByRole('button', { name: 'Reply' }).first().click();
+  await card.getByText('Replying to yourself').waitFor();
+  await card.getByLabel('Add a comment').fill('Seriously though');
+  await card.getByRole('button', { name: 'Send' }).click();
+  await card.locator('li.tf-cm-reply', { hasText: 'Seriously though' }).waitFor();
+  const top = await one(`select id from public.comments where body = 'Corn all day'`);
+  assert.equal((await one(`select parent_id from public.comments where body = 'Seriously though'`)).parent_id, top.id);
+  await card.getByRole('button', { name: 'Flame this comment' }).first().click();
+  await waitFor(async () => (await one('select count(*)::int as k from public.comment_likes where comment_id = $1', [top.id])).k === 1, 'the comment flame');
+
+  // Sam asks friends for advice; Rae answers in the comments without picking anything.
+  await a.page.locator('.tf-compose').click();
+  await a.page.getByRole('button', { name: 'Ask my friends for advice' }).click();
+  assert.equal(await a.page.locator('.cp-answers').isHidden(), true, 'no answers on an advice post');
+  await a.page.getByLabel('Your question').fill('Should I take the night shift?');
+  await a.page.locator('.cp-go').click();
+  await a.page.getByText('Asked. Your friends answer in the comments.').waitFor();
+  assert.equal((await one(`select kind, scope from public.posts where body = 'Should I take the night shift?'`)).kind, 'advice');
+  await b.page.reload();
+  const adv = b.page.locator('.tf-post', { hasText: 'Should I take the night shift?' });
+  await adv.waitFor();
+  assert.equal(await adv.locator('.tf-tag', { hasText: 'Advice' }).count(), 1);
+  assert.equal(await adv.locator('.tf-side').count(), 0, 'nothing to pick');
+  await adv.getByLabel('Add a comment').fill('Only if the pay is better');
+  await adv.getByRole('button', { name: 'Send' }).click();
+  await adv.getByText('Only if the pay is better').waitFor();
+  assert.deepEqual([...a.page.errors, ...b.page.errors], []);
+  await a.ctx.close(); await b.ctx.close();
+});

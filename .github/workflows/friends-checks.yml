@@ -43,7 +43,7 @@ jobs:
       - name: setup.sql matches the migrations
         run: node tools/build-setup.mjs --check
       - name: Rewards rules and the database (privacy included)
-        run: node --test --test-concurrency=1 tests/rewards.test.mjs tests/db-friends.test.mjs tests/db-flames.test.mjs
+        run: node --test --test-concurrency=1 tests/rewards.test.mjs tests/db-friends.test.mjs tests/db-flames.test.mjs tests/db-posting.test.mjs
       - name: End to end, in a browser
         run: node --test tests/e2e-thread3.mjs
       - name: Lighthouse on the Friends pages

@@ -159,13 +159,13 @@ export function countdown(ms){
 }
 export const inDays = k => k === 1 ? "tomorrow" : "in " + k + " days";
 
-// The line under "Who decides" for a public post. w: the account's public_wait from the database (every,
-// step and min, in minutes); left: minutes until the next public post can go.
+// The line about public posts. w: the account's public_wait from the database (every: now, min: after the first
+// week, in minutes); left: minutes until the next public post can go.
 const minutes = n => n + (n === 1 ? " minute" : " minutes");
 export function publicWaitNote(w, left){
   if (left > 0) return "Your next public post can go in " + minutes(left) + ".";
   if (w.every <= w.min) return "You can post publicly every " + minutes(w.every) + ".";
-  return "You can post publicly every " + minutes(w.every) + ". Each day of your streak takes " + minutes(w.step) + " off, down to " + minutes(w.min) + ".";
+  return "You can post publicly every " + minutes(w.every) + " in your first week, then every " + minutes(w.min) + ".";
 }
 
 // ---------- Streaks ----------
@@ -233,3 +233,29 @@ export function blockedText(t){
   return BLOCK.some(r => r.test(t) || r.test(u)) || SQUEEZED.some(r => r.test(letters));
 }
 export const BLOCK_MSG = "Leave out slurs, contact info, links, threats, and asking for pictures or someone's age.";
+
+// ---------- A post's answers (posts with 2 to 4 answers: polls) ----------
+// The answers of a post in its own order. Two photos: This one or That one. None of its own: Yes or No.
+// Advice posts have none (friends answer in the comments).
+export function postAnswers(p){
+  if (!p || p.kind === "advice") return [];
+  if (+p.photos === 2) return ["This one", "That one"];
+  return [p.a || "Yes", p.b || "No", p.c, p.d].filter(Boolean);
+}
+// Which answer a vote is, 0 to 3. The database keeps the first two as 1 and -1 (judge_post's Yes and No), the
+// third and fourth as 2 and 3. The app also keeps true and false for the first two.
+export function pickIndex(v){
+  if (v === true || v === 1) return 0;
+  if (v === false || v === -1) return 1;
+  if (v === 2 || v === 3) return v;
+  return null;
+}
+// How many picked each answer, as many numbers as the post has answers.
+export function postCounts(p){
+  const k = postAnswers(p).length || 2;
+  const all = Array.isArray(p.counts) ? p.counts : [p.yes, p.no, 0, 0];
+  return Array.from({ length: k }, (_, i) => Math.max(0, +all[i] || 0));
+}
+// A post can be edited for 5 minutes after it went up, by its owner.
+export const EDIT_MS = 5 * 60 * 1000;
+export const canEdit = (p, now = Date.now()) => !!(p && p.mine && p.t && now - p.t < EDIT_MS && p.status !== "rejected" && p.status !== "removed");

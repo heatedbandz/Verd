@@ -126,7 +126,7 @@ export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = '
       const uid = refresh.get(args.refresh_token);
       out = uid ? { status: 200, body: issue(uid) } : { status: 400, body: { message: 'Invalid Refresh Token' } };
     } else if (url.pathname.startsWith('/rest/v1/rpc/')) {
-      const name = url.pathname.slice('/rest/v1/rpc/'.length).replace(/[^a-z_]/g, '');
+      const name = url.pathname.slice('/rest/v1/rpc/'.length).replace(/[^a-z0-9_]/g, '');
       // like PostgREST: arrays of plain values become SQL arrays, anything with objects goes in as JSON
       const keys = Object.keys(args), vals = keys.map(k => Array.isArray(args[k]) && args[k].some(x => x && typeof x === 'object') ? JSON.stringify(args[k]) : args[k]);
       const named = keys.map((k, i) => `${k.replace(/[^a-z_]/g, '')} := $${i + 1}`).join(', ');
