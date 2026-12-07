@@ -307,8 +307,8 @@ test('a theme change applies at once, with no reload; a refused accent says why'
   const { ctx, page } = await phone(me);
   await page.goto(site + '/settings');
   await page.evaluate(() => { window.__sameLoad = true; });
-  // Settings is a list of rows that open in place: open Look.
-  await page.locator('summary.set-row', { hasText: /^Look/ }).click();
+  // Settings is a few rows that open in place: open Theme.
+  await page.locator('summary.set-row', { hasText: /^Theme/ }).click();
   const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim());
   const before = await bg();
   await page.getByRole('button', { name: /^Navy/ }).click();
@@ -318,7 +318,6 @@ test('a theme change applies at once, with no reload; a refused accent says why'
   await waitFor(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light', 'Light on the page');
   const sun = page.getByRole('button', { name: /^Sun, too hard to read on Light/ });
   assert.equal(await sun.isDisabled(), true, 'Sun is refused on Light, and says why');
-  await page.getByText(/Sun is too hard to read on Light|Ocean, Sun are too hard|Sun are too hard to read on Light/).waitFor();
   assert.equal(await page.evaluate(() => window.__sameLoad), true, 'no reload');
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('es_look')).theme), 'light');
   await waitFor(async () => ((await call(me.id, 'my_settings')).look || {}).theme === 'light', 'the look on the account');
@@ -466,4 +465,62 @@ test('posting and comments: a draft that comes back, a 3-answer poll, a reply an
   await adv.getByText('Only if the pay is better').waitFor();
   assert.deepEqual([...a.page.errors, ...b.page.errors], []);
   await a.ctx.close(); await b.ctx.close();
+});
+
+test('friends and profile: close friends and a post only they see, people you may know, bio and link, your posts grid, Settings in a few rows', async () => {
+  const mod = await person('Mod2');
+  await q('insert into public.moderators (user_id) values ($1) on conflict do nothing', [mod.id]);
+  await q(`update public.app_config set value = 0 where key in ('posting_paused', 'post_gap_seconds', 'comment_gap_seconds', 'public_wait_start', 'public_wait_min')`);
+  await q(`update public.app_config set value = 1 where key = 'auto_approve'`);
+  const me = await person('Kai'), near = await person('Lee'), other = await person('Mo'), fof = await person('Nia');
+  await q(`update public.profiles set username = 'nia_x' where id = $1`, [fof.id]);
+  await q(`update public.profiles set username = 'kai_x' where id = $1`, [me.id]);
+  await befriend(me, near); await befriend(me, other);
+  await befriend(fof, near); await befriend(fof, other);   // Nia is a friend of 2 of Kai's friends
+  const a = await phone(me, { asks: false });
+  await a.page.addInitScript(() => localStorage.setItem('es_scope', JSON.stringify('friends')));
+
+  // Close friends: picked on the Friends page.
+  await a.page.goto(site + '/friends?tab=close');
+  await a.page.getByRole('button', { name: 'Add Lee to close friends' }).click();
+  await a.page.getByRole('button', { name: 'Remove Lee from close friends' }).waitFor();
+  assert.deepEqual(await call(me.id, 'my_close_friends'), [near.code]);
+
+  // A post to Close friends: Lee sees it, Mo doesn't.
+  await a.page.goto(site + '/');
+  await a.page.locator('.tf-compose').click();
+  await a.page.locator('.cp-who [data-who="close"]').click();
+  await a.page.getByLabel('Your question').fill('Should I text them back?');
+  await a.page.locator('.cp-go').click();
+  await a.page.getByText('Posted.').waitFor();
+  assert.equal((await one(`select scope from public.posts where body = 'Should I text them back?'`)).scope, 'close');
+  const seen = async who => (await call(who.id, 'get_posts', ['US', null, null])).posts.some(p => p.body === 'Should I text them back?');
+  assert.equal(await seen(near), true); assert.equal(await seen(other), false);
+  await a.page.locator('.tf-post', { hasText: 'Should I text them back?' }).locator('.tf-kick', { hasText: 'Close friends' }).waitFor();
+
+  // People you may know, at the top of the Friends tab.
+  const strip = a.page.locator('.tf-suggest');
+  await strip.getByText('@nia_x').waitFor();
+  await strip.getByRole('button', { name: 'Add @nia_x' }).click();
+  await strip.getByRole('button', { name: 'Request sent to @nia_x' }).waitFor();
+
+  // Me: bio and link, and the posts grid.
+  await a.page.goto(site + '/me');
+  await a.page.getByRole('button', { name: 'Add a bio and link' }).click();
+  await sheet(a.page).getByLabel('Bio', { exact: true }).fill('Night shift nurse');
+  await sheet(a.page).getByLabel('One link').fill('kai.example.com');
+  await sheet(a.page).getByRole('button', { name: 'Save', exact: true }).click();
+  await a.page.locator('a.prof-link', { hasText: 'kai.example.com' }).waitFor();
+  assert.equal(await a.page.locator('a.prof-link').getAttribute('href'), 'https://kai.example.com');
+  await a.page.locator('.me-tile', { hasText: 'Should I text them back?' }).click();
+  await sheet(a.page).getByText('Close friends · 0 answers').waitFor();
+  await a.page.keyboard.press('Escape');
+
+  // Settings: four rows up top, the rest under More.
+  await a.page.goto(site + '/settings');
+  await a.page.locator('.set-label', { hasText: 'More' }).waitFor();
+  const top = await a.page.locator('.page > .set-list').first().locator('summary.set-row b').allTextContents();
+  assert.deepEqual(top, ['Account', 'Notifications', 'Privacy', 'Theme']);
+  assert.deepEqual([...a.page.errors], []);
+  await a.ctx.close();
 });

@@ -84,19 +84,20 @@ function card(p, ctx){
 // only (the database's rule: only mutual friends who are signed in and 13+ ever see them), so adding a photo moves
 // the post to Friends and says so. Photos are made small on the phone, and the database strips what's left of their
 // metadata (where and when they were taken, the camera) before keeping them.
-const WHO = { friends: ["Friends", "only your friends"], world: ["World", "everyone on Verd"], country: ["Country", "people in your country"],
-  state: ["Near me", "people near you"] };
+const WHO = { friends: ["Friends", "only your friends"], close: ["Close friends", "only your close friends"], world: ["World", "everyone on Verd"],
+  country: ["Country", "people in your country"], state: ["Near me", "people near you"] };
+const toFriends = k => k === "friends" || k === "close";
 const MAX_PICS = 2, MAX_OPTS = 4;
 export const DRAFT_KEY = "postDraft";
 export function compose(ctx, after, scope = "world"){
   if (scope === "city") scope = "state";
   if (!WHO[scope]) scope = "world";
   const draft = store.get(DRAFT_KEY, null);
-  let pics = [], busy = false, advice = false, far = scope === "friends" ? "world" : scope;
+  let pics = [], busy = false, advice = false, far = toFriends(scope) ? "world" : scope, closeCount = null;
   let opts = ["", ""];
   if (draft && draft.text){
     scope = WHO[draft.scope] ? draft.scope : scope; advice = !!draft.advice;
-    if (scope !== "friends") far = scope;
+    if (!toFriends(scope)) far = scope;
     if (Array.isArray(draft.opts) && draft.opts.length >= 2) opts = draft.opts.slice(0, MAX_OPTS).map(x => String(x || "").slice(0, 30));
   }
   ctx.openSheet({ title: "New post", cls: "sheet-page compose", build(body, close, api){
@@ -110,21 +111,24 @@ export function compose(ctx, after, scope = "world"){
     const adv = el("button", "cp-chip cp-adv", "Ask my friends for advice"); adv.type = "button";
     const save = () => store.set(DRAFT_KEY, t.value.trim() ? { text: t.value, opts, scope, advice } : null);
     const paintWho = () => {
-      const fr = scope === "friends";
-      who.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.who === (fr ? "friends" : "everyone"))));
+      const fr = toFriends(scope);
+      who.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.who === (scope === "close" ? "close" : fr ? "friends" : "everyone"))));
       farRow.hidden = fr;
       farRow.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scope === scope)));
       adv.setAttribute("aria-pressed", String(advice));
-      whoNote.textContent = advice ? "Only your friends see it. They answer in the comments." : pics.length && fr ? "Photo posts go to your friends only." : "Seen by " + WHO[scope][1] + ".";
+      whoNote.textContent = scope === "close" && closeCount === 0 ? "Nobody's on your close friends yet. Pick them in Friends, then post."
+        : advice ? "Only " + (scope === "close" ? "your close friends" : "your friends") + " see it. They answer in the comments."
+        : pics.length && fr ? "Photo posts go to " + WHO[scope][1] + "." : "Seen by " + WHO[scope][1] + ".";
       t.placeholder = advice ? "What do you want advice on?" : "What do you want to ask?";
       paintOpts();
     };
-    for (const [k, label] of [["friends", "Friends"], ["everyone", "Everyone"]]){
+    for (const [k, label] of [["friends", "Friends"], ["close", "Close friends"], ["everyone", "Everyone"]]){
       const b = el("button", "cp-chip", label); b.type = "button"; b.dataset.who = k;
       b.onclick = () => {
         if (k === "everyone" && pics.length){ toast("Photo posts go to friends only. Remove the photos to post to everyone."); return; }
         if (k === "everyone" && advice) advice = false;
-        scope = k === "friends" ? "friends" : far; paintWho(); save();
+        scope = k === "everyone" ? far : k; paintWho(); save();
+        if (k === "close" && closeCount == null) ctx.backend.rpc("my_close_friends", {}, true).then(l => { closeCount = (l || []).length; paintWho(); }).catch(() => {});
       };
       who.append(b);
     }
@@ -133,7 +137,7 @@ export function compose(ctx, after, scope = "world"){
       b.onclick = () => { far = scope = k; paintWho(); save(); };
       farRow.append(b);
     }
-    adv.onclick = () => { advice = !advice; if (advice) scope = "friends"; paintWho(); save(); };
+    adv.onclick = () => { advice = !advice; if (advice && !toFriends(scope)) scope = "friends"; paintWho(); save(); };
 
     const t = el("textarea", "cp-text"); t.maxLength = 200; t.rows = 3; t.setAttribute("aria-label", "Your question");
     const count = el("span", "cp-count", "0/200");
@@ -194,7 +198,7 @@ export function compose(ctx, after, scope = "world"){
         const { compressPhoto } = await import("./friends-data.js");
         for (const f of files){ try{ pics.push(await compressPhoto(f, 1080)); }catch{ toast("That photo didn't open. Try another."); } }
       }finally{ add.classList.remove("is-busy"); }
-      if (pics.length) scope = "friends";
+      if (pics.length && !toFriends(scope)) scope = "friends";
       paintPics();
     };
 
@@ -219,7 +223,7 @@ export function compose(ctx, after, scope = "world"){
       busy = true; go.disabled = true; go.textContent = "Posting…";
       try{
         const p = myPlace();
-        await ctx.backend.rpc("create_post_v2", { body: text, scope: photo || advice ? "friends" : scope, cc: p.country || "XX", st: p.state || null, ci: p.city || null,
+        await ctx.backend.rpc("create_post_v2", { body: text, scope: (photo || advice) && !toFriends(scope) ? "friends" : scope, cc: p.country || "XX", st: p.state || null, ci: p.city || null,
           opts: filled.length ? filled : null, kind: advice ? "advice" : "post", pics: photo ? pics.map(x => x.b64) : null }, true);
         store.set(DRAFT_KEY, null);
         close(); toast(advice ? "Asked. Your friends answer in the comments." : "Posted."); if (after) after();

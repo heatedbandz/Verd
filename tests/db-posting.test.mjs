@@ -159,3 +159,66 @@ test('replies stay one level deep, and comments take flames', async () => {
   await denied(as('anon', null, `select public.like_comment(${top.id}, true)`), 'signed out');
   await denied(as('authenticated', b.id, 'select * from public.comment_likes'), 'read the likes table');
 });
+
+// ---------- Batch 5: close friends, a profile link, your posts, the monthly recap ----------
+test('close friends: picked from your friends, and only they see a close-friends post', async () => {
+  const a = await person('Ava'), b = await person('Ben'), c = await person('Cy'), d = await person('Dee');
+  await befriend(a, b); await befriend(a, c);
+  await refused(call(a.id, 'set_close_friend', [d.code, true]), /only friends/, 'a stranger');
+  assert.deepEqual(await call(a.id, 'set_close_friend', [b.code, true]), [b.code]);
+  assert.deepEqual(await call(a.id, 'my_close_friends'), [b.code]);
+  const { id } = await v2(a, 'Can I tell you something?', 'close');
+  assert.equal((await one('select scope from public.posts where id = $1', [id])).scope, 'close');
+  assert.ok(await find(b, id), 'a close friend sees it');
+  assert.equal(await find(c, id), undefined, 'another friend does not');
+  assert.equal(await find(d, id), undefined, 'a stranger does not');
+  assert.equal((await find(b, id)).code, a.code, 'and sees who posted it');
+  const adv = await v2(a, 'Should I move cities?', 'close', null, 'advice');
+  assert.ok(await find(b, adv.id), 'advice can go to close friends');
+  // Taken off the list, or no longer friends: they stop seeing it.
+  assert.deepEqual(await call(a.id, 'set_close_friend', [b.code, false]), []);
+  assert.equal(await find(b, id), undefined);
+  await call(a.id, 'set_close_friend', [b.code, true]);
+  await call(b.id, 'remove_friend', [a.code]);
+  assert.equal(await find(b, id), undefined, 'not friends anymore');
+  assert.deepEqual(await call(a.id, 'my_close_friends'), [], 'drops off the list');
+  await denied(as('authenticated', a.id, 'select * from public.close_friends'), 'read the table');
+  await denied(as('anon', null, 'select public.my_close_friends()'), 'signed out');
+});
+
+test('a profile link: an http(s) address, shown to you and to friends', async () => {
+  const a = await person('Ava'), b = await person('Ben');
+  await befriend(a, b);
+  await refused(call(a.id, 'set_profile_link', ['not a link']), /look like a link/, 'spaces');
+  await refused(call(a.id, 'set_profile_link', ['javascript:alert(1)']), /look like a link/, 'a script');
+  assert.deepEqual(await call(a.id, 'set_profile_link', ['ava.example.com/music']), { link: 'https://ava.example.com/music' });
+  assert.equal((await call(a.id, 'my_profile')).link, 'https://ava.example.com/music');
+  assert.equal((await call(b.id, 'friend_card', [a.code])).link, 'https://ava.example.com/music');
+  assert.deepEqual(await call(a.id, 'set_profile_link', ['']), { link: null });
+});
+
+test('my posts: only your own, newest first, with how they did', async () => {
+  const a = await person('Ava'), b = await person('Ben');
+  const one1 = await v2(a, 'First one here?', 'world');
+  const two = await v2(a, 'Best pizza topping?', 'world', ['Cheese', 'Ham', 'Corn']);
+  await call(b.id, 'vote_post', [two.id, 2, 'US', null, null]);
+  await call(b.id, 'like_post', [two.id, true, 'US', null, null]);
+  await call(b.id, 'create_comment', [two.id, 'Corn for sure', 'US', null, null, null]);
+  await v2(b, 'Not yours?', 'world');
+  const mine = await call(a.id, 'my_posts');
+  assert.deepEqual(mine.map(p => p.id), [two.id, one1.id]);
+  assert.deepEqual([mine[0].counts, mine[0].likes, mine[0].comments, mine[0].c], [[0, 0, 1, 0], 1, 1, 'Corn']);
+});
+
+test('the recap counts the last 30 days with each friend', async () => {
+  const a = await person('Ava'), b = await person('Ben');
+  await befriend(a, b);
+  for (const u of [a, b]) await admin(`update public.profiles set vote_visibility = 'friends' where id = $1`, [u.id]);
+  for (let k = 1; k <= 6; k++) {
+    await admin(`insert into public.votes (day, user_id, choice) values (verd_private.today() - $2::int, $1, 0) on conflict do nothing`, [a.id, k]);
+    await admin(`insert into public.votes (day, user_id, choice) values (verd_private.today() - $2::int, $1, $3) on conflict do nothing`, [b.id, k, k === 1 ? 1 : 0]);
+  }
+  const r = await call(a.id, 'friends_recap');
+  assert.deepEqual(r.month.map(x => [x.code, x.agree, x.of]), [[b.code, 5, 6]]);
+  assert.equal(r.month_answers, 6);
+});

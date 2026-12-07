@@ -90,6 +90,8 @@ export function normalizeLook(l = {}){
   const pick = (k, set) => { if (!(o[k] in set)) o[k] = DEFAULT_LOOK[k]; };
   pick("theme", THEMES); pick("accent", ACCENTS); pick("card", CARD_STYLES); pick("density", DENSITIES); pick("text", TEXT_SIZES);
   pick("landing", LANDINGS); pick("icon", APP_ICONS); pick("share", SHARE_STYLES);
+  // Since 2026-12-07 there's no card style or density to choose: everyone gets the default, text size stays.
+  o.card = DEFAULT_LOOK.card; o.density = DEFAULT_LOOK.density;
   if (!["world", "country", "state", "city"].includes(o.scope)) o.scope = "world";
   const known = EXTRAS.map(e => e[0]);
   o.extras = [...new Set([...(Array.isArray(o.extras) ? o.extras : []).filter(x => known.includes(x)), ...known])];

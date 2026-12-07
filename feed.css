@@ -136,3 +136,15 @@ html.q-done .tf-compose{border-top:0}
 .tf-cm-to{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-top:var(--space-2);color:var(--color-ink-muted);font-size:var(--font-size-sm)}
 .tf-cm-to[hidden]{display:none}
 .tf-edit-text{margin-top:0}
+
+/* Batch 5: people you may know, at the top of the Friends tab */
+.tf-suggest[hidden]{display:none}
+.tf-suggest{margin:0 0 var(--space-3)}
+.tf-suggest-h{margin:0 0 var(--space-2);font-size:var(--font-size-sm);font-weight:var(--font-weight-bold);color:var(--color-ink-muted)}
+.tf-suggest-row{display:flex;gap:var(--space-2);overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.tf-suggest-row::-webkit-scrollbar{display:none}
+.tf-sg{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;width:128px;padding:var(--space-3) var(--space-2);border:1px solid var(--color-line);border-radius:var(--radius-card);text-align:center}
+.tf-sg b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--font-size-sm)}
+.tf-sg small{color:var(--color-ink-faint);font-size:var(--font-size-xs)}
+.tf-sg-face{display:grid;place-items:center;width:48px;height:48px;margin-bottom:4px;border-radius:50%;background:var(--color-surface-2);font-size:22px}
+.tf-sg-add{min-height:34px;margin-top:var(--space-2);padding:0 var(--space-4);border-radius:var(--radius-pill)}

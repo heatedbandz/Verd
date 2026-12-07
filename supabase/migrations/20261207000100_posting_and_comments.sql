@@ -289,7 +289,7 @@ begin
            'mine', s.user_id is not distinct from uid,
            'status', case when s.user_id = uid then s.status end,
            'reason', case when s.user_id = uid then s.reason end,
-           'code', case when s.scope = 'friends' and s.user_id is distinct from uid
+           'code', case when s.scope in ('friends', 'close') and s.user_id is distinct from uid
                         then (select pr.code from public.profiles pr where pr.id = s.user_id) end,
            'my_vote', t.mine,
            'total', t.yes + t.no + t.c3 + t.c4,

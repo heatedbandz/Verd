@@ -144,10 +144,11 @@ const section = (title, sub, name) => (root, c) => {
   // Settings' own sections come first: these load once the page is on screen.
   whenShown(root, () => settingsJs().then(m => m.styled.then(() => m[name](body, c))).catch(() => body.append(el("p", "rw-p", "Couldn't load this. Check your connection."))));
 };
-registerSettingsSection({ id: "look", order: 45, flag: ON, render: section("Look", "Every theme and accent is free", "renderLook") });
-registerSettingsSection({ id: "avatar", order: 46, flag: ON, render: section("Avatar and profile", "What friends see next to your name", "renderAvatar") });
-registerSettingsSection({ id: "feel", order: 48, flag: ON, render: section("Feel", null, "renderFeel") });
-registerSettingsSection({ id: "notify", order: 49, flag: ON, render: section("Notifications", "One a day at most, unless you choose more", "renderNotify") });
+// Settings is a few rows (Batch 5, "too much at once"): Account, Notifications, Privacy and Theme up top; the rest
+// under More. Your avatar is on Me now, next to your photo.
+registerSettingsSection({ id: "notify", order: 7, flag: ON, render: section("Notifications", "One a day at most, unless you choose more", "renderNotify") });
+registerSettingsSection({ id: "look", order: 35, flag: ON, render: section("Theme", "A few themes, an accent and text size, all free", "renderLook") });
+registerSettingsSection({ id: "feel", order: 25, more: true, flag: ON, render: section("Feel", "Haptics and Predict the split", "renderFeel") });
 
 // ---------- The first-run tour ----------
 registerTourCard({ id: "friends", flag: ON, order: 4, title: "Friends", body: "Add your friends and see what they post in the Friends tab. Only your friends see what you post there." });

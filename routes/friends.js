@@ -23,12 +23,13 @@ import { facePhoto } from "../photos.js";
 const styled = loadCss(new URL("../friends.css", import.meta.url).href);
 import { flag } from "../flags.js";
 const ASKS = flag("FEATURE_ASKS");   // friends' asks are off (flags.js): Friends is the people you've added and your circles
-const TABS = ASKS ? [["asks", "Asks"], ["circles", "Circles"], ["people", "People"]] : [["people", "People"], ["circles", "Circles"]];
+// With asks off, circles had nothing left to do: Close friends takes their place (one list, posts only they see).
+const TABS = ASKS ? [["asks", "Asks"], ["circles", "Circles"], ["people", "People"]] : [["people", "People"], ["close", "Close friends"]];
 const EMOJIS = ["💚", "🏠", "🎓", "💼", "⚽", "🎮", "🎵", "✈️", "🍕", "🔥", "🌙", "⭐"];
 let root = null, ctx = null, F = null, S = null, offs = [], pending = new Set();
 
 export default {
-  async mount(r, c){ await styled; root = r; ctx = c; S = { tab: tabFromUrl(), feed: null, circles: null, people: null, recap: null, me: null, failed: false }; await start(); },
+  async mount(r, c){ await styled; root = r; ctx = c; S = { tab: tabFromUrl(), feed: null, circles: null, people: null, recap: null, close: null, me: null, failed: false }; await start(); },
   update(r, c){ ctx = c; const t = tabFromUrl(); if (t !== S.tab){ S.tab = t; draw(); } deepLinks(); },
   unmount(){ offs.forEach(f => f()); offs = []; root = null; }
 };
@@ -66,15 +67,16 @@ async function start(){
   try{ await ctx.backend.ensureSession(); }catch{ S.failed = "offline"; return draw(); }
   pending = new Set((await F.outbox.list()).map(x => x.body.t));
   metric("view_friends", { space: "friends" });
-  await Promise.all([loadFeed(), loadCircles(), loadPeople()]);
+  await Promise.all([loadFeed(), ASKS ? loadCircles() : loadClose(), loadPeople()]);
   F.flush();
   deepLinks();
-  F.recap().then(r => { S.recap = r; if (S.tab === "asks") draw(); }).catch(() => {});
+  F.recap().then(r => { S.recap = r; if (S.tab === "asks" || S.tab === "people") draw(); }).catch(() => {});
   ctx.backend.account().then(a => { S.me = a; }).catch(() => {});
 }
 async function loadFeed(){ try{ S.feed = await F.feed(); S.failed = false; }catch{ if (!S.feed) S.failed = "offline"; } draw(); }
 async function loadCircles(){ try{ S.circles = await F.circles(); }catch{} if (S.tab === "circles") draw(); }
-async function loadPeople(){ try{ S.people = await F.friends(); }catch{} if (S.tab === "people") draw(); }
+async function loadClose(){ try{ S.close = new Set(await F.closeFriends()); }catch{} if (S.tab === "close") draw(); }
+async function loadPeople(){ try{ S.people = await F.friends(); }catch{} if (S.tab === "people" || S.tab === "close") draw(); }
 function deepLinks(){
   if (!F) return;
   const q = new URLSearchParams(location.search), t = ctx.params && ctx.params[0];
@@ -89,7 +91,7 @@ function setTab(t){
   S.tab = t; const q = new URLSearchParams(location.search); if (t === TABS[0][0]) q.delete("tab"); else q.set("tab", t);
   history.replaceState(history.state, "", location.pathname + (q.toString() ? "?" + q : ""));
   draw();
-  if (t === "circles") loadCircles(); if (t === "people") loadPeople();
+  if (t === "circles") loadCircles(); if (t === "close"){ loadClose(); loadPeople(); } if (t === "people") loadPeople();
 }
 
 // ---------- The page ----------
@@ -118,6 +120,7 @@ function draw(){
   else if (S.failed === "offline" && !S.feed) panel.append(notice("Couldn't reach Verd", "Check your connection, then try again.", btn("Try again", "btn-primary", () => { S.failed = false; start(); })));
   else if (S.tab === "asks") asksPanel(panel);
   else if (S.tab === "circles") circlesPanel(panel);
+  else if (S.tab === "close") closePanel(panel);
   else peoplePanel(panel);
   root.replaceChildren(page);
   for (const [t, i] of picked){
@@ -539,6 +542,48 @@ function audience(d){
   return box;
 }
 
+// ---------- Close friends: one list, picked from your friends ----------
+// They're never asked or told. Posts to Close friends (the composer's second choice) reach only them.
+function closePanel(p){
+  const h = el("h2", "fx-h2", "Close friends"); h.append(el("small", "", "Posts to Close friends reach only them. Nobody is told they're on it."));
+  p.append(h);
+  const pe = S.people;
+  if (!pe || !S.close){ p.append(skeleton(2)); return; }
+  if (!pe.friends.length){ p.append(notice("Add friends first", "Close friends are picked from your friends.", btn("Find friends", "btn-primary", () => setTab("people")))); return; }
+  const list = el("div", "fx-card fx-list");
+  const sorted = [...pe.friends].sort((a, b) => (S.close.has(b.code) ? 1 : 0) - (S.close.has(a.code) ? 1 : 0));
+  for (const f of sorted){
+    const it = el("div", "fx-item"), on = S.close.has(f.code);
+    it.append(who(f, on ? "Close friend" : null));
+    const b = btn(on ? "Remove" : "Add", on ? "btn-ghost" : "btn-primary", async () => {
+      b.disabled = true;
+      try{ S.close = new Set(await F.setClose(f.code, !on)); draw(); }
+      catch(e){ b.disabled = false; toast(say(e)); }
+    });
+    b.setAttribute("aria-label", (on ? "Remove " : "Add ") + nameOf(f) + (on ? " from" : " to") + " close friends");
+    it.append(b); list.append(it);
+  }
+  p.append(el("p", "fx-p fx-note", S.close.size ? pluralize(S.close.size, "close friend", "close friends") + "." : "Nobody yet. Add the friends you'd tell first."), list);
+}
+
+// ---------- The monthly recap: who you agreed with most, last 30 days ----------
+function monthCard(r){
+  const c = el("section", "fx-card fx-recap"); c.setAttribute("aria-label", "Your month with friends");
+  c.append(el("span", "fx-tag", "Your month with friends"));
+  const top = r.month.slice(0, 3), w = el("div", "fx-week");
+  for (const p of top){ const row = el("div"); row.append(el("span", "", nameOf(p)), el("span", "", Math.round(100 * p.agree / p.of) + "% alike")); w.append(row); }
+  c.append(w, el("p", "fx-faint", pluralize(r.month_answers || 0, "answer", "answers") + " in the last 30 days."));
+  c.append(btn("Share", "btn-ghost", async () => {
+    const best = top[0];
+    const lines = [pluralize(r.month_answers || 0, "daily answer", "daily answers") + " this month"];
+    if (best) lines.unshift("My closest match agrees with me " + Math.round(100 * best.agree / best.of) + "% of the time");
+    const blob = await drawCard({ style: (store.get("look", {}) || {}).share || "theme", kicker: "Verd", title: "My month with friends", big: best ? Math.round(100 * best.agree / best.of) + "%" : "", lines, foot: "Names stay off this card" });
+    metric("share_tap", { what: "friends_month" });
+    await shareCard(blob, "friends-month.png");
+  }));
+  return c;
+}
+
 // ---------- The weekly recap ----------
 function recapCard(r){
   const c = el("section", "fx-card fx-recap"); c.setAttribute("aria-label", "Weekly Friends Recap");
@@ -703,8 +748,9 @@ function peoplePanel(p){
     c.onclick = () => friendsSheet(pe.friends);
     p.append(c, el("p", "fx-p fx-note", "Only your friends see what you post to Friends, and your answers."));
   } else p.append(el("h2", "fx-h2", "Friends"), el("p", "fx-p", "Nobody yet. Friends see each other's answers; strangers never do."));
+  if (S.recap && S.recap.month && S.recap.month.length) p.append(monthCard(S.recap));
   if (pe.suggestions && pe.suggestions.length){
-    const hs = el("h2", "fx-h2", "Friends of friends"); hs.append(el("small", "", "People who chose to show up here."));
+    const hs = el("h2", "fx-h2", "People you may know"); hs.append(el("small", "", "People who chose to show up here."));
     p.append(hs);
     const l = el("div", "fx-card fx-list"); for (const s of pe.suggestions) l.append(personRow(s, pluralize(s.mutual_friends || 0, "friend", "friends") + " in common")); p.append(l);
   }

@@ -27,8 +27,8 @@ async function draw(){
   // comes first; help, the rules, the legal pages and the editors' and moderators' tools sit under More, out of the way.
   const parts = [
     { order: 5, render: account, sub: () => acct && acct.real ? "Signed in" + (acct.username ? " as @" + acct.username : "") : "Sign in to keep your streak" },
-    { order: 10, render: place, sub: () => "Country, state and city" },
-    { order: 20, render: display, sub: () => "Calm mode and motion" },
+    { order: 10, render: place, more: true, sub: () => "Country, state and city" },
+    { order: 20, render: display, more: true, sub: () => "Calm mode and motion" },
     { order: 30, render: privacy, sub: () => "Who sees your picks" },
     { order: 40, render: help, more: true, sub: () => "About, contact, community rules, Hall of Fame, privacy policy, terms" },
     { order: 60, render: editors, more: true, sub: () => "Upcoming daily questions" },

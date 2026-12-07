@@ -954,6 +954,11 @@ const ADDED = {
       'edit_post(pid bigint, body text)', 'like_comment(cid bigint, liked boolean, cc text, st text, ci text)',
       'vote_post(pid bigint, choice integer, cc text, st text, ci text)']
   },
+  // Friends and profile (Batch 5): 20261208000100_friends_and_profile.sql. Signed in only.
+  profile: {
+    anon: [],
+    authenticated: ['my_close_friends()', 'my_posts()', 'set_close_friend(c text, on_ boolean)', 'set_profile_link(link text)']
+  },
   // Thread 2 (Debates, ranks and Top 10): 20261202100000_debates.sql. Reading the arena needs no account.
   thread2: {
     anon: ['debates_board(board text)', 'debates_feed(f text, lim integer)', 'debates_search(q text)', 'get_debate(did bigint)',

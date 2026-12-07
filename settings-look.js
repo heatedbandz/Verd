@@ -1,5 +1,5 @@
-// Settings, with Thread 3 on: the look (theme, accent, cards, density, text size, share cards, app icon), your avatar
-// and profile (profile accent), the feel (haptics, Predict), and notifications. Since 2026-12-07 nothing here is earned:
+// Settings, with Thread 3 on: the theme (a few themes, accent, text size), your avatar (opened from Me since
+// Batch 5), the feel (haptics, Predict), and notifications. Since 2026-12-07 nothing here is earned:
 // every theme, accent and avatar piece is open. Calm mode and Reduce motion are in Display, above these (Thread 1). Each is a Settings section (router.js registerSettingsSection);
 // this file loads the first time Settings opens.
 //
@@ -8,8 +8,7 @@
 // starts with your look. Everything is earned by playing; nothing is for sale.
 import { loadCss } from "./load-css.js";
 import { el, icon, toast, store } from "./util.js";
-import { THEMES, ACCENTS, accentCheck, CARD_STYLES, DENSITIES, TEXT_SIZES, SHARE_STYLES, APP_ICONS, LANDINGS, EXTRAS as HOME_EXTRAS,
-  modeOf, shareStyleFor } from "./theme.js";
+import { THEMES, ACCENTS, accentCheck, TEXT_SIZES, LANDINGS, EXTRAS as HOME_EXTRAS, modeOf } from "./theme.js";
 import { SHAPES, COLORS, EYES, MOUTHS, EXTRAS, LOCKS, partOpen, normalizeAvatar, avatarSvg, pieceOpen } from "./avatar.js";
 import { CATEGORIES, normalize as normalizeNotify, CAP_MAX } from "./notify.js";
 import { stats } from "./me-rewards.js";
@@ -38,42 +37,38 @@ const toggle = (title, sub, checked, on, disabled) => {
 const levelOf = () => 999;
 const badgesOf = () => Object.values(EXTRAS).map(x => x.badge).filter(Boolean);
 
-// ---------- Look ----------
+// ---------- Theme ----------
+// A few themes, all free, an accent, and text size. (Card style, density, share card style and app icon went in
+// Batch 5: too much at once.) Someone already on another theme keeps it, and sees it in the list.
+export const FEW_THEMES = ["midnight", "black", "navy", "light"];
 export async function renderLook(root, ctx){
-  const s = await stats(ctx), level = levelOf(s), badges = badgesOf(s);
   const draw = () => {
     const l = localLook(), box = el("div", "st-group");
-    // Themes, with the ones still to earn showing the level that opens them.
     const sw = el("div", "st-swatches");
-    for (const [id, t] of Object.entries(THEMES)){
-      const locked = t.level && level < t.level, b = el("button", "st-theme"); b.type = "button";
+    for (const id of [...FEW_THEMES, ...(FEW_THEMES.includes(l.theme) ? [] : [l.theme])]){
+      const t = THEMES[id]; if (!t) continue;
+      const b = el("button", "st-theme"); b.type = "button";
       const prev = el("i"); const tk = t.tokens || {}, base = t.base || {};
-      prev.style.background = "linear-gradient(135deg," + (tk.bg || base.bg || "#07101f") + "," + (tk["surface-2"] || base["surface-2"] || "#172a52") + ")";
-      b.append(prev, el("span", "", t.name), el("small", "", locked ? "Level " + t.level : t.mode === "light" ? "Light" : "Dark"));
-      b.setAttribute("aria-pressed", String(l.theme === id)); b.disabled = !!locked;
+      prev.style.background = "linear-gradient(135deg," + (tk.bg || base.bg || "#000000") + "," + (tk["surface-2"] || base["surface-2"] || "#1a1a1c") + ")";
+      b.append(prev, el("span", "", t.name), el("small", "", t.mode === "light" ? "Light" : "Dark"));
+      b.setAttribute("aria-pressed", String(l.theme === id));
       b.onclick = () => { const a = accentCheck(l.accent, id); setLook(ctx, { theme: id }); if (!a.ok) toast(ACCENTS[l.accent].name + " is too hard to read on " + t.name + ", so it's mint for now."); draw2(); };
       sw.append(b);
     }
     // Accents: refused on the themes they can't be read on, with why.
     const dots = el("div", "st-dots");
     for (const [id, a] of Object.entries(ACCENTS)){
-      const chk = accentCheck(id, l.theme), locked = a.level && level < a.level;
+      const chk = accentCheck(id, l.theme);
       const b = el("button", "st-dot"); b.type = "button"; b.style.background = a[modeOf(l.theme)];
-      b.setAttribute("aria-pressed", String(l.accent === id)); b.disabled = !chk.ok || !!locked;
-      b.setAttribute("aria-label", a.name + (locked ? ", opens at level " + a.level : !chk.ok ? ", " + chk.why[0].toLowerCase() + chk.why.slice(1) : ""));
-      b.title = locked ? "Level " + a.level : chk.ok ? a.name : chk.why;
+      b.setAttribute("aria-pressed", String(l.accent === id)); b.disabled = !chk.ok;
+      b.setAttribute("aria-label", a.name + (!chk.ok ? ", " + chk.why[0].toLowerCase() + chk.why.slice(1) : ""));
+      b.title = chk.ok ? a.name : chk.why;
       if (l.accent === id) b.innerHTML = icon("check");
       b.onclick = () => { setLook(ctx, { accent: id }); draw2(); };
       dots.append(b);
     }
-    const refused = Object.entries(ACCENTS).filter(([id]) => !accentCheck(id, l.theme).ok).map(([, a]) => a.name);
-    box.append(group("Theme", sw),
-      group("Accent", dots, refused.length ? el("p", "rw-faint", refused.join(", ") + (refused.length === 1 ? " is" : " are") + " too hard to read on " + THEMES[l.theme].name + ".") : null),
-      group("Cards", seg(Object.entries(CARD_STYLES).map(([k, v]) => [k, v]), l.card, v => setLook(ctx, { card: v }))),
-      group("Density", seg(Object.entries(DENSITIES).map(([k, v]) => [k, v]), l.density, v => setLook(ctx, { density: v }))),
-      group("Text size", seg(Object.entries(TEXT_SIZES).map(([k, v]) => [k, v[0]]), l.text, v => setLook(ctx, { text: v }))),
-      group("Share cards", seg(Object.entries(SHARE_STYLES).map(([k, v]) => [k, v.level && level < v.level ? v.name + " · Level " + v.level : v.name, !!(v.level && level < v.level), v.level ? "Opens at level " + v.level : ""]), shareStyleFor(l.share, level), v => setLook(ctx, { share: v }))),
-      group("App icon", seg(Object.entries(APP_ICONS).map(([k, v]) => [k, v]), l.icon, v => { setLook(ctx, { icon: v }); toast("The tab shows it now. Your home screen shows it the next time you add Verd there."); })));
+    box.append(group("Theme", sw), group("Accent", dots),
+      group("Text size", seg(Object.entries(TEXT_SIZES).map(([k, v]) => [k, v[0]]), l.text, v => setLook(ctx, { text: v }))));
     return box;
   };
   const draw2 = () => root.replaceChildren(draw());

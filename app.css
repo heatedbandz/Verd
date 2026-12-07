@@ -263,6 +263,20 @@ html.calm .chip-streak{display:none !important}
 .prof .prof-name{margin:0;font-size:var(--font-size-xl);font-weight:var(--font-weight-heavy);letter-spacing:var(--tracking-tight);overflow-wrap:anywhere}
 .prof .prof-sub{margin:var(--space-1) 0 0;color:var(--color-ink-muted);font-size:var(--font-size-md)}
 .prof .prof-bio{margin:var(--space-2) 0 0;color:var(--color-ink);font-size:var(--font-size-md)}
+.prof .prof-link{display:inline-block;margin-top:2px;color:var(--color-accent-ink,var(--color-accent));font-size:var(--font-size-md);font-weight:var(--font-weight-medium);overflow-wrap:anywhere}
+/* Your posts on Me: a grid of small squares, newest first (Batch 5) */
+.me-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:var(--space-3)}
+.me-tile{display:flex;flex-direction:column;justify-content:space-between;gap:var(--space-1);aspect-ratio:1;min-width:0;padding:var(--space-2);border:0;border-radius:var(--radius-md,10px);
+  background:var(--color-surface-2);color:var(--color-ink);font:inherit;text-align:left;cursor:pointer;overflow:hidden}
+.me-tile.is-advice{background:var(--color-accent-tint)}
+.me-tile-q{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;font-size:var(--font-size-sm);font-weight:var(--font-weight-medium);line-height:1.25;overflow-wrap:anywhere}
+.me-tile-m{display:flex;align-items:center;gap:4px;color:var(--color-ink-faint);font-size:var(--font-size-xs)}
+.me-tile-m .i{width:14px;height:14px}
+.me-tile:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
+.me-post-q{margin:0 0 var(--space-3);font-size:var(--font-size-lg);font-weight:var(--font-weight-medium)}
+.me-post-r{list-style:none;margin:0 0 var(--space-3);padding:0}
+.me-post-r li{display:flex;justify-content:space-between;padding:var(--space-1) 0;border-top:1px solid var(--color-line)}
+.btn-danger-text{color:var(--color-danger)}
 .ring{display:flex;align-items:center;gap:var(--space-4)}
 .ring svg{flex:none;width:84px;height:84px;transform:rotate(-90deg)}
 .ring circle{fill:none;stroke-width:9}

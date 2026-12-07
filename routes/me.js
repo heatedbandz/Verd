@@ -45,6 +45,7 @@ async function draw(){
     { order: 10, render: profile },
     ...(mine ? [{ order: 20, render: opinionType }, { order: 30, render: numbers }] : []),
     { order: 35, render: week },
+    { order: 38, render: postsGrid },
     { order: 40, render: friendsSection },
     ...sectionsFor("me")
   ].sort((x, y) => x.order - y.order);
@@ -69,8 +70,9 @@ function profile(sec){
   if (real && acct.code) facePhoto(face, acct.code, b);
   const t = el("div", "prof-t");
   t.append(el("p", "prof-name", real && acct.username ? "@" + acct.username : real ? "Signed in" : "Guest"));
-  t.append(el("p", "prof-sub", real ? (acct.title && TITLES[acct.title] ? TITLES[acct.title] + " · " : "") + "Signed in with Google" : b.mode === "live" ? "Playing as a guest" : "On this browser"));
+  t.append(el("p", "prof-sub", real ? "Signed in with Google" : b.mode === "live" ? "Playing as a guest" : "On this browser"));
   if (real && acct.bio) t.append(el("p", "prof-bio", acct.bio));
+  if (real && acct.link){ const a = el("a", "prof-link", acct.link.replace(/^https?:\/\//, "").replace(/\/$/, "")); a.href = acct.link; a.target = "_blank"; a.rel = "noopener nofollow ugc"; t.append(a); }
   top.append(face, t); sec.append(top);
   // How many friends, as a number; tapping it shows the whole list.
   if (real && ctx.flag("FEATURE_FRIENDS")){
@@ -99,40 +101,93 @@ function profile(sec){
     return;
   }
   if (real){
-    const row = el("div", "row-actions prof-acts"), edit = el("button", "btn btn-ghost", "Name and emoji"), prof = el("button", "btn btn-ghost", acct.bio ? "Bio and title" : "Add a bio");
-    edit.type = prof.type = "button";
-    edit.onclick = () => import("../signin.js").then(m => m.nameSheet(ctx, acct));
-    prof.onclick = () => editProfile();
-    // A profile photo: only you and your friends ever see it.
+    // Photo first (only you and your friends see it); the avatar builder is the backup for anyone who'd rather not.
+    const row = el("div", "row-actions prof-acts");
     const file = el("input"); file.type = "file"; file.accept = "image/*"; file.hidden = true; file.id = "mePhoto";
-    const ph = el("label", "btn btn-ghost", "Photo"); ph.htmlFor = file.id; ph.tabIndex = 0; ph.setAttribute("role", "button");
+    const ph = el("label", "btn btn-primary"); ph.htmlFor = file.id; ph.tabIndex = 0; ph.setAttribute("role", "button");
+    ph.textContent = face.classList.contains("has-photo") ? "Change photo" : "Add a photo";
     ph.onkeydown = e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); file.click(); } };
     file.onchange = async () => {
       const f0 = file.files[0]; file.value = ""; if (!f0) return;
       try{
         const url = await setMyPhoto(b, acct.code, f0);
-        const img = el("img"); img.alt = ""; img.src = url; face.classList.add("has-photo"); face.replaceChildren(img);
+        const img = el("img"); img.alt = ""; img.src = url; face.classList.add("has-photo"); face.replaceChildren(img); ph.textContent = "Change photo";
         toast("Photo saved. Only your friends see it.");
       }catch(e){ const m = (e && e.message) || ""; toast(/13 and older/.test(m) ? "Profile photos are for 13 and older." : /age needed/.test(m) ? "Add your birthday in Settings first." : "That photo didn't work. Try another."); }
     };
-    row.append(edit, prof, ph, file); sec.append(row);
+    const prof = el("button", "btn btn-ghost", acct.bio || acct.link ? "Edit bio and link" : "Add a bio and link");
+    const more = el("button", "btn btn-ghost", "More");
+    prof.type = more.type = "button";
+    prof.onclick = () => editProfile();
+    more.onclick = () => ctx.menu("Profile", [
+      { label: "Name and emoji", sub: "Your @name and the emoji friends see", icon: "user", run: () => import("../signin.js").then(m => m.nameSheet(ctx, acct)) },
+      ctx.flag("FEATURE_FRIENDS") && { label: "Avatar", sub: "Make one instead of a photo", icon: "style", run: avatarSheet }
+    ]);
+    row.append(ph, file, prof, more); sec.append(row);
   }
 }
+function avatarSheet(){
+  import("../settings-look.js").then(m => m.styled.then(() => ctx.openSheet({ title: "Avatar", sub: "Shown next to your name when you have no photo.", build(body){
+    const box = el("div"); body.append(box); m.renderAvatar(box, ctx);
+  } }))).catch(() => toast("Couldn't open that. Check your connection."));
+}
 function editProfile(){
-  ctx.openSheet({ title: "Bio and title", sub: "Shown with your @name to friends.", build(body, close){
+  ctx.openSheet({ title: "Bio and link", sub: "Only your friends see them, with your @name.", build(body, close){
     const bf = el("label", "field"), bio = el("textarea", "input"); bio.maxLength = 120; bio.rows = 2; bio.value = acct.bio || ""; bio.placeholder = "A line about you (up to 120 characters)";
     bf.append(el("span", "field-l", "Bio"), bio);
-    const tf = el("label", "field"), title = el("select", "input"); title.add(new Option("No title", ""));
-    for (const [k, v] of Object.entries(TITLES)) title.add(new Option(v, k));
-    title.value = acct.title || ""; tf.append(el("span", "field-l", "Title"), title);
+    const lf = el("label", "field"), link = el("input", "input"); link.type = "url"; link.maxLength = 100; link.value = acct.link || ""; link.placeholder = "yourlink.com"; link.autocapitalize = "off";
+    lf.append(el("span", "field-l", "One link"), link);
     const err = el("p", "err"), go = el("button", "btn btn-primary btn-wide", "Save"); err.hidden = true; go.type = "button";
     go.onclick = async () => {
       go.disabled = true; err.hidden = true;
-      try{ await ctx.backend.setProfile(bio.value.trim(), title.value); await ctx.account(true); close(); toast("Saved."); draw(); }
-      catch(e){ go.disabled = false; err.hidden = false; err.textContent = /blocked|friendly/.test((e && e.message) || "") ? "Keep it friendly: no slurs, contact details, links or threats." : /title/.test((e && e.message) || "") ? "That title isn't yours yet." : "Couldn't save. Check your connection."; }
+      try{
+        await ctx.backend.setProfile(bio.value.trim(), null);
+        if ((link.value.trim() || "") !== (acct.link || "")) await ctx.backend.rpc("set_profile_link", { link: link.value.trim() }, true);
+        await ctx.account(true); close(); toast("Saved."); draw();
+      }catch(e){
+        go.disabled = false; err.hidden = false; const m = (e && e.message) || "";
+        err.textContent = /look like a link/.test(m) ? "That doesn't look like a link. Try something like yourname.com." : /blocked|friendly/.test(m) ? "Keep it friendly: no slurs, contact details, links or threats." : "Couldn't save. Check your connection.";
+      }
     };
-    body.append(bf, tf, err, go);
+    body.append(bf, lf, err, go);
   } });
+}
+
+// ---------- Your posts: a grid, newest first ----------
+async function postsGrid(sec){
+  if (!(acct && acct.real) || ctx.backend.mode !== "live") return false;
+  let list = null;
+  try{ list = await ctx.backend.rpc("my_posts", {}, true); }catch{ return false; }
+  if (!list || !list.length) return false;
+  const h = el("h2", "", "Your posts"); sec.append(h);
+  const grid = el("div", "me-grid");
+  const { postAnswers, postCounts, shares: pcts } = await import("../core.js");
+  for (const p of list){
+    const tile = el("button", "me-tile" + (p.photos ? " has-photo" : "") + (p.kind === "advice" ? " is-advice" : "")); tile.type = "button";
+    const k = postCounts(p), total = k.reduce((s, x) => s + x, 0);
+    tile.append(el("span", "me-tile-q", p.body));
+    const meta = el("span", "me-tile-m");
+    if (p.photos) meta.insertAdjacentHTML("beforeend", icon("photo"));
+    meta.append(el("span", "", p.kind === "advice" ? pluralize(p.comments, "reply", "replies") : pluralize(total, "answer", "answers")));
+    tile.append(meta);
+    tile.setAttribute("aria-label", p.body + ". " + meta.textContent);
+    tile.onclick = () => ctx.openSheet({ title: p.kind === "advice" ? "Your advice post" : "Your post", build(body, close){
+      body.append(el("p", "me-post-q", p.body));
+      const labels = postAnswers(p), pc = pcts(k);
+      if (labels.length && total){ const ul = el("ul", "me-post-r"); labels.forEach((l, i) => { const li = el("li"); li.append(el("span", "", l), el("b", "", pc[i] + "%")); ul.append(li); }); body.append(ul); }
+      const where = { friends: "Friends", close: "Close friends", world: "World", country: "Your country", state: "Near me", city: "Near me" }[p.scope] || "";
+      body.append(el("p", "note", [where, pluralize(total, "answer", "answers"), pluralize(p.likes || 0, "flame", "flames"), pluralize(p.comments || 0, "comment", "comments")].filter(Boolean).join(" · ")));
+      const del = el("button", "btn btn-ghost btn-danger-text", "Delete post"); del.type = "button";
+      del.onclick = async () => {
+        const { confirmSheet } = await import("../sheet.js");
+        if (!(await confirmSheet({ title: "Delete this post?", body: "It's gone for everyone, with its answers and comments.", yes: "Delete", danger: true }))) return;
+        try{ await ctx.backend.rpc("delete_mine", { what: "post", iid: p.id }, true); close(); tile.remove(); toast("Deleted."); }catch{ toast("Couldn't delete it. Try again."); }
+      };
+      body.append(del);
+    } });
+    grid.append(tile);
+  }
+  sec.append(grid);
 }
 
 // ---------- Your opinion type: unlocks after 3 answers with a known split ----------

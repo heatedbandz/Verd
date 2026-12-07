@@ -206,13 +206,13 @@ test('the accent picker refuses a colour that fails 4.5:1 on the chosen theme, a
   }
 });
 
-test('the look keeps only known values, sets tokens for card style, density and text size, and leaves calm and motion to Display', () => {
+test('the look keeps only known values, sets text size, keeps everyone on the default card style and density, and leaves calm and motion to Display', () => {
   const l = normalizeLook({ theme: 'nope', card: 'outline', text: 'xl', density: 'compact', motion: 'reduced', extras: ['queue', 'bogus'], counts: 'x' });
   assert.equal(l.theme, 'midnight'); assert.equal(l.counts, undefined); assert.equal(l.motion, undefined);
   assert.deepEqual(l.extras, ['queue', 'yesterday', 'archive']);
   const t = tokensFor(l);
-  assert.equal(t.attrs['data-card'], 'outline'); assert.equal(t.vars['--color-card'], 'transparent');
-  assert.equal(t.vars['--density'], '0.84'); assert.equal(t.vars['--text-scale'], '1.25');
+  assert.equal(l.card, 'glass', 'no card style to choose since 2026-12-07'); assert.equal(l.density, 'comfy', 'nor density');
+  assert.equal(t.attrs['data-card'], 'glass'); assert.equal(t.vars['--text-scale'], '1.25');
   assert.deepEqual(t.classes, {}, 'a look never turns calm mode or reduce motion on or off');
   const def = tokensFor(DEFAULT_LOOK);
   assert.equal(def.vars['--color-bg'], undefined, 'Midnight is tokens.css as it is');

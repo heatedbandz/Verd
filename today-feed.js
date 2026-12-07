@@ -16,7 +16,7 @@ import { postAnswers, postCounts, pickIndex, shares, canEdit } from "./core.js";
 const styled = loadCss(new URL("./feed.css", import.meta.url).href);
 const STEP = 8;   // cards added at a time as you near the end
 const TAB = { friends: "your friends", world: "the world", country: "your country", state: "people near you" };
-const SEES = { friends: ["friends"], world: ["world"], country: ["country", "state", "city"], state: ["state", "city"], city: ["city"] };
+const SEES = { friends: ["friends", "close"], world: ["world"], country: ["country", "state", "city"], state: ["state", "city"], city: ["city"] };
 let ctx = null, box = null, data = null, loadedAt = 0, io = null, started = false, drawn = null;
 
 const live = () => ctx && ctx.backend && ctx.backend.mode === "live";
@@ -154,6 +154,7 @@ function draw(){
   const local = scope === "country" || scope === "state" || scope === "city";
   if (local && !placeSet()){ list.append(emptyCard("See what people near you are saying", "Add your country, state and city, and this tab fills with posts from there.", link("/settings#place", "btn btn-primary", "Set my place"))); return; }
   if (scope === "friends" && !signedIn()){ list.append(emptyCard("Your friends, in one feed", "Sign in, add your friends, and what they post shows up here.", btn("btn btn-primary", "Sign in", () => ctx.signIn && ctx.signIn("friends")))); return; }
+  if (scope === "friends") list.append(suggestStrip());
   const items = itemsFor(scope);
   if (!items.length){
     list.append(scope === "friends"
@@ -173,6 +174,34 @@ function draw(){
     io.observe(more);
   } else while (shown < items.length) add();
   metric("feed_shown", { scope, n: items.length });
+}
+
+// People you may know (friends of 2 or more of your friends who chose to show up), at the top of the Friends tab.
+// Fetched once a visit; it stays out of the way when there's nobody to suggest.
+let suggest = null;
+function suggestStrip(){
+  const w = el("section", "tf-suggest"); w.hidden = true; w.setAttribute("aria-label", "People you may know");
+  const fill = list => {
+    const fresh = (list || []).filter(x => !x.added).slice(0, 8);
+    if (!fresh.length){ w.hidden = true; return; }
+    const row = el("div", "tf-suggest-row");
+    for (const x of fresh){
+      const c = el("div", "tf-sg"), name = x.username ? "@" + x.username : "Someone";
+      const f = el("span", "tf-sg-face", (x.avatar || name.replace(/^@/, "").slice(0, 1).toUpperCase())); f.setAttribute("aria-hidden", "true");
+      c.append(f, el("b", "", name), el("small", "", pluralize(x.mutual_friends || 0, "friend", "friends") + " in common"));
+      const add = btn("btn btn-primary tf-sg-add", "Add", async () => {
+        add.disabled = true;
+        try{ await ctx.backend.rpc("add_friend", { c: x.code }, true); x.added = true; add.textContent = "Sent"; add.setAttribute("aria-label", "Request sent to " + name); metric("suggest_add"); }
+        catch{ add.disabled = false; toast("Couldn't add them. Try again."); }
+      });
+      add.setAttribute("aria-label", "Add " + name);
+      c.append(add); row.append(c);
+    }
+    w.replaceChildren(el("h3", "tf-suggest-h", "People you may know"), row); w.hidden = false;
+  };
+  if (suggest) fill(suggest);
+  else ctx.backend.rpc("my_friends", {}, true).then(r => { suggest = (r && r.suggestions) || []; fill(suggest); }).catch(() => {});
+  return w;
 }
 
 function doneLine(){
@@ -208,7 +237,7 @@ function postCard(p){
   const c = el("article", "tf-card tf-post" + (p.kind === "advice" ? " tf-advice" : ""));
   const shots = n(p.photos), labels = postAnswers(p);
   const kick = el("div", "tf-kick");
-  kick.append(el("b", "", p.scope === "friends" ? "Friends" : p.scope === "world" ? "World" : placeLabel(p.scope)), el("span", "", ago(p.t)));
+  kick.append(el("b", "", p.scope === "friends" ? "Friends" : p.scope === "close" ? "Close friends" : p.scope === "world" ? "World" : placeLabel(p.scope)), el("span", "", ago(p.t)));
   if (p.kind === "advice") kick.append(el("span", "tf-tag", "Advice"));
   if (p.edited) kick.append(el("span", "tf-edited", "edited"));
   if (p.mine) kick.append(el("span", "tf-tag", p.status && p.status !== "approved" ? (p.status === "pending" ? "Yours · waiting for review" : "Yours · " + p.status) : "Yours"));
