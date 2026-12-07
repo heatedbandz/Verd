@@ -141,11 +141,6 @@ function asksPanel(p){
     p.append(notice("Ask the people who know you", "Friends see your asks, nobody else. Add a friend to start: send your invite link, or find them by @name.",
       btn("Add friends", "btn-primary", () => setTab("people"))));
   }
-  if (f.nudges.length){
-    const row = el("div", "fx-nudges");
-    for (const n of f.nudges){ const c = el("span", "fx-nudge"); c.append(face(n, "sm"), document.createTextNode(nameOf(n) + " wants your take")); row.append(c); }
-    p.append(row);
-  }
   const h = el("h2", "fx-h2", "Friends are waiting on you");
   if (f.waiting.length){ const n = el("span", "fx-count", String(f.waiting.length)); n.setAttribute("aria-label", f.waiting.length + " waiting"); h.append(" ", n); }
   p.append(h);
@@ -591,7 +586,7 @@ function circlesPanel(p){
   for (const x of c.mine){
     const b = el("button", "fx-item"); b.type = "button";
     b.append(circleBadge(x, pluralize(x.count, "person", "people")));
-    const side = el("div", "fx-side"); side.append(streakTag(x.streak), iconEl("right")); b.append(side);
+    const side = el("div", "fx-side"); side.append(iconEl("right")); b.append(side);
     b.onclick = () => circleSheet(x);
     list.append(b);
   }
@@ -601,7 +596,7 @@ function circlesPanel(p){
     const l2 = el("div", "fx-card fx-list");
     for (const x of c.member_of){
       const row = el("div", "fx-item"); row.append(circleBadge(x, nameOf(x.owner) + "'s circle"));
-      const side = el("div", "fx-side"); side.append(streakTag(x.streak));
+      const side = el("div", "fx-side");
       side.append(btn("More", "btn-ghost", () => menu(x.name, [
         { label: x.notify ? "Mute asks from this circle" : "Unmute this circle", icon: "info", run: async () => { await F.circleNotify(x.id, !x.notify).catch(e => toast(say(e))); loadCircles(); } },
         { label: "Leave circle", icon: "close", danger: true, run: async () => { await F.leaveCircle(x.id).catch(e => toast(say(e))); toast("You left " + x.name + "."); loadCircles(); } }])));
@@ -615,16 +610,10 @@ function circleBadge(x, sub){
   e.append(el("i", "fx-swatch fx-c" + (x.color || 0))); e.setAttribute("aria-hidden", "true");
   const t = el("div"); t.append(el("b", "", x.name), el("small", "", sub)); w.append(e, t); return w;
 }
-// Circle and pair streaks: days in a row everyone answered. Never a guilt word: a gap is "resting".
-function streakTag(n){
-  const s = el("span", "fx-streak" + (n ? "" : " resting"));
-  if (n){ s.innerHTML = icon("flame"); s.append(n + "-day streak"); } else s.textContent = "Streak resting";
-  return s;
-}
 function circleSheet(x){
   openSheet({ title: x.name, build(body, close){
     const friends = ((S.people && S.people.friends) || []);
-    body.append(circleBadge(x, pluralize(x.count, "person", "people") + (x.streak ? " · " + x.streak + "-day streak" : " · Your streak is resting")));
+    body.append(circleBadge(x, pluralize(x.count, "person", "people")));
     const list = el("div", "fx-list");
     for (const m of x.members){
       const row = el("div", "fx-item"); row.append(who(m, m.status === "invited" ? "Invited, hasn't said yes yet" : "In the circle"));
@@ -806,32 +795,18 @@ async function blockedSheet(){
   } });
 }
 
-// A friend's card: how often you agree (once you share enough days), Twin or Opposite, your streak together, their
-// Advisor stat and level. Nudge, ask them for advice, mute, remove, block or report, each one tap.
+// A friend's card: one line on how often you agree (once you share enough days). Since 2026-12-07 there's no Twin or
+// Opposite, shared streak, Advisor count, level or Nudge. Mute, remove, block or report, each one tap.
 async function friendCard(f){
   let c = null; try{ c = await F.card(f.code); }catch{}
   if (!c){ toast("Couldn't open their card."); return; }
-  const r = S.recap || {};
   openSheet({ title: nameOf(c), build(body, close){
     const top = el("div", "fx-profile"); top.append(face(c, "lg"), el("h3", "", nameOf(c)));
     if (c.username) top.append(el("p", "fx-faint", "@" + c.username));
-    if (c.title) top.append(el("p", "fx-title", c.title.replace(/_/g, " ").replace(/^./, s => s.toUpperCase())));
-    if (r.twin && r.twin.code === c.code) top.append(el("span", "fx-tag", "Your Twin"));
-    else if (r.opposite && r.opposite.code === c.code) top.append(el("span", "fx-tag", "Your Opposite"));
     if (c.bio) top.append(el("p", "fx-p", c.bio));
-    const stats = el("div", "fx-stats");
-    const st = (b, s) => { const x = el("div", "fx-stat"); x.append(el("b", "", b), el("small", "", s)); stats.append(x); };
-    st(c.agree != null && c.shared ? Math.round(100 * c.agree / c.shared) + "%" : "–", c.agree != null ? "alike, " + c.shared + " days" : "alike (after 3 days together)");
-    st(c.pair_streak ? String(c.pair_streak) : "–", c.pair_streak ? "day streak together" : "Your streak is resting");
-    st(String(c.advisor || 0), "Advisor");
-    st("Lv " + (c.level || 1), "Level");
-    top.append(stats); body.append(top);
+    top.append(el("p", "fx-agree", c.agree != null && c.shared ? "You agree " + Math.round(100 * c.agree / c.shared) + "% of the time" : "After 3 days of answering, you'll see how often you agree."));
+    body.append(top);
     const t = el("div", "fx-tools");
-    const nudge = btn(c.nudged ? "Nudged today" : "Nudge", "btn-primary", async () => {
-      try{ const r2 = await F.nudge(c.code); toast(r2 === "already" ? "One nudge a day each. Try again tomorrow." : "Nudged. They'll see you want their take."); nudge.disabled = true; nudge.textContent = "Nudged today"; }catch(e){ toast(say(e)); }
-    });
-    nudge.disabled = !!c.nudged;
-    t.append(nudge, btn("Ask for advice", "btn-ghost", () => { close(true); compose({ kind: "advice", askOf: c.code }); }));
     t.append(btn(c.muted ? "Unmute" : "Mute", "btn-ghost", async () => { try{ await F.mute(c.code, !c.muted); toast(c.muted ? "Unmuted." : "Muted. Their asks wait at the end and nothing from them pings you."); close(); }catch(e){ toast(say(e)); } }));
     t.append(btn("More", "btn-ghost", () => menu(nameOf(c), [
       { label: "Remove friend", icon: "close", run: async () => { if (await confirmSheet({ title: "Remove " + nameOf(c) + "?", body: "You stop seeing each other's answers and asks.", yes: "Remove", danger: true })){ await F.removeFriend(c.code).catch(e => toast(say(e))); loadPeople(); loadFeed(); } } },

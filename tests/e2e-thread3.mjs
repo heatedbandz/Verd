@@ -7,7 +7,7 @@
 //   A circle, a friend who says yes to it, and an invite link that makes a new friend
 //   The five kinds of ask, each answered by a friend from their Friends page
 //   A guest answers by link with no account, sees the verdict, and is invited to join once
-//   Most helpful counts toward the friend's Advisor stat, on their Me page too, and tells them under For you
+//   Most helpful counts toward the friend's Advisor stat and tells them under For you
 //   An ask that runs out of time closes, leaves the waiting list, and its link stops opening
 //   A theme change applies at once, with no reload; a refused accent says why
 //   A Friends reply made with no signal waits in its outbox and goes when the signal is back
@@ -250,7 +250,7 @@ test('a guest answers by link with no account, sees the verdict, and is invited 
   await g.ctx.close();
 });
 
-test('Most helpful counts toward the friend\'s Advisor stat, on their Me page too', async () => {
+test('Most helpful counts toward the friend\'s Advisor stat and tells them under For you', async () => {
   const me = await person('Jordan'), river = await person('River'), bo = await person('Bo');
   await befriend(me, river); await befriend(me, bo);
   const a = await ask(me, { kind: 'advice', body: 'Best way to learn guitar?' });
@@ -267,8 +267,6 @@ test('Most helpful counts toward the friend\'s Advisor stat, on their Me page to
   assert.equal((await call(bo.id, 'my_stats')).advisor, 0);
   const r = await phone(river);
   await r.page.goto(site + '/me');
-  const stat = r.page.locator('.rw-stat', { hasText: 'Advisor (most helpful)' });
-  assert.equal((await stat.locator('b').textContent()).trim(), '1');
   // River is told, under For you on Me (where notes show until a push sender is on), and can clear the list.
   const forYou = r.page.locator('section.rw-card', { has: r.page.getByRole('heading', { name: 'For you' }) });
   await forYou.getByRole('link', { name: 'Your advice was marked most helpful' }).waitFor();
@@ -379,8 +377,10 @@ test('Predict the split before the reveal, saved before the vote; never on the v
   const pAt = (await one('select created_at from public.predictions where user_id = $1', [me.id])).created_at;
   const vAt = (await one('select created_at from public.votes where user_id = $1 and day = $2', [me.id, today])).created_at;
   assert.ok(pAt <= vAt, 'the guess was in before the vote');
-  // The XP chip counts the answer.
-  await waitFor(async () => /\b(1[0-9]|[2-9][0-9]) XP/.test(await page.locator('#xpSlot').innerText()), 'XP in the top bar');
+  // No XP anywhere since 2026-12-07: the guess is just a guess.
+  await page.waitForTimeout(1500);
+  assert.equal((await page.locator('#xpSlot').innerText()).trim(), '', 'no XP chip in the top bar');
+  assert.equal(await page.getByText(/\bXP\b/).count(), 0, 'no XP words on the page');
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });

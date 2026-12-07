@@ -103,7 +103,7 @@ test('upvoting the other side\'s argument counts as Respect; "Changed my mind" m
   const b = await open(other, '/debates/' + id); await settle(b);
   await b.getByRole('button', { name: 'Against', exact: true }).first().click(); await b.waitForSelector('.db-split');
   await b.locator('.db-col.a .db-vote[aria-label^="Upvote"]').click();
-  await b.getByText(/Respect\. Upvoting the other side/).waitFor();
+  await b.getByText("Upvoted.", { exact: true }).waitFor();
   const ev = await q1(`select payload from public.events where type = 'argument_upvoted' and user_id = $1`, [other.id]);
   assert.equal(ev.payload.opposing, true);
   await b.getByRole('button', { name: 'Changed my mind' }).click();

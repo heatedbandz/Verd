@@ -1,6 +1,6 @@
 // Settings, with Thread 3 on: the look (theme, accent, cards, density, text size, share cards, app icon), your avatar
-// and profile (title, pinned badges, profile accent), the home layout, the feel (haptics, sound, weekend mode,
-// Predict), and notifications. Calm mode and Reduce motion are in Display, above these (Thread 1's). Each is a Settings section (router.js registerSettingsSection);
+// and profile (profile accent), the feel (haptics, Predict), and notifications. Since 2026-12-07 nothing here is earned:
+// every theme, accent and avatar piece is open. Calm mode and Reduce motion are in Display, above these (Thread 1). Each is a Settings section (router.js registerSettingsSection);
 // this file loads the first time Settings opens.
 //
 // Everything changes the page at once, with no reload, because it only sets tokens.css names (theme.js applyLook).
@@ -34,8 +34,9 @@ const toggle = (title, sub, checked, on, disabled) => {
   const r = el("label", "st-row"), t = el("span"), i = el("input", "switch"); i.type = "checkbox"; i.checked = !!checked; i.disabled = !!disabled; i.onchange = () => on(i.checked);
   t.append(el("b", "", title)); if (sub) t.append(el("small", "", sub)); r.append(t, i); return r;
 };
-const levelOf = s => (s && s.level) || 1;
-const badgesOf = s => (s && s.badges || []).filter(b => b.earned).map(b => b.family);
+// Since 2026-12-07 nothing is earned: every theme, accent, share style and avatar piece is open to everyone.
+const levelOf = () => 999;
+const badgesOf = () => Object.values(EXTRAS).map(x => x.badge).filter(Boolean);
 
 // ---------- Look ----------
 export async function renderLook(root, ctx){
@@ -115,32 +116,6 @@ export async function renderAvatar(root, ctx){
       const open = pieceOpen(k, level, badges);
       return [k, open ? x.name : x.name + " · " + (x.level ? "Level " + x.level : "badge"), !open, x.level ? "Opens at level " + x.level : x.badge ? "Opens with a badge" : ""];
     }), av.extra, v => { av = { ...av, extra: v }; draw2(); })));
-    // Profile: title (Thread 1's picker has the ones anyone can pick; earned ones join it here), pinned badges.
-    const earned = (settings && settings.titles) || [];
-    const titleNames = { regular: "Regular", veteran: "Veteran", sage: "Sage", legend: "Legend", icon: "Icon", contrarian: "The Contrarian", crowd_pleaser: "The Crowd Pleaser",
-      wildcard: "The Wildcard", moderate: "The Moderate", oracle: "Oracle", peacemaker: "Peacemaker", advisor: "Advisor", rare_take: "Rare Take",
-      first_50: "First 50", top10_author: "Top 10 Author", question_writer: "Question Writer" };
-    if (earned.length){
-      const cur = account && account.title;
-      box.append(group("Earned titles", seg(earned.map(t => [t, titleNames[t] || t]), cur, async v => {
-        try{ await ctx.backend.rpc("set_profile", { bio: null, title: v }, true); toast("Your title is " + (titleNames[v] || v) + "."); }catch{ toast("Couldn't set that title. Try again."); }
-      }), el("p", "rw-faint", "Earned by playing. The everyday titles are in your profile on Me.")));
-    } else box.append(group("Earned titles", el("p", "rw-faint", "Level 4 earns the title Regular; badges and your opinion type earn more.")));
-    const owned = (s && s.badges || []).filter(b => b.earned);
-    if (owned.length){
-      let pins = new Set((settings && settings.pinned) || []);
-      const w = el("div", "st-seg");
-      for (const b of owned){
-        const x = el("button", "", b.name + (b.step > 1 ? " " + b.step : "")); x.type = "button"; x.setAttribute("aria-pressed", String(pins.has(b.id)));
-        x.onclick = async () => {
-          if (!pins.has(b.id) && pins.size >= 3){ toast("Up to 3 pinned badges."); return; }
-          pins.has(b.id) ? pins.delete(b.id) : pins.add(b.id); x.setAttribute("aria-pressed", String(pins.has(b.id)));
-          try{ await ctx.backend.rpc("save_settings", { s: { pinned: [...pins] } }, true); store.set("profileLook", { ...(store.get("profileLook", {}) || {}), pinned: [...pins] }); }catch{ toast("Couldn't save. Try again."); }
-        };
-        w.append(x);
-      }
-      box.append(group("Pinned badges (up to 3)", w));
-    }
     const profAccent = (settings && settings.accent) || "mint";
     box.append(group("Profile accent", seg(Object.entries(ACCENTS).filter(([id, a]) => !a.level || level >= a.level).filter(([id]) => accentCheck(id, "midnight").ok).map(([k, a]) => [k, a.name]), profAccent,
       async v => { try{ await ctx.backend.rpc("save_settings", { s: { accent: v } }, true); }catch{ toast("Couldn't save. Try again."); } })));
@@ -180,9 +155,7 @@ export function renderHome(root, ctx){
 export function renderFeel(root, ctx){
   const l = localLook(), box = el("div", "st-group");
   box.append(toggle("Haptics", "A light tick when you answer, a firmer one when the verdict lands.", l.haptics, v => setLook(ctx, { haptics: v })));
-  box.append(toggle("Sound", "A soft chime when the verdict lands. Off unless you turn it on.", l.sound, v => setLook(ctx, { sound: v })));
-  box.append(toggle("Predict the split", "Guess how everyone answered before the reveal. Close guesses earn XP.", l.predict !== false, v => setLook(ctx, { predict: v })));
-  box.append(toggle("Weekend mode", "Saturdays and Sundays don't count for your streak: answer weekdays only.", l.weekend, v => setLook(ctx, { weekend: v })));
+  box.append(toggle("Predict the split", "Guess how everyone answered before the reveal, then see how close you were.", l.predict !== false, v => setLook(ctx, { predict: v })));
   root.replaceChildren(box);
 }
 
@@ -210,7 +183,6 @@ export async function renderNotify(root, ctx){
     }, !canPush));
   box.append(group("At most, each day", seg(Array.from({ length: CAP_MAX + 1 }, (_, i) => [i, i === 0 ? "None" : String(i)]), n.cap, v => save({ cap: v }))));
   for (const [id, name, sub] of CATEGORIES) box.append(toggle(name, sub, n.categories[id], v => save({ categories: { ...n.categories, [id]: v } })));
-  box.append(toggle("Nudges from friends", "“Maya wants your take”, one a day from each friend at most.", n.nudges, v => save({ nudges: v })));
   const hours = (val, on, label) => { const s = el("select"); s.setAttribute("aria-label", label); for (let h = 0; h < 24; h++){ const o = el("option", "", new Date(2026, 0, 1, h).toLocaleTimeString([], { hour: "numeric" })); o.value = String(h); if (h === val) o.selected = true; s.append(o); } s.onchange = () => on(+s.value); return s; };
   const q = el("div", "st-row"), qt = el("span"); qt.append(el("b", "", "Quiet hours"), el("small", "", "Nothing arrives between these hours."));
   const qs = el("span"); qs.append(hours(n.quiet.from, v => save({ quiet: { ...n.quiet, from: v } }), "Quiet from"), " to ", hours(n.quiet.to, v => save({ quiet: { ...n.quiet, to: v } }), "Quiet until"));

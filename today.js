@@ -188,7 +188,7 @@ export async function vote(i, from){
   haptics.light();
   saveVote(day, { choice: i, t: Date.now(), q: q.text });
   revealing = true; failed = false;
-  const { used, earned } = bumpStreak();
+  bumpStreak();
   paint();
   // The first answer is the explanation: the "what is a verd" card goes away for good.
   const ex = $("explainer"); if (ex && !ex.hidden){ ex.hidden = true; store.set("explained", true); }
@@ -209,8 +209,6 @@ export async function vote(i, from){
     toast("Saved. It'll send when you're back online.");
     document.dispatchEvent(new CustomEvent("verd:offline", { detail: true }));
   }
-  if (used) setTimeout(() => toast("Streak freeze used. Your streak is safe."), 400);
-  else if (earned) setTimeout(() => toast("You earned a streak freeze: one missed day won't break your streak."), 400);
   reveal(t0);
 }
 

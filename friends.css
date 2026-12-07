@@ -145,6 +145,7 @@ button.fx-item:hover{ background:var(--color-surface-2); }
 .fx-profile h3{ margin:0; font-size:var(--font-size-2xl); color:var(--color-ink); }
 .fx-title{ color:var(--color-accent-ink); font-size:var(--font-size-sm); font-weight:var(--font-weight-bold); margin-top:var(--space-1); }
 .fx-stats{ display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-2); margin:var(--space-4) 0; }
+.fx-agree{ margin:var(--space-3) 0 0; font-weight:var(--font-weight-heavy); color:var(--color-ink); }
 .fx-stat{ padding:var(--space-3) var(--space-2); border-radius:var(--radius-md); background:var(--color-surface-2); }
 .fx-stat b{ display:block; font-size:var(--font-size-xl); color:var(--color-ink); font-weight:var(--font-weight-heavy); }
 .fx-stat small{ color:var(--color-ink-faint); font-size:var(--font-size-xs); }

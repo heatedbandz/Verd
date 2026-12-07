@@ -3,8 +3,7 @@
 // the plain warning that clearing this browser loses it.
 import { el, store, toast, icon, pluralize } from "../util.js";
 import { sectionsFor } from "../router.js";
-import { S, profileStats, recapData, streakShown, streakNow, streakState, answeredDays, under13, dayKey, qFor, cleanName } from "../state.js";
-import { streakNote } from "../core.js";
+import { S, profileStats, recapData, streakShown, answeredDays, under13, dayKey, qFor, cleanName } from "../state.js";
 import { facePhoto, setMyPhoto } from "../photos.js";
 
 const TITLES = { night_owl: "Night owl", early_bird: "Early bird", hot_takes: "Hot takes", fence_sitter: "Fence sitter", devils_advocate: "Devil's advocate",
@@ -159,16 +158,14 @@ function opinionType(sec){
 function numbers(sec){
   const p = profileStats(), tiles = [], calm = document.documentElement.classList.contains("calm");
   const n = answeredDays(); if (n) tiles.push([String(n), n === 1 ? "day answered" : "days answered"]);
-  const s = streakShown(), best = streakNow().best || 0;
+  const s = streakShown();
   if (!calm && s) tiles.push([String(s), "day streak"]);
-  if (!calm && best > s) tiles.push([String(best), "best streak"]);
   if (p.typed) tiles.push([Math.round(100 * p.maj / p.typed) + "%", "with the majority"]);
   if (!tiles.length){ sec.append(el("h2", "", "Your numbers"), el("p", "", "Answer today's question and your numbers start here.")); return; }
   sec.append(el("h2", "", "Your numbers"));
   const grid = el("div", "stats");
   for (const [v, l] of tiles){ const t = el("div", "stat"); t.append(el("b", "", v), el("span", "", l)); grid.append(t); }
   sec.append(grid);
-  if (!calm && n) sec.append(el("p", "note", streakNote(streakState(), S.today, n)));
 }
 function week(sec){
   const r = recapData(); if (!r || r.answered < 2) return false;

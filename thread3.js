@@ -55,8 +55,7 @@ registerStart(async c => {
   installPrompt();
   idle(async () => {
     if (!live() || !c.backend.signedIn()) return;
-    const m = await quiet(predictJs());   // so Predict opens at once on the first tap
-    if (m && !calmMode()) m.xpChip(c);
+    quiet(predictJs());   // so Predict opens at once on the first tap
     // Opening Verd counts as opening its notifications (they stop after 3 days of not being opened).
     c.backend.rpc("my_notifications", {}, true).then(n => { store.set("inboxUnread", ((n && n.items) || []).filter(x => !x.read && (flag("FEATURE_ASKS") || !["ask", "ask_direct", "answer", "helpful", "nudge"].includes(x.kind))).length); paintBell(); }).catch(() => {});
     friendsWaiting();
@@ -82,13 +81,6 @@ async function addBackInvited(){
   let fr = null; try{ fr = await ctx.backend.myFriends(); }catch{ return; }
   for (const r of (fr && fr.requests) || []) if (r.invited) await ctx.backend.addFriend(r.code).catch(() => {});
 }
-// The account's look, when it changes elsewhere, and calm mode turning the XP chip off and on.
-addEventListener("verd:look", e => {
-  const slot = document.getElementById("xpSlot");
-  if (!slot) return;
-  if (calmMode()) slot.replaceChildren();
-  else if (live() && ctx.backend.signedIn() && !slot.childNodes.length) quiet(predictJs()).then(m => m && m.xpChip(ctx));
-});
 
 // ---------- Today: Predict the split, then the verdict's texture ----------
 // Not on the very first answer: a first visit goes straight to its verdict. From the next day on, a guess first.
@@ -103,7 +95,6 @@ document.addEventListener("verd:verdict", e => {
   quiet(predictJs()).then(m => {
     if (!m) return;
     m.texture(e.detail || {});
-    if (!calmMode()) setTimeout(() => m.xpChip(ctx, { after: true }), 900);
     maybeInstall();
   });
 });
@@ -142,9 +133,8 @@ const lazy = (load, name, opts = {}) => (root, c) => {
 };
 let meChain = Promise.resolve();
 registerMeSection({ id: "inbox", order: 44, flag: ON, render: lazy(meJs, "renderInbox", { quietUntilLoaded: true }) });
-registerMeSection({ id: "level", order: 45, flag: ON, render: lazy(meJs, "renderLevel", { calmNote: true, guest: true }) });
-registerMeSection({ id: "badges", order: 46, flag: ON, render: lazy(meJs, "renderBadges", { hideInCalm: true }) });
-registerMeSection({ id: "stats", order: 47, flag: ON, render: lazy(meJs, "renderStats", { hideInCalm: true }) });
+// Levels, badges, XP stats and season boards were cut on 2026-12-07 (Heaton: Verd is social media, not a game).
+// The database keeps their data; me-rewards.js still has the renderers if they ever come back.
 registerMeSection({ id: "type", order: 48, flag: ON, render: lazy(meJs, "renderType", { last: true }) });
 
 const section = (title, sub, name) => (root, c) => {
@@ -154,15 +144,13 @@ const section = (title, sub, name) => (root, c) => {
   // Settings' own sections come first: these load once the page is on screen.
   whenShown(root, () => settingsJs().then(m => m.styled.then(() => m[name](body, c))).catch(() => body.append(el("p", "rw-p", "Couldn't load this. Check your connection."))));
 };
-registerSettingsSection({ id: "look", order: 45, flag: ON, render: section("Look", "Themes and accents unlock as you level up", "renderLook") });
+registerSettingsSection({ id: "look", order: 45, flag: ON, render: section("Look", "Every theme and accent is free", "renderLook") });
 registerSettingsSection({ id: "avatar", order: 46, flag: ON, render: section("Avatar and profile", "What friends see next to your name", "renderAvatar") });
-registerSettingsSection({ id: "home", order: 47, flag: ON, render: section("Home", "Where Verd opens and what's under the question", "renderHome") });
 registerSettingsSection({ id: "feel", order: 48, flag: ON, render: section("Feel", null, "renderFeel") });
 registerSettingsSection({ id: "notify", order: 49, flag: ON, render: section("Notifications", "One a day at most, unless you choose more", "renderNotify") });
 
 // ---------- The first-run tour ----------
 registerTourCard({ id: "friends", flag: ON, order: 4, title: "Friends", body: "Add your friends and see what they post in the Friends tab. Only your friends see what you post there." });
-registerTourCard({ id: "rewards", flag: ON, order: 8, title: "Earn as you go", body: "Answers earn XP. Levels unlock themes, titles and avatar pieces. Nothing is for sale." });
 
 // ---------- Add to home screen: after your third day, asked at most twice ----------
 let deferred = null;

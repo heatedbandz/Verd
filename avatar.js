@@ -1,5 +1,5 @@
 // The avatar builder: a shape, a colour, an expression and one small accessory, drawn as a tiny SVG.
-// No photo is ever needed. Some pieces open with levels or badges (rewards.js); none can be bought.
+// No photo is ever needed. Every piece is open to everyone (levels and badges were cut on 2026-12-07).
 
 export const SHAPES = {
   circle:   '<circle cx="32" cy="32" r="30"/>',
@@ -28,18 +28,18 @@ export const MOUTHS = {
 export const EXTRAS = {
   none:   { name: "None", svg: "" },
   freckles: { name: "Freckles", svg: '<g opacity=".55"><circle cx="18" cy="36" r="1.4"/><circle cx="22" cy="38" r="1.4"/><circle cx="46" cy="36" r="1.4"/><circle cx="42" cy="38" r="1.4"/></g>' },
-  shades: { name: "Shades", level: 2, svg: '<path d="M14 24h36v4c0 5-4 7-8 7s-7-3-7-7h-6c0 4-3 7-7 7s-8-2-8-7z"/>' },
-  cap:    { name: "Cap", level: 6, svg: '<path d="M10 16q22-18 44 0v4H10z"/><path d="M40 18h18v4H40z"/>' },
-  phones: { name: "Headphones", badge: "streak", svg: '<path d="M8 34a24 24 0 0 1 48 0" fill="none" stroke-width="4"/><rect x="4" y="30" width="9" height="14" rx="4"/><rect x="51" y="30" width="9" height="14" rx="4"/>' },
-  star:   { name: "Oracle star", badge: "oracle", svg: '<path d="M52 4l3 7 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/>' },
-  leaf:   { name: "Olive leaf", badge: "peacemaker", svg: '<path d="M6 12c10-4 18 0 20 8-10 3-18 0-20-8z"/>' },
-  crown:  { name: "Crown", level: 12, svg: '<path d="M18 14l5-10 9 8 9-8 5 10z"/>' },
-  halo:   { name: "Halo", level: 20, svg: '<ellipse cx="32" cy="6" rx="14" ry="3.5" fill="none" stroke-width="3"/>' },
-  bow:    { name: "Bow", level: 22, svg: '<path d="M32 10l-12-7v14zM32 10l12-7v14z"/><circle cx="32" cy="10" r="3"/>' },
-  antenna:{ name: "Antenna", level: 28, svg: '<path d="M32 3v10" fill="none" stroke-width="2.5"/><circle cx="32" cy="3" r="3"/>' }
+  shades: { name: "Shades", svg: '<path d="M14 24h36v4c0 5-4 7-8 7s-7-3-7-7h-6c0 4-3 7-7 7s-8-2-8-7z"/>' },
+  cap:    { name: "Cap", svg: '<path d="M10 16q22-18 44 0v4H10z"/><path d="M40 18h18v4H40z"/>' },
+  phones: { name: "Headphones", svg: '<path d="M8 34a24 24 0 0 1 48 0" fill="none" stroke-width="4"/><rect x="4" y="30" width="9" height="14" rx="4"/><rect x="51" y="30" width="9" height="14" rx="4"/>' },
+  star:   { name: "Oracle star", svg: '<path d="M52 4l3 7 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/>' },
+  leaf:   { name: "Olive leaf", svg: '<path d="M6 12c10-4 18 0 20 8-10 3-18 0-20-8z"/>' },
+  crown:  { name: "Crown", svg: '<path d="M18 14l5-10 9 8 9-8 5 10z"/>' },
+  halo:   { name: "Halo", svg: '<ellipse cx="32" cy="6" rx="14" ry="3.5" fill="none" stroke-width="3"/>' },
+  bow:    { name: "Bow", svg: '<path d="M32 10l-12-7v14zM32 10l12-7v14z"/><circle cx="32" cy="10" r="3"/>' },
+  antenna:{ name: "Antenna", svg: '<path d="M32 3v10" fill="none" stroke-width="2.5"/><circle cx="32" cy="3" r="3"/>' }
 };
 // The other pieces that open with levels (rewards.js LEVEL_REWARDS): part -> id -> level. Colours go by their index.
-export const LOCKS = { shape: { hex: 13, blob: 24 }, eyes: { stars: 16, hearts: 29 }, mouth: { tongue: 21 }, color: { 8: 18, 9: 26 } };
+export const LOCKS = { shape: {}, eyes: {}, mouth: {}, color: {} };   // since 2026-12-07 every piece is open to everyone
 export const partOpen = (part, id, level = 1) => { const L = LOCKS[part] && LOCKS[part][id]; return !L || level >= L; };
 export const DEFAULT_AVATAR = { shape: "circle", color: 0, eyes: "dots", mouth: "smile", extra: "none" };
 

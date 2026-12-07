@@ -3,7 +3,7 @@
 //
 // Predict: after you tap your answer, before the reveal, you guess what share of everyone picked the same. It's saved
 // before your vote reaches the database, can't be changed, and is scored against the day's FINAL split when the day
-// closes (so nobody can wait and copy the live number): within 3 points is a Mind reader (+25 XP), within 10 +10.
+// closes (so nobody can wait and copy the live number). Since 2026-12-07 it's just a guess: no XP shows anywhere.
 import { loadCss } from "./load-css.js";
 import { el, store, haptics, toast } from "./util.js";
 import { verdictFlair, levelFor, levelStart, rewardsBetween, LEVEL_REWARDS } from "./rewards.js";
@@ -37,7 +37,7 @@ export function runPredict(slot, { day, choice, options }, ctx){
       done();
     };
     row.append(skip, lock);
-    box.append(h, val, range, el("p", "pr-note", "Scored against the final split at midnight. Within 3 points: Mind reader, +25 XP."), row);
+    box.append(h, val, range, el("p", "pr-note", "Checked against the final split at midnight, so you can see how close you were."), row);
     slot.replaceChildren(box); slot.classList.add("pr-open");
     setTimeout(() => range.focus({ preventScroll: true }), 60);
   }));
@@ -67,7 +67,6 @@ export async function texture({ day, read }){
     if (f.kind === "rare"){ const r = el("p", "pr-rare"); r.append(el("span", "pr-tag", "Rare take"), " Only " + f.share + "% picked this."); bits.push(r); }
     if (bits.length) slot.append(...bits);
   }
-  if (look().sound) chime(f.kind === "rare" ? 880 : 660);
 }
 let audio = null;
 function chime(hz){

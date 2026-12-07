@@ -158,7 +158,7 @@ function makeScreen(root, ctx){
     const list = el("ul", "db-list"); list.setAttribute("aria-busy", "true");
     for (let i = 0; i < 3; i++){ const s = el("li"); s.append(el("div", "db-skel")); list.append(s); }
     main.append(chips, list); grid.append(main, aside); box.append(grid);
-    debaterCard(aside); miniBoard(aside);
+    miniBoard(aside);   // the debater rank card was cut on 2026-12-07
     const load = async () => {
       try{
         const r = await rpc("debates_feed", { f: S.filter, lim: 40 });
@@ -402,7 +402,7 @@ function makeScreen(root, ctx){
       if (d.my_side != null && d.my_side !== a.side) a.votes_other = n(a.votes_other) + (on ? 1 : -1);
       up.setAttribute("aria-pressed", String(on)); up.lastChild.textContent = String(a.votes);
       try{ await session(); const r = await rpc("upvote_argument", { aid: a.id, on_: on }, true); a.votes = r.votes; a.votes_other = r.votes_other; up.lastChild.textContent = String(r.votes);
-        if (on && d.my_side != null && d.my_side !== a.side) toast("Respect. Upvoting the other side counts toward your rank."); }
+        if (on && d.my_side != null && d.my_side !== a.side) toast("Upvoted."); }
       catch(x){ a.upvoted = !on; a.votes = n(a.votes) + (on ? -1 : 1); up.setAttribute("aria-pressed", String(!on)); up.lastChild.textContent = String(a.votes); toast(friendly(x)); }
     };
     acts.append(up);
@@ -626,7 +626,8 @@ function makeScreen(root, ctx){
   async function renderTop(){
     clear(); box.replaceChildren(header("top"));
     const grid = el("div", "db-boards"); box.append(grid);
-    const names = [["debates", "Top 10 Debates Today"], ["questions", "Top 10 Questions Today"], ["debaters", "Top Debaters This Week"], ["oracles", "Top Oracles This Week"]];
+    // Top Debaters and Top Oracles boards were cut on 2026-12-07 (no ranking people, only debates and questions).
+    const names = [["debates", "Top 10 Debates Today"], ["questions", "Top 10 Questions Today"]];
     // One placeholder, then every board at once: nothing on the page jumps as the boards arrive one by one.
     grid.append(el("div", "db-skel"));
     const got = await Promise.all(names.map(([k]) => rpc("debates_board", { board: k }).catch(x => ({ failed: x }))));
@@ -662,8 +663,7 @@ function makeScreen(root, ctx){
     const sec = (title, rows, none) => { const c = el("section", "db-card"); c.append(el("h2", "", title)); c.append(rows.length ? boardList(rows) : el("p", "db-note", none)); return c; };
     page.replaceChildren(
       sec("Debates of the Day", h.debates.map(d => ({ title: d.title, sub: d.day + (d.by ? " · Started by @" + d.by : " · From Verd"), href: "/debates/" + d.id + "/verdict" })), "The first Debate of the Day is crowned at midnight Pacific. It could be yours."),
-      sec("Questions of the Day by players", h.questions.map(q => ({ title: q.text, sub: q.day + " · Asked by @" + q.by })), "When a player's question becomes the daily question, it's honored here."),
-      sec("Top debaters by week", h.debaters.map(p => ({ rank: p.rank, title: "@" + p.by, sub: p.week + ` · ${plural(n(p.detail.minds), "mind", "minds")} changed` })), "Each week's top three debaters land here."));
+      sec("Questions of the Day by players", h.questions.map(q => ({ title: q.text, sub: q.day + " · Asked by @" + q.by })), "When a player's question becomes the daily question, it's honored here."));
   }
   function renderRules(){
     clear(); box.replaceChildren(header("rules"));
