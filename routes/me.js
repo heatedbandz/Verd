@@ -32,7 +32,8 @@ async function draw(){
   head.append(gear); page.append(head);
   // The things you go looking for, one tap each: they're off Today so the feed stays about people.
   const links = el("nav", "me-links"); links.setAttribute("aria-label", "More on Verd");
-  for (const [href, label, ic, f] of [["/archive", "Verdict history", "archive"], ["/queue", "Tomorrow's question", "up"], ["/friends?tab=people", "Find friends", "friends", "FEATURE_FRIENDS"]]){
+  // Friends live inside Me since 2026-12-07 (the bottom bar is Home, Explore, +, Me); past verdicts are in Explore.
+  for (const [href, label, ic, f] of [["/friends", "Friends", "friends", "FEATURE_FRIENDS"], ["/friends?tab=people", "Find friends", "plus", "FEATURE_FRIENDS"]]){
     if (f && !ctx.flag(f)) continue;
     const a = el("a", "me-link"); a.href = href; a.dataset.route = ""; a.innerHTML = icon(ic); a.append(el("span", "", label)); links.append(a);
   }

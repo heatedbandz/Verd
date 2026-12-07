@@ -77,9 +77,10 @@ function card(p, ctx){
 // the post to Friends and says so. Photos are made small on the phone, and the database strips what's left of their
 // metadata (where and when they were taken, the camera) before keeping them.
 const WHO = { friends: ["Friends", "only your friends"], world: ["World", "everyone on Verd"], country: ["Country", "people in your country"],
-  state: ["State", "people in your state"], city: ["City", "people in your city"] };
+  state: ["Near me", "people near you"] };
 const MAX_PICS = 2;
 export function compose(ctx, after, scope = "world"){
+  if (scope === "city") scope = "state";
   if (!WHO[scope]) scope = "world";
   let pics = [], busy = false;
   ctx.openSheet({ title: "New post", cls: "sheet-page compose", build(body, close, api){

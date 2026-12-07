@@ -35,7 +35,7 @@ const security = vercel.headers.find(h => h.source.startsWith("/((?!api")).heade
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon" };
 const server = createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
-  if (p === "/" || /^\/(me|settings|archive|queue|debates|friends)(\/.*)?$/.test(p)) p = "/index.html";
+  if (p === "/" || /^\/(me|settings|explore|archive|queue|debates|friends)(\/.*)?$/.test(p)) p = "/index.html";
   else if (p === "/privacy" || p === "/terms") p += ".html";
   const f = path.join(DIST, p);
   if (!f.startsWith(DIST) || !existsSync(f) || statSync(f).isDirectory()){ res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("Not found"); }

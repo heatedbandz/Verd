@@ -81,3 +81,8 @@
 .tf-today-more{display:block;margin-top:var(--space-2);min-height:40px;padding:0;border:0;background:none;color:var(--color-ink-muted);font:inherit;font-size:var(--font-size-sm);font-weight:var(--font-weight-medium);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 html.q-done .tfeed{margin-top:calc(-1 * var(--space-3))}
 html.q-done .tf-compose{border-top:0}
+/* Answered on an earlier visit: one line pointing to today's question in Explore (2026-12-07) */
+.tf-done{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--gutter);color:var(--color-ink-muted);text-decoration:none;font-size:var(--font-size-sm);border-bottom:1px solid var(--color-line)}
+.tf-done svg{width:18px;height:18px;flex:none;color:var(--color-accent)}
+.tf-done span{flex:1;min-width:0}
+.tf-done b{color:var(--color-accent);font-weight:var(--font-weight-bold)}

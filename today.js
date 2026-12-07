@@ -147,7 +147,9 @@ const placeName = lv => { const p = myPlace(); return lv === "country" ? COUNTRI
 
 // The tabs at the top (Friends, World, Country, State, City): which feed you're scrolling. The question's split
 // follows the place tabs once that place has enough votes; Friends and a place without enough votes show the world's.
-const SCOPES = ["friends", "world", "country", "state", "city"];
+// Near me is the "state" scope: posts from your state and city (State and City merged on 2026-12-07).
+const SCOPES = ["friends", "world", "country", "state"];
+if (scope === "city") scope = "state";
 if (!SCOPES.includes(scope)) scope = "world";
 export const currentScope = () => scope;
 function paintScope(){

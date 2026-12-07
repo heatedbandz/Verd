@@ -15,7 +15,10 @@ import { RULES } from "../debates/rules.js";
 import { shareCard } from "../debates/share.js";
 import { LIMITS, HELP, screen, tierFor, TIERS, crowdLine, closesIn, sortArgs, canEdit, batcher, RANK } from "../debates-core.js";
 
-const FILTERS = [["hot", "Hot"], ["new", "New"], ["top", "Top Today"], ["rising", "Rising"], ["fixit", "Fix-it"], ["versus", "Versus"], ["closed", "Verdicts"]];
+// Simpler since 2026-12-07: no Fix-it filter or composer, no "Changed my mind" and no minds-changed counts. Old
+// Fix-it debates still open and show their fixes; the database keeps everything.
+const SIMPLE = true;
+const FILTERS = [["hot", "Hot"], ["new", "New"], ["top", "Top Today"], ["rising", "Rising"], ["versus", "Versus"], ["closed", "Verdicts"]];
 const KIND = { debate: "Debate", fixit: "Fix-it", versus: "Versus" };
 const TOPICS = [["takes", "Hot takes"], ["school", "School"], ["food", "Food"], ["style", "Style"], ["sports", "Sports"], ["music", "Music"],
   ["money", "Money"], ["tech", "Tech"], ["future", "Future"], ["life", "Life"], ["rather", "Would you rather"], ["dating", "Dating"]];
@@ -141,7 +144,7 @@ function makeScreen(root, ctx){
     meta.append(el("span", "", d.kind === "fixit" ? (n(k.solutions) ? n(k.solutions) + (n(k.solutions) === 1 ? " fix proposed" : " fixes proposed") : "No fixes yet. Propose one.")
       : d.my_side != null ? crowdLine(a0 + b0) : a0 + b0 ? crowdLine(a0 + b0) + " · pick a side to see the split" : crowdLine(0)));
     if (n(k.args)){ const ar = el("span", "db-argn"); ar.innerHTML = ICON.talk; ar.append(n(k.args) + (n(k.args) === 1 ? " argument" : " arguments")); meta.append(ar); }
-    if (n(k.minds)) meta.append(el("span", "", n(k.minds) + (n(k.minds) === 1 ? " mind changed" : " minds changed")));
+    if (!SIMPLE && n(k.minds)) meta.append(el("span", "", n(k.minds) + (n(k.minds) === 1 ? " mind changed" : " minds changed")));
     meta.append(el("span", "", d.status === "closed" ? "Verdict in" : closesIn(d.closes_at)));
     meta.append(el("span", "", by(d.by, d.verd)));
     c.append(meta); a.append(c); li.append(a); return li;
@@ -244,10 +247,10 @@ function makeScreen(root, ctx){
     clear(); box.replaceChildren(header(""));
     const back = btn("ghost db-back", "Back", () => history.length > 1 ? history.back() : go("/debates"), "back"); box.append(back);
     const c = el("section", "db-card"), f = el("form", "db-compose"); f.noValidate = true;
-    let k = kind === "fix" ? "fixit" : "debate";
+    let k = "debate";
     c.append(el("h2", "", "Start something"));
     const kinds = el("div", "db-kinds"); kinds.setAttribute("role", "group"); kinds.setAttribute("aria-label", "Kind");
-    const kb = [["debate", "Debate", "For or against a claim"], ["versus", "Versus", "A or B, fast"], ["fixit", "Fix-it", "A problem to solve"]].map(([v, name, sub]) => {
+    const kb = [["debate", "Debate", "For or against a claim"], ["versus", "Versus", "A or B, fast"]].map(([v, name, sub]) => {
       const b = el("button"); b.type = "button"; b.append(name, el("small", "", sub)); b.onclick = () => { k = v; paint(); }; return [v, b]; });
     kinds.append(...kb.map(x => x[1]));
     const tl = el("label", "", "Title"); tl.htmlFor = "dbt";
@@ -323,7 +326,7 @@ function makeScreen(root, ctx){
     const k = d.counts || {}, out = [];
     if (d.kind === "fixit") out.push(el("span", "", n(k.solutions) + (n(k.solutions) === 1 ? " fix" : " fixes")));
     else out.push(el("span", "", crowdLine(n(k.a) + n(k.b))));
-    if (n(k.minds)) out.push(el("span", "", n(k.minds) + (n(k.minds) === 1 ? " mind changed" : " minds changed")));
+    if (!SIMPLE && n(k.minds)) out.push(el("span", "", n(k.minds) + (n(k.minds) === 1 ? " mind changed" : " minds changed")));
     out.push(el("span", "", closesIn(d.closes_at)), el("span", "", d.verd ? "From Verd" : "Started by " + by(d.by)));
     return out;
   }
@@ -408,7 +411,7 @@ function makeScreen(root, ctx){
     acts.append(up);
     const iArgued = d.arguments.some(x => x.mine);
     const changedHere = d.my_change && d.my_change.argument_id === a.id;
-    if (!a.mine && a.status === "live" && !iArgued && (changedHere || (d.my_side != null && d.my_side !== a.side && !d.my_change))){
+    if (!SIMPLE && !a.mine && a.status === "live" && !iArgued && (changedHere || (d.my_side != null && d.my_side !== a.side && !d.my_change))){
       const m = el("button", "db-vote mind"); m.type = "button"; m.innerHTML = ICON.mind;
       m.append(changedHere ? "Changed my mind · Undo" : "Changed my mind"); m.setAttribute("aria-pressed", String(!!changedHere));
       m.onclick = async () => {

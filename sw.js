@@ -12,7 +12,7 @@
 // /privacy and /terms come from the network, and from the copy kept last time when there's none.
 const CACHE = "verd-shell", LEGAL_CACHE = "verd-legal";
 const SCOPE = new URL("./", location).pathname;
-const APP = /^(?:|index\.html|(?:me|settings|archive|queue|debates|friends|admin|f)(?:\/.*)?)$/;
+const APP = /^(?:|index\.html|(?:me|settings|explore|archive|queue|debates|friends|admin|f)(?:\/.*)?)$/;
 const LEGAL = /^(?:privacy|terms|privacy\.html|terms\.html|legal\.css)$/;
 // Code only worth having with a connection (error reports, live counts, analytics, the robot check): kept when used.
 const ONLINE_ONLY = /^(?:sentry-lite|live-lite|analytics|captcha)-/;

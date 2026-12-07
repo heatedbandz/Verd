@@ -504,3 +504,12 @@ html.q-done #qcard:not(.q-mini),html.q-done #below{display:none}
 .prof-count:hover span{text-decoration:underline}
 .q-mini .vacts .btn,.q-mini .vacts .icon-btn{min-height:40px;height:40px}
 .q-mini .vacts .vact-cm{flex:none;padding:0 var(--space-4);font-size:var(--font-size-sm)}
+/* Explore (2026-12-07): today's question once answered, debates, Top 10, past verdicts */
+.explore .ex-sec{margin-bottom:var(--space-6)}
+.explore .ex-sec>h2{font-size:var(--font-size-lg);margin:0 0 var(--space-3)}
+.explore .ex-sec .tlink-card+.tlink-card,.explore .ex-list+.tlink-card{margin-top:var(--space-2)}
+.ex-list{display:flex;flex-direction:column}
+.ex-debate{display:flex;flex-direction:column;gap:2px;padding:var(--space-3) 0;border-bottom:1px solid var(--color-line);color:inherit;text-decoration:none}
+.ex-debate b{font-weight:var(--font-weight-bold);font-size:var(--font-size-base)}
+.ex-debate small{color:var(--color-ink-muted);font-size:var(--font-size-sm)}
+.ex-today{padding:var(--space-4) 0}

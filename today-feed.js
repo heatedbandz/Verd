@@ -1,6 +1,6 @@
 // The feed under today's question: what people are asking, for the tab you're on (Friends, World, Country, State,
-// City), answered and talked about right where you are. Each post's answers are buttons and its comments open in
-// place; nothing sends you to another page to take part. World also has the open debates mixed in.
+// Near me), answered and talked about right where you are. Each post's answers are buttons and its comments open in
+// place; nothing sends you to another page to take part. Debates and today's answered question live in Explore.
 // (Friends' asks are off: FEATURE_ASKS in flags.js.)
 //
 // Downloads once the browser is idle after Today is up (today.js loadExtras), so the question's first paint and first
@@ -14,7 +14,7 @@ import { metric } from "./metrics.js";
 
 const styled = loadCss(new URL("./feed.css", import.meta.url).href);
 const STEP = 8;   // cards added at a time as you near the end
-const TAB = { friends: "your friends", world: "the world", country: "your country", state: "your state", city: "your city" };
+const TAB = { friends: "your friends", world: "the world", country: "your country", state: "people near you" };
 const SEES = { friends: ["friends"], world: ["world"], country: ["country", "state", "city"], state: ["state", "city"], city: ["city"] };
 let ctx = null, box = null, data = null, loadedAt = 0, io = null, started = false, drawn = null;
 
@@ -36,7 +36,7 @@ export async function mountFeed(c){
   addEventListener("verd:scope", () => { if (Date.now() - loadedAt > 60000) load().then(draw); else draw(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - loadedAt > 120000) load().then(draw); });
   addEventListener("verd:posted", () => load().then(draw));
-  addEventListener("verd:unfold", () => { if (todaySlot) todaySlot.remove(); todaySlot = null; });
+  addEventListener("verd:unfold", () => draw());
   await load(); draw();
 }
 
@@ -45,7 +45,7 @@ async function load(){
   const b = ctx.backend;
   const [posts, debates, asks] = await Promise.all([
     b.rpc("get_posts", placeArgs()).catch(() => null),
-    ctx.flag("FEATURE_DEBATES") ? b.rpc("debates_feed", { f: "hot", lim: 30 }).catch(() => null) : null,
+    null,   // debates moved to Explore (2026-12-07)
     ctx.flag("FEATURE_ASKS") && signedIn() ? friendsAsks() : []
   ]);
   data = {
@@ -56,34 +56,11 @@ async function load(){
   loadedAt = Date.now();
 }
 
-// Today's question once you've answered it (index.html/today.js set html.q-done): the same card, folded small, a
-// couple of posts down the feed instead of on top of it. "See the results" opens the bars in place.
-let todaySlot = null;
-function todayCard(){
-  if (!document.documentElement.classList.contains("q-done")) return null;
-  if (todaySlot) return todaySlot;   // the card lives in it now, out of the page while the feed redraws
-  const qc = $("qcard"); if (!qc) return null;
-  {
-    todaySlot = el("section", "tf-card tf-today"); todaySlot.setAttribute("aria-label", "Today's question");
-    qc.classList.add("q-mini");
-    const more = btn("tf-today-more", "See the results");
-    more.setAttribute("aria-expanded", "false");
-    more.onclick = () => { const o = !qc.classList.contains("q-open"); qc.classList.toggle("q-open", o); more.textContent = o ? "Hide the results" : "See the results"; more.setAttribute("aria-expanded", String(o)); };
-    todaySlot.append(qc, more);
-  }
-  return todaySlot;
-}
-
 function itemsFor(scope){
   if (!data) return [];
   const posts = data.posts.filter(p => SEES[scope].includes(p.scope) && (!p.status || p.status === "approved" || p.mine)).map(p => ({ type: "post", p }));
   if (scope === "friends") return [...data.asks.map(a => ({ type: "ask", a })), ...posts];
-  if (scope !== "world") return posts;
-  // World: posts with a debate after every two.
-  const out = [], ds = data.debates.map(d => ({ type: "debate", d }));
-  let i = 0;
-  for (const p of posts){ out.push(p); if (++i % 2 === 0 && ds.length) out.push(ds.shift()); }
-  return out.concat(ds);
+  return posts;   // debates live in Explore since 2026-12-07, not in the World feed
 }
 
 function draw(){
@@ -93,13 +70,12 @@ function draw(){
   const list = el("div", "tf-list"), more = el("div", "tf-more");
   box.replaceChildren(composer(scope), list);
   drawn = scope;
-  const tc = todayCard();
-  if (tc) list.append(tc);   // moved two posts down below, once there are posts
+  // Answered on an earlier visit: the question lives in Explore now, with one line here pointing to it.
+  if (document.documentElement.classList.contains("q-done")) list.append(doneLine());
   const local = scope === "country" || scope === "state" || scope === "city";
   if (local && !placeSet()){ list.append(emptyCard("See what people near you are saying", "Add your country, state and city, and this tab fills with posts from there.", link("/settings#place", "btn btn-primary", "Set my place"))); return; }
   if (scope === "friends" && !signedIn()){ list.append(emptyCard("Your friends, in one feed", "Sign in, add your friends, and what they post shows up here.", btn("btn btn-primary", "Sign in", () => ctx.signIn && ctx.signIn("friends")))); return; }
   const items = itemsFor(scope);
-  if (tc && items.length) items.splice(Math.min(2, items.length), 0, { type: "today" });
   if (!items.length){
     list.append(scope === "friends"
       ? emptyCard("Nothing from friends yet", "Post something for them, or add more friends.", link("/friends?tab=people", "btn btn-ghost", "Find friends"))
@@ -108,7 +84,7 @@ function draw(){
   }
   let shown = 0;
   const add = () => {
-    for (const it of items.slice(shown, shown + STEP)){ try{ list.append(it.type === "post" ? postCard(it.p) : it.type === "debate" ? debateCard(it.d) : it.type === "today" ? tc : askCard(it.a)); }catch{} }
+    for (const it of items.slice(shown, shown + STEP)){ try{ list.append(it.type === "post" ? postCard(it.p) : it.type === "debate" ? debateCard(it.d) : askCard(it.a)); }catch{} }
     shown += STEP;
     if (shown >= items.length){ if (io){ io.disconnect(); io = null; } more.replaceWith(endCard()); }
   };
@@ -120,13 +96,19 @@ function draw(){
   metric("feed_shown", { scope, n: items.length });
 }
 
+function doneLine(){
+  const a = link("/explore", "tf-done", "");
+  a.innerHTML = icon("check");
+  a.append(el("span", "", "You answered today's question"), el("b", "", "See results"));
+  return a;
+}
 function emptyCard(title, sub, action){
   const c = el("div", "tf-card tf-empty"); c.append(el("h3", "tf-title", title), el("p", "tf-sub", sub)); if (action) c.append(action); return c;
 }
 function endCard(){
   const e = el("div", "tf-end");
   e.append(el("p", "", "You're all caught up."));
-  if (ctx.flag("FEATURE_DEBATES")) e.append(link("/debates", "btn btn-ghost", "More in Debates"));
+  e.append(link("/explore", "btn btn-ghost", "More in Explore"));
   return e;
 }
 

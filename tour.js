@@ -10,5 +10,5 @@ export const tourCards = () => cards.filter(c => !c.flag || flag(c.flag)).sort((
 
 registerTourCard({ id: "today", order: 1, title: "Today", body: "One question for everyone, every day. Answer, then see the world's verdict." });
 // Thread 2's card, shown once FEATURE_DEBATES is on.
-registerTourCard({ id: "debates", flag: "FEATURE_DEBATES", order: 2, title: "Debates", body: "Pick a side, make your case in 280 characters, and change minds. The best arguments climb the Top 10." });
+registerTourCard({ id: "debates", flag: "FEATURE_DEBATES", order: 2, title: "Explore", body: "Debates, the Top 10 and past verdicts live in Explore, so Home stays about people." });
 registerTourCard({ id: "me", order: 9, title: "Me", body: "Your streak and your answers. Save them to keep them on every device." });
