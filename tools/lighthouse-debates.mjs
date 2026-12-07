@@ -15,7 +15,9 @@ import { startHarness } from "../tests/debates-harness.mjs";
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const ASSERT = process.argv.includes("--assert"), BUDGET = { performance: 90, accessibility: 95 };
-const h = await startHarness({ port: 5194, fakePort: 54394, bundle: true });
+// The fake database gets any free port: a fixed one in the system's range for outgoing connections (32768 and up)
+// was sometimes already taken by this script's own database connections, and the run failed with EADDRINUSE.
+const h = await startHarness({ port: 5194, fakePort: 0, bundle: true });
 const q = async (sql, args) => (await h.admin.query(sql, args)).rows;
 
 // Something to show: twelve people voting and arguing on the open debates, and one closed into its verdict.

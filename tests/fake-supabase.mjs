@@ -145,6 +145,7 @@ export async function startFakeSupabase({ databaseUrl, port = 54321, anonKey = '
     res.end(JSON.stringify(out.body));
   });
   await new Promise(r => server.listen(port, r));
+  port = server.address().port;   // port 0: whatever free port the system gave
   return {
     url: `http://localhost:${port}`, anonKey, calls, from, signups, pool,
     userOf: token => tokens.get(token) || null,
