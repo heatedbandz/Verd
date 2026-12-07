@@ -12,7 +12,8 @@
     { "source": "/p/:id", "destination": "/api/post?id=:id" },
     { "source": "/privacy", "destination": "/privacy.html" },
     { "source": "/terms", "destination": "/terms.html" },
-    { "source": "/(me|settings|explore|archive|queue|debates|friends|admin)", "destination": "/index.html" },
+    { "source": "/(me|settings|explore|welcome|archive|queue|debates|friends|admin)", "destination": "/index.html" },
+    { "source": "/(@[A-Za-z0-9_]{1,30})", "destination": "/index.html" },
     { "source": "/(debates|friends|f)/(.*)", "destination": "/index.html" }
   ],
   "functions": {
@@ -24,7 +25,7 @@
   "headers": [
     { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
     { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
-    { "source": "/(|index.html|me|settings|explore|archive|queue|debates|friends|admin)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] },
+    { "source": "/(|index.html|me|settings|explore|welcome|archive|queue|debates|friends|admin)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] },
     { "source": "/(f/.*|admin)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }, { "key": "Cache-Control", "value": "private, max-age=0, must-revalidate" }] },
     { "source": "/(privacy|terms)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }] },
     { "source": "/((?!api/|q/|p/|d/).*)", "headers": [

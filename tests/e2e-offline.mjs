@@ -27,7 +27,7 @@ let fake, out, server, browser, today;
 function serveDist(dir, port){
   const s = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    if (p === '/' || /^\/(me|settings|explore|archive|queue|debates|friends)(\/.*)?$/.test(p)) p = '/index.html';
+    if (p === '/' || /^\/(@[A-Za-z0-9_]{1,30}|(me|settings|explore|welcome|archive|queue|debates|friends)(\/.*)?)$/.test(p)) p = '/index.html';
     if (p === '/privacy' || p === '/terms') p += '.html';
     const f = path.join(dir, p);
     if (!f.startsWith(dir) || !existsSync(f) || statSync(f).isDirectory()){ res.writeHead(404); return res.end(); }

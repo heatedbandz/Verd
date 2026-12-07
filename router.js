@@ -50,7 +50,9 @@ const strip = p => (p.replace(/\/+$/, "") || "/");
 // The route for an address: its own path, or a path under it (/debates/abc), or null (not found).
 export function routeFor(pathname){
   const p = strip(pathname);
-  const r = routes.find(x => x.path === p || (x.path !== "/" && p.startsWith(x.path + "/")));
+  // Someone's own link, /@name, is the "person" route (registered with path "/@").
+  if (/^\/@[A-Za-z0-9_]{1,30}$/.test(p)) return routes.find(x => x.path === "/@") || null;
+  const r = routes.find(x => x.path === p || (x.path !== "/" && x.path !== "/@" && p.startsWith(x.path + "/")));
   return r || null;
 }
 export function prefetch(name){
@@ -68,7 +70,7 @@ export function prefetchIdle(names){
 }
 
 // Where the route's base path ends and its own part starts: /debates/abc -> ["abc"].
-const paramsOf = (r, pathname) => strip(pathname).slice(r.path === "/" ? 1 : r.path.length + 1).split("/").filter(Boolean);
+const paramsOf = (r, pathname) => r.path === "/@" ? [strip(pathname).slice(2)] : strip(pathname).slice(r.path === "/" ? 1 : r.path.length + 1).split("/").filter(Boolean);
 
 async function show(pathname, how){
   const r = routeFor(pathname), name = r && on(r) ? r.name : "notfound";

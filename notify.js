@@ -8,7 +8,7 @@
 
 export const CATEGORIES = [
   ["daily",   "Daily question",  "Yesterday's verdict and today's question, at the hour you pick"],
-  ["friends", "Friends",         "When a friend posts or comments on your post"],
+  ["friends", "Activity",        "Flames, comments and replies on what you post, grouped"],
   ["debates", "Debate activity", "Replies and minds changed on your arguments"],
   ["recap",   "Weekly recap",    "Sunday's look back at your week"]
 ];

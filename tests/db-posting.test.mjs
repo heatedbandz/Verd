@@ -222,3 +222,35 @@ test('the recap counts the last 30 days with each friend', async () => {
   assert.deepEqual(r.month.map(x => [x.code, x.agree, x.of]), [[b.code, 5, 6]]);
   assert.equal(r.month_answers, 6);
 });
+
+// ---------- Batch 6: grouped alerts ----------
+test('alerts: flames and comments on one post are one line, naming the latest friend; replies and comment flames tell the commenter', async () => {
+  const a = await person('Ava'), b = await person('Ben'), c = await person('Cy'), d = await person('Dee');
+  await befriend(a, d);
+  const items = async u => (await call(u.id, 'my_notifications')).items.filter(x => ['flame', 'comment', 'reply', 'comment_flame'].includes(x.kind));
+  const { id } = await v2(a, 'Is a hot dog a sandwich?', 'world');
+  await call(b.id, 'like_post', [id, true, 'US', null, null]);
+  assert.deepEqual((await items(a)).map(x => [x.text, x.n]), [['Someone flamed your post', 1]], 'a stranger is Someone');
+  await call(b.id, 'like_post', [id, false, 'US', null, null]);
+  await call(b.id, 'like_post', [id, true, 'US', null, null]);
+  await call(c.id, 'like_post', [id, true, 'US', null, null]);
+  await call(d.id, 'like_post', [id, true, 'US', null, null]);
+  assert.deepEqual((await items(a)).map(x => [x.text, x.n, x.link]), [['Dee and 2 others flamed your post', 3, '/me?post=' + id]], 'one line, a tap twice counts once');
+  await call(a.id, 'like_post', [id, true, 'US', null, null]);
+  assert.equal((await items(a)).length, 1, 'your own flame tells nobody');
+  // Comments, and a reply to Ben's comment: Ava hears of both comments, Ben of the reply.
+  await call(b.id, 'judge_post', [id, true, 'US', null, null]);
+  await call(c.id, 'judge_post', [id, false, 'US', null, null]);
+  const top = await call(b.id, 'create_comment', [id, 'Obviously yes', 'US', null, null, null]);
+  await call(c.id, 'create_comment', [id, 'Obviously not', 'US', null, null, top.id]);
+  assert.deepEqual((await items(a)).map(x => x.text).sort(), ['Dee and 2 others flamed your post', 'Someone and 1 other commented on your post']);
+  assert.deepEqual((await items(b)).map(x => x.text), ['Someone replied to your comment']);
+  await call(d.id, 'like_comment', [top.id, true, 'US', null, null]);
+  assert.deepEqual((await items(b)).map(x => x.text).sort(), ['Someone flamed your comment', 'Someone replied to your comment']);
+  // Read ones stay apart from new ones.
+  await call(a.id, 'notifications_read');
+  const e = await person('Eli');
+  await call(e.id, 'like_post', [id, true, 'US', null, null]);
+  const now = await items(a);
+  assert.deepEqual(now.filter(x => !x.read).map(x => [x.text, x.n]), [['Someone flamed your post', 1]]);
+});

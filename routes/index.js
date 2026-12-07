@@ -13,6 +13,9 @@ registerRoute({ name: "me", path: "/me", title: "Me", nav: { label: "Me", icon: 
 registerRoute({ name: "settings", path: "/settings", title: "Settings", load: () => import("./settings.js") });
 registerRoute({ name: "archive", path: "/archive", title: "Past verdicts", load: () => import("./archive.js") });
 registerRoute({ name: "queue", path: "/queue", title: "Ask the world", load: () => import("./queue.js") });
+// Someone's own link (/@name, for bios) and the page that says what Verd is, for people who arrived by a link.
+registerRoute({ name: "person", path: "/@", title: "On Verd", load: () => import("./person.js") });
+registerRoute({ name: "welcome", path: "/welcome", title: "Welcome to Verd", load: () => import("./welcome.js") });
 
 // The + button: a new post for the tab you're on (Friends, World, Country, Near me), or a daily question to suggest.
 // Debates add theirs on the Debates pages.

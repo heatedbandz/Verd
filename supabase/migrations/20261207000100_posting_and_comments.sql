@@ -41,6 +41,16 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function verd_private.public_wait(uuid) from public, anon, authenticated;
 
+-- ---------- How an alert names someone ----------
+-- A mutual friend by their name (or @name); anyone else is "Someone", so an alert never says who a stranger is.
+create or replace function verd_private.who_for(actor uuid, viewer uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select case when actor is not null and verd_private.mutual(actor, viewer)
+              then coalesce((select coalesce(nullif(btrim(p.name), ''), '@' || p.username) from public.profiles p where p.id = actor), 'A friend')
+              else 'Someone' end
+$$;
+revoke all on function verd_private.who_for(uuid, uuid) from public, anon, authenticated;
+
 -- ---------- Writing a post: answers, kind ----------
 -- create_post does the checks and the limits as before; this adds the third and fourth answers and the kind.
 -- opts: none (Yes and No), or 2 to 4 different answers of 1 to 30 characters. kind 'advice' goes to friends only
@@ -173,6 +183,7 @@ declare
   n      int;
   prev   timestamptz;
   par    bigint;
+  to_whom uuid;
   new_id bigint;
   now_is text;
 begin
@@ -213,6 +224,20 @@ begin
   values (pid, uid, clean, case mine when 1 then 0 when -1 then 1 end,
           case when verd_private.review_first() then 'pending' else 'approved' end, par)
   returning id, status into new_id, now_is;
+  -- Alerts (grouped in my_notifications): the post's owner, and whoever wrote the comment replied to.
+  if now_is = 'approved' then
+    if p.user_id <> uid then
+      perform verd_private.notify(p.user_id, 'friends', 'comment', uid, verd_private.who_for(uid, p.user_id) || ' commented on your post',
+                                  '/me?post=' || pid, 'comment:' || pid || ':' || new_id);
+    end if;
+    if reply_to is not null then
+      select c.user_id into to_whom from public.comments c where c.id = reply_to;
+      if to_whom is not null and to_whom <> uid and to_whom <> p.user_id then
+        perform verd_private.notify(to_whom, 'friends', 'reply', uid, verd_private.who_for(uid, to_whom) || ' replied to your comment', '/',
+                                    'reply:' || pid || ':' || new_id);
+      end if;
+    end if;
+  end if;
   return jsonb_build_object('id', new_id, 'status', now_is, 'parent', par);
 end $$;
 revoke all on function public.create_comment(bigint, text, text, text, text, bigint) from public, anon;
@@ -241,6 +266,10 @@ begin
   end if;
   if liked then
     insert into public.comment_likes (comment_id, user_id) values (cid, uid) on conflict do nothing;
+    if found and c.user_id <> uid then
+      perform verd_private.notify(c.user_id, 'friends', 'comment_flame', uid, verd_private.who_for(uid, c.user_id) || ' flamed your comment', '/',
+                                  'cflame:' || c.post_id || ':' || cid || ':' || uid);
+    end if;
   else
     delete from public.comment_likes l where l.comment_id = cid and l.user_id = uid;
   end if;

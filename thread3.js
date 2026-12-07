@@ -151,7 +151,7 @@ registerSettingsSection({ id: "look", order: 35, flag: ON, render: section("Them
 registerSettingsSection({ id: "feel", order: 25, more: true, flag: ON, render: section("Feel", "Haptics and Predict the split", "renderFeel") });
 
 // ---------- The first-run tour ----------
-registerTourCard({ id: "friends", flag: ON, order: 4, title: "Friends", body: "Add your friends and see what they post in the Friends tab. Only your friends see what you post there." });
+registerTourCard({ id: "friends", flag: ON, order: 4, title: "Friends", body: "Add friends to see what they post. Only friends see what you post to them, and Close friends only what's for them." });
 
 // ---------- Add to home screen: after your third day, asked at most twice ----------
 let deferred = null;

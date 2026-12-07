@@ -23,6 +23,12 @@ export async function drawPosts(box, ctx, focus = null){
   ul.replaceChildren();
   const want = focus && posts.find(p => String(p.id).replace(/^p/, "") === String(focus));
   if (focus && !want) box.insertBefore(el("p", "note", "That question isn't up anymore."), ul);
+  // Someone who came by a shared link and has never used Verd: one line on what it is.
+  if (focus && !Object.keys(store.get("myVotes", {}) || {}).length){
+    const w = el("a", "tlink-card"); w.href = "/welcome"; w.dataset.route = "";
+    w.innerHTML = icon("info") + "<span><b>New to Verd?</b><small>One question a day, and where everyone lands. See how it works.</small></span>" + icon("right");
+    box.insertBefore(w, top);
+  }
   if (want) posts = [want, ...posts.filter(p => p !== want)];
   if (!posts.length){ ul.append(el("p", "end", "No questions from people yet. Ask the first one.")); return; }
   for (const p of posts){ const li = card(p, ctx); if (p === want) li.classList.add("is-focus"); ul.append(li); }

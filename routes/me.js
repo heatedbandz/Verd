@@ -121,7 +121,8 @@ function profile(sec){
     prof.onclick = () => editProfile();
     more.onclick = () => ctx.menu("Profile", [
       { label: "Name and emoji", sub: "Your @name and the emoji friends see", icon: "user", run: () => import("../signin.js").then(m => m.nameSheet(ctx, acct)) },
-      ctx.flag("FEATURE_FRIENDS") && { label: "Avatar", sub: "Make one instead of a photo", icon: "style", run: avatarSheet }
+      ctx.flag("FEATURE_FRIENDS") && { label: "Avatar", sub: "Make one instead of a photo", icon: "style", run: avatarSheet },
+      acct.username && { label: "My link", sub: "verd/@" + acct.username + ", for your bio", icon: "link", run: () => ctx.navigate("/@" + acct.username) }
     ]);
     row.append(ph, file, prof, more); sec.append(row);
   }
@@ -161,6 +162,8 @@ async function postsGrid(sec){
   if (!list || !list.length) return false;
   const h = el("h2", "", "Your posts"); sec.append(h);
   const grid = el("div", "me-grid");
+  // From an alert ("Sam and 2 others flamed your post"): /me?post=<id> opens that post.
+  const want = new URLSearchParams(location.search).get("post");
   const { postAnswers, postCounts, shares: pcts } = await import("../core.js");
   for (const p of list){
     const tile = el("button", "me-tile" + (p.photos ? " has-photo" : "") + (p.kind === "advice" ? " is-advice" : "")); tile.type = "button";
@@ -186,8 +189,10 @@ async function postsGrid(sec){
       body.append(del);
     } });
     grid.append(tile);
+    if (String(p.id) === want) setTimeout(() => tile.click(), 0);
   }
   sec.append(grid);
+  if (want) history.replaceState(history.state, "", "/me");
 }
 
 // ---------- Your opinion type: unlocks after 3 answers with a known split ----------

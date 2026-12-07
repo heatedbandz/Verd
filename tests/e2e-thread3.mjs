@@ -524,3 +524,51 @@ test('friends and profile: close friends and a post only they see, people you ma
   assert.deepEqual([...a.page.errors], []);
   await a.ctx.close();
 });
+
+test('alerts, links and welcome: flames on a post come as one grouped line that opens the post, your own @link, someone else\'s, and the welcome page', async () => {
+  const mod = await person('Mod3');
+  await q('insert into public.moderators (user_id) values ($1) on conflict do nothing', [mod.id]);
+  await q(`update public.app_config set value = 0 where key in ('posting_paused', 'post_gap_seconds', 'comment_gap_seconds', 'public_wait_start', 'public_wait_min')`);
+  await q(`update public.app_config set value = 1 where key = 'auto_approve'`);
+  const me = await person('Ola'), f1 = await person('Pia'), f2 = await person('Quin');
+  await q(`update public.profiles set username = 'ola_x' where id = $1`, [me.id]);
+  await q(`update public.profiles set username = 'pia_x' where id = $1`, [f1.id]);
+  await befriend(me, f1); await befriend(me, f2);
+  await call(me.id, 'create_post_v2', ['Bangs or no bangs?', 'friends', 'US', null, null, null, 'post', null]);
+  const pid = (await one(`select id from public.posts where body = 'Bangs or no bangs?'`)).id;
+  await call(f1.id, 'like_post', [pid, true]); await call(f2.id, 'like_post', [pid, true]);
+
+  // One line for both flames, and it opens the post on Me.
+  const a = await phone(me, { asks: false });
+  await a.page.goto(site + '/');
+  await a.page.getByRole('button', { name: /^For you, \d+ new$/ }).click();
+  const line = sheet(a.page).getByRole('link', { name: /^(Pia|Quin) and 1 other flamed your post$/ });
+  await line.waitFor();
+  await line.click();
+  await a.page.waitForURL(u => u.pathname === '/me');
+  await sheet(a.page).getByText('Bangs or no bangs?').waitFor();
+  await a.page.keyboard.press('Escape');
+
+  // Your own link, from Me's More menu: copy it for your bio.
+  await a.page.goto(site + '/@ola_x');
+  await a.page.getByRole('button', { name: 'Copy my link' }).waitFor();
+  await a.page.getByText(/\/@ola_x$/).waitFor();
+  assert.deepEqual([...a.page.errors], []);
+  await a.ctx.close();
+
+  // Someone else's link, opened by a guest: Add friend asks them to sign in, and a line on what Verd is.
+  const g = await phone(null, { asks: false });
+  await g.page.goto(site + '/@pia_x');
+  await g.page.getByRole('heading', { name: '@pia_x' }).waitFor();
+  await g.page.getByRole('button', { name: 'Add friend' }).waitFor();
+  await g.page.getByRole('heading', { name: "What's Verd?" }).waitFor();
+  await g.page.goto(site + '/@nobody_here');
+  await g.page.getByText('Nobody on Verd goes by @nobody_here.').waitFor();
+  await g.page.goto(site + '/welcome');
+  await g.page.getByRole('heading', { name: 'One question a day. See where everyone lands.' }).waitFor();
+  await g.page.getByRole('button', { name: 'Continue with Google' }).waitFor();
+  await g.page.getByRole('link', { name: "Answer today's question" }).click();
+  await g.page.waitForURL(u => u.pathname === '/');
+  assert.deepEqual([...g.page.errors], []);
+  await g.ctx.close();
+});
