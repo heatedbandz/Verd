@@ -33,11 +33,70 @@ export async function mountFeed(c){
   if (!box || started || !live()) return;
   started = true;
   await styled;
+  box.replaceChildren(skeleton());   // grey shapes while the first posts load
   addEventListener("verd:scope", () => { if (Date.now() - loadedAt > 60000) load().then(draw); else draw(); });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - loadedAt > 120000) load().then(draw); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkNew(); });
   addEventListener("verd:posted", () => load().then(draw));
   addEventListener("verd:unfold", () => draw());
+  setInterval(() => { if (document.visibilityState === "visible") checkNew(); }, 60000);
+  pullToRefresh();
   await load(); draw();
+}
+
+// ---------- Fresh posts: a "new posts" pill instead of the page jumping, and pull down to refresh (2026-12-07) ----------
+let fresh = null, checking = false;
+async function checkNew(){
+  if (checking || !data || Date.now() - loadedAt < 30000) return;
+  checking = true;
+  try{
+    const r = await ctx.backend.rpc("get_posts", placeArgs()).catch(() => null);
+    if (!r || !r.posts) return;
+    const known = new Set(data.posts.map(p => String(p.id)));
+    const scope = currentScope();
+    const added = r.posts.filter(p => !known.has(String(p.id)) && !p.mine && SEES[scope].includes(p.scope));
+    fresh = r; loadedAt = Date.now();
+    if (added.length) showPill(added.length); else { applyFresh(false); }
+  } finally { checking = false; }
+}
+function applyFresh(scroll){
+  if (!fresh) return;
+  data = { ...data, posts: fresh.posts || [], open: fresh.open !== false }; fresh = null;
+  hidePill(); draw();
+  if (scroll && box) box.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+let pill = null;
+function showPill(k){
+  if (!pill){ pill = btn("tf-pill", ""); pill.onclick = () => applyFresh(true); document.body.append(pill); }
+  pill.innerHTML = icon("up"); pill.append(el("span", "", k === 1 ? "1 new post" : k + " new posts"));
+  pill.hidden = false;
+}
+function hidePill(){ if (pill) pill.hidden = true; }
+// At the very top of Home, pulling down past the line reloads the feed.
+function pullToRefresh(){
+  let y0 = null, dy = 0, mark = null;
+  const onHome = () => document.documentElement.dataset.route === "today" && !document.querySelector("dialog[open]");
+  addEventListener("touchstart", e => { y0 = onHome() && scrollY <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  addEventListener("touchmove", e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 12){
+      if (!mark){ mark = el("div", "tf-pull"); mark.innerHTML = icon("up"); document.body.append(mark); }
+      mark.style.transform = "translate(-50%," + Math.min(64, dy / 2) + "px) rotate(" + (dy > 80 ? 0 : 180) + "deg)";
+      mark.classList.toggle("ready", dy > 80);
+    }
+  }, { passive: true });
+  addEventListener("touchend", async () => {
+    const go = y0 != null && dy > 80; y0 = null;
+    if (mark){ mark.classList.add("spin"); }
+    if (go){ haptics.light(); try{ await load(); hidePill(); fresh = null; draw(); }catch{} }
+    if (mark){ mark.remove(); mark = null; }
+  }, { passive: true });
+}
+function skeleton(){
+  const w = el("div", "tf-list");
+  for (let i = 0; i < 3; i++){ const c = el("div", "tf-card tf-skel"); c.append(el("i", "s1"), el("i", "s2"), el("i", "s3")); w.append(c); }
+  w.setAttribute("aria-busy", "true"); w.setAttribute("aria-label", "Loading posts");
+  return w;
 }
 
 // ---------- Loading: everything once, then each tab is a filter ----------
@@ -56,9 +115,28 @@ async function load(){
   loadedAt = Date.now();
 }
 
+// Latest (newest first, as the database sends them) or Top (most flamed in the last day first, then the rest).
+let sort = store.get("feedSort", "latest") === "top" ? "top" : "latest";
+const DAY = 864e5;
+function sorted(list){
+  if (sort !== "top") return list;
+  const now = Date.now(), score = p => n(p.likes) * 3 + n(p.total) + (p.comments || []).length * 2;
+  const recent = list.filter(p => now - p.t < DAY), older = list.filter(p => now - p.t >= DAY);
+  const by = (a, b) => score(b) - score(a) || b.t - a.t;
+  return [...recent.sort(by), ...older.sort(by)];
+}
+function sortBar(){
+  const w = el("div", "tf-sort"); w.setAttribute("role", "group"); w.setAttribute("aria-label", "Sort posts");
+  for (const [k, label] of [["latest", "Latest"], ["top", "Top"]]){
+    const b = btn("tf-sort-b", label, () => { if (sort === k) return; sort = k; store.set("feedSort", k); draw(); });
+    b.setAttribute("aria-pressed", String(sort === k)); w.append(b);
+  }
+  return w;
+}
+
 function itemsFor(scope){
   if (!data) return [];
-  const posts = data.posts.filter(p => SEES[scope].includes(p.scope) && (!p.status || p.status === "approved" || p.mine)).map(p => ({ type: "post", p }));
+  const posts = sorted(data.posts.filter(p => SEES[scope].includes(p.scope) && (!p.status || p.status === "approved" || p.mine))).map(p => ({ type: "post", p }));
   if (scope === "friends") return [...data.asks.map(a => ({ type: "ask", a })), ...posts];
   return posts;   // debates live in Explore since 2026-12-07, not in the World feed
 }
@@ -68,7 +146,7 @@ function draw(){
   const scope = currentScope();
   if (io){ io.disconnect(); io = null; }
   const list = el("div", "tf-list"), more = el("div", "tf-more");
-  box.replaceChildren(composer(scope), list);
+  box.replaceChildren(composer(scope), sortBar(), list);
   drawn = scope;
   // Answered on an earlier visit: the question lives in Explore now, with one line here pointing to it.
   if (document.documentElement.classList.contains("q-done")) list.append(doneLine());
