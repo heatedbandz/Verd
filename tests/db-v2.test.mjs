@@ -859,7 +859,7 @@ const CALLABLE = {
     'accept_invite(tok text)', 'add_friend(c text)', 'ban_author(what text, iid bigint, for_days integer, why text)',
     'ban_person(c text, for_days integer, why text)', 'block_user(c text)',
     'cast_vote(d date, c smallint, n smallint, cc text, st text, ci text)', 'clear_username(c text)',
-    'create_comment(pid bigint, body text, cc text, st text, ci text)',
+    'create_comment(pid bigint, body text, cc text, st text, ci text, reply_to bigint)',
     'create_post(body text, color smallint, scope text, cc text, st text, ci text, opt_a text, opt_b text, pics text[])',
     'decline_friend(c text)', 'delete_account(sure boolean)', 'delete_mine(what text, iid bigint)', 'find_user(n text)',
     'friend_match(codes text[])', 'friend_requests()', 'friends_votes(d date)', 'get_archive(before date, lim integer)',
@@ -946,6 +946,18 @@ const ADDED = {
   flames: {
     anon: [],
     authenticated: ['like_post(pid bigint, liked boolean, cc text, st text, ci text)', 'profile_photos(codes text[])', 'set_profile_photo(pic text)']
+  },
+  // Posting and comments (Batch 4): 20261207000100_posting_and_comments.sql. Signed in only.
+  posting: {
+    anon: [],
+    authenticated: ['create_post_v2(body text, scope text, cc text, st text, ci text, opts text[], kind text, pics text[])',
+      'edit_post(pid bigint, body text)', 'like_comment(cid bigint, liked boolean, cc text, st text, ci text)',
+      'vote_post(pid bigint, choice integer, cc text, st text, ci text)']
+  },
+  // Friends and profile (Batch 5): 20261208000100_friends_and_profile.sql. Signed in only.
+  profile: {
+    anon: [],
+    authenticated: ['my_close_friends()', 'my_posts()', 'set_close_friend(c text, on_ boolean)', 'set_profile_link(link text)']
   },
   // Thread 2 (Debates, ranks and Top 10): 20261202100000_debates.sql. Reading the arena needs no account.
   thread2: {

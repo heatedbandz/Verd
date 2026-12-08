@@ -481,11 +481,11 @@ test('the answer streak the database counts is the one the app shows, and copied
   assert.equal(await streakOf(copied), 2);
 });
 
-test('public posts wait 30 minutes, 5 less for each streak day, never under 5; friends posts have no daily limit', async () => {
+test('public posts wait 30 minutes in your first week, then 10; friends posts have no daily limit', async () => {
   const u = await realUser();
   const wait = async () => (await call(u, 'select public.my_profile() as r')).public_wait;
   const later = mins => admin(`update public.posts set created_at = created_at - make_interval(mins => $2) where user_id = $1`, [u, mins]);
-  assert.deepEqual(await wait(), { every: 30, next: 0, step: 5, min: 5 });
+  assert.deepEqual(await wait(), { every: 30, next: 0, step: 5, min: 10 });
   await post(u, 'Is cereal a soup?');
   const w = await wait();
   assert.ok(w.next > 29 * 60 && w.next <= 30 * 60, 'next public post in 30 minutes: ' + w.next);
@@ -494,17 +494,16 @@ test('public posts wait 30 minutes, 5 less for each streak day, never under 5; f
   await assert.rejects(post(u, 'Is my state the best?', 'state', 'US', 'Texas'), /next public post in 27 min/, 'every public audience waits');
   // Posts to friends don't wait like that, and have no daily limit: only the 2 minutes between any two posts.
   for (let i = 1; i <= 6; i++) { await post(u, 'Friends question number ' + i + '?', 'friends'); await later(3); }
-  // 3 days in a row: 15 minutes. The public post is 21 minutes old by now, so the next can go.
+  // A streak no longer changes it.
   await answered(u, [2, 1, 0]);
-  assert.deepEqual(await wait(), { every: 15, next: 0, step: 5, min: 5 });
+  assert.equal((await wait()).every, 30);
+  // After the first week: 10 minutes. The public post is 21 minutes old by now, so the next can go.
+  await admin(`update public.profiles set created_at = now() - interval '8 days' where id = $1`, [u]);
+  assert.deepEqual(await wait(), { every: 10, next: 0, step: 5, min: 10 });
   await post(u, 'Is a hot dog a sandwich?');
   await later(3);
-  await assert.rejects(post(u, 'Is a taco a sandwich?'), /next public post in 12 min/);
-  // 5 days or more: 5 minutes, and never less.
-  await answered(u, [9, 8, 7, 6, 5, 4, 3]);
-  assert.equal((await wait()).every, 5);
-  await assert.rejects(post(u, 'Is a taco a sandwich?'), /next public post in 2 min/);
-  await later(2);
+  await assert.rejects(post(u, 'Is a taco a sandwich?'), /next public post in 7 min/);
+  await later(7);
   await post(u, 'Is a taco a sandwich?');
   // A deleted public post still counts for the wait.
   const v = await realUser(), gone = await post(v, 'Is a wrap a sandwich?');

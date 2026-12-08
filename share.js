@@ -113,20 +113,21 @@ function wrap(g, text, width){
   for (const w of text.split(" ")){ const t = line ? line + " " + w : w; if (line && g.measureText(t).width > width){ lines.push(line); line = w; } else line = t; }
   return line ? [...lines, line] : lines;
 }
+// Story-sized (1080 x 1920, 2026-12-07) with the top and bottom 250 px kept clear for the story app's own buttons.
 export function drawCard(){
-  const q = todayQuestion() || qFor(S.today), W = 1080, H = 1350, P = 88, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const q = todayQuestion() || qFor(S.today), W = 1080, H = 1920, P = 88, T = 100, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const g = cv.getContext("2d"), [c0, c1] = (DATA.house && DATA.house.question) || ["#1d3461", "#0b1630"];
   let gr = g.createLinearGradient(W * .37, 0, W * .63, H); gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.fillRect(0, 0, W, H);
   gr = g.createRadialGradient(0, 0, 0, 0, 0, W * 1.2); gr.addColorStop(0, "rgba(255,255,255,.1)"); gr.addColorStop(.6, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, W, H);
   g.fillStyle = "white"; g.textBaseline = "alphabetic";
-  g.font = "850 60px " + FONT; g.fillText("Verd", P, 160);
-  g.font = "600 36px " + FONT; g.textAlign = "right"; g.fillText("No. " + no(), W - P, 158); g.textAlign = "left";
+  g.font = "850 60px " + FONT; g.fillText("Verd", P, 160 + T);
+  g.font = "600 36px " + FONT; g.textAlign = "right"; g.fillText("No. " + no(), W - P, 158 + T); g.textAlign = "left";
   let size = 124, lines;
-  do { size -= 6; g.font = "850 " + size + "px " + FONT; lines = wrap(g, q.text, W - 2 * P); } while ((lines.length > 5 || lines.length * size * 1.04 > 500) && size > 56);
+  do { size -= 6; g.font = "850 " + size + "px " + FONT; lines = wrap(g, q.text, W - 2 * P); } while ((lines.length > 6 || lines.length * size * 1.04 > 760) && size > 56);
   const l1 = verdictLine(), l2 = "Which side are you on?"; g.font = "700 50px " + FONT; const l1s = wrap(g, l1, W - 2 * P);
-  const n = q.answers.length, gap = 24, pw = (W - 2 * P - gap * (n - 1)) / n, ph = 120, py = H - 330;
+  const n = q.answers.length, gap = 24, pw = (W - 2 * P - gap * (n - 1)) / n, ph = 120, py = H - 330 - 2 * T;
   const block = lines.length * size * 1.04 + 40 + l1s.length * 62 + 42;
-  let y = 200 + Math.max(40, (py - 200 - block) / 2) + size * .8;
+  let y = 200 + T + Math.max(40, (py - 200 - T - block) / 2) + size * .8;
   g.font = "850 " + size + "px " + FONT; for (const l of lines){ g.fillText(l, P, y); y += size * 1.04; }
   y += 40; g.font = "700 50px " + FONT; for (const l of l1s){ g.fillText(l, P, y); y += 62; }
   g.font = "500 42px " + FONT; g.fillText(l2, P, y);
@@ -136,14 +137,14 @@ export function drawCard(){
     let fs = 44; do { g.font = "700 " + fs + "px " + FONT; fs -= 2; } while (g.measureText(o).width > pw - 40 && fs > 22);
     g.fillStyle = "white"; g.textAlign = "center"; g.fillText(o, x + pw / 2, py + ph / 2 + fs * .36); g.textAlign = "left";
   });
-  g.font = "600 34px " + FONT; g.fillText("Answer at " + siteUrl().replace(/^https?:\/\//, "").replace(/\/$/, ""), P, H - 100);
+  g.font = "600 34px " + FONT; g.fillText("Answer at " + siteUrl().replace(/^https?:\/\//, "").replace(/\/$/, ""), P, H - 100 - 2 * T);
   return cv;
 }
 const toFile = cv => new Promise(res => { try{ cv.toBlob(b => res(b ? new File([b], "verd-" + no() + ".png", { type: "image/png" }) : null), "image/png"); }catch{ res(null); } });
 function download(file){
   try{ const a = el("a"); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }catch{}
 }
-// Save card: just the picture, for a story. A phone's share sheet gets the picture alone; a computer downloads it.
+// Story picture: just the picture, story-sized. A phone's share sheet gets the picture alone; a computer downloads it.
 export async function saveCard(ctx){
   if (!mine()) return;
   const file = await toFile(drawCard());

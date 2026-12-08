@@ -15,7 +15,10 @@ import { RULES } from "../debates/rules.js";
 import { shareCard } from "../debates/share.js";
 import { LIMITS, HELP, screen, tierFor, TIERS, crowdLine, closesIn, sortArgs, canEdit, batcher, RANK } from "../debates-core.js";
 
-const FILTERS = [["hot", "Hot"], ["new", "New"], ["top", "Top Today"], ["rising", "Rising"], ["fixit", "Fix-it"], ["versus", "Versus"], ["closed", "Verdicts"]];
+// Simpler since 2026-12-07: no Fix-it filter or composer, no "Changed my mind" and no minds-changed counts. Old
+// Fix-it debates still open and show their fixes; the database keeps everything.
+const SIMPLE = true;
+const FILTERS = [["hot", "Hot"], ["new", "New"], ["top", "Top Today"], ["rising", "Rising"], ["versus", "Versus"], ["closed", "Verdicts"]];
 const KIND = { debate: "Debate", fixit: "Fix-it", versus: "Versus" };
 const TOPICS = [["takes", "Hot takes"], ["school", "School"], ["food", "Food"], ["style", "Style"], ["sports", "Sports"], ["music", "Music"],
   ["money", "Money"], ["tech", "Tech"], ["future", "Future"], ["life", "Life"], ["rather", "Would you rather"], ["dating", "Dating"]];
@@ -141,7 +144,7 @@ function makeScreen(root, ctx){
     meta.append(el("span", "", d.kind === "fixit" ? (n(k.solutions) ? n(k.solutions) + (n(k.solutions) === 1 ? " fix proposed" : " fixes proposed") : "No fixes yet. Propose one.")
       : d.my_side != null ? crowdLine(a0 + b0) : a0 + b0 ? crowdLine(a0 + b0) + " · pick a side to see the split" : crowdLine(0)));
     if (n(k.args)){ const ar = el("span", "db-argn"); ar.innerHTML = ICON.talk; ar.append(n(k.args) + (n(k.args) === 1 ? " argument" : " arguments")); meta.append(ar); }
-    if (n(k.minds)) meta.append(el("span", "", n(k.minds) + (n(k.minds) === 1 ? " mind changed" : " minds changed")));
+    if (!SIMPLE && n(k.minds)) meta.append(el("span", "", n(k.minds) + (n(k.minds) === 1 ? " mind changed" : " minds changed")));
     meta.append(el("span", "", d.status === "closed" ? "Verdict in" : closesIn(d.closes_at)));
     meta.append(el("span", "", by(d.by, d.verd)));
     c.append(meta); a.append(c); li.append(a); return li;
@@ -158,7 +161,7 @@ function makeScreen(root, ctx){
     const list = el("ul", "db-list"); list.setAttribute("aria-busy", "true");
     for (let i = 0; i < 3; i++){ const s = el("li"); s.append(el("div", "db-skel")); list.append(s); }
     main.append(chips, list); grid.append(main, aside); box.append(grid);
-    debaterCard(aside); miniBoard(aside);
+    miniBoard(aside);   // the debater rank card was cut on 2026-12-07
     const load = async () => {
       try{
         const r = await rpc("debates_feed", { f: S.filter, lim: 40 });
@@ -244,10 +247,10 @@ function makeScreen(root, ctx){
     clear(); box.replaceChildren(header(""));
     const back = btn("ghost db-back", "Back", () => history.length > 1 ? history.back() : go("/debates"), "back"); box.append(back);
     const c = el("section", "db-card"), f = el("form", "db-compose"); f.noValidate = true;
-    let k = kind === "fix" ? "fixit" : "debate";
+    let k = "debate";
     c.append(el("h2", "", "Start something"));
     const kinds = el("div", "db-kinds"); kinds.setAttribute("role", "group"); kinds.setAttribute("aria-label", "Kind");
-    const kb = [["debate", "Debate", "For or against a claim"], ["versus", "Versus", "A or B, fast"], ["fixit", "Fix-it", "A problem to solve"]].map(([v, name, sub]) => {
+    const kb = [["debate", "Debate", "For or against a claim"], ["versus", "Versus", "A or B, fast"]].map(([v, name, sub]) => {
       const b = el("button"); b.type = "button"; b.append(name, el("small", "", sub)); b.onclick = () => { k = v; paint(); }; return [v, b]; });
     kinds.append(...kb.map(x => x[1]));
     const tl = el("label", "", "Title"); tl.htmlFor = "dbt";
@@ -323,7 +326,7 @@ function makeScreen(root, ctx){
     const k = d.counts || {}, out = [];
     if (d.kind === "fixit") out.push(el("span", "", n(k.solutions) + (n(k.solutions) === 1 ? " fix" : " fixes")));
     else out.push(el("span", "", crowdLine(n(k.a) + n(k.b))));
-    if (n(k.minds)) out.push(el("span", "", n(k.minds) + (n(k.minds) === 1 ? " mind changed" : " minds changed")));
+    if (!SIMPLE && n(k.minds)) out.push(el("span", "", n(k.minds) + (n(k.minds) === 1 ? " mind changed" : " minds changed")));
     out.push(el("span", "", closesIn(d.closes_at)), el("span", "", d.verd ? "From Verd" : "Started by " + by(d.by)));
     return out;
   }
@@ -402,13 +405,13 @@ function makeScreen(root, ctx){
       if (d.my_side != null && d.my_side !== a.side) a.votes_other = n(a.votes_other) + (on ? 1 : -1);
       up.setAttribute("aria-pressed", String(on)); up.lastChild.textContent = String(a.votes);
       try{ await session(); const r = await rpc("upvote_argument", { aid: a.id, on_: on }, true); a.votes = r.votes; a.votes_other = r.votes_other; up.lastChild.textContent = String(r.votes);
-        if (on && d.my_side != null && d.my_side !== a.side) toast("Respect. Upvoting the other side counts toward your rank."); }
+        if (on && d.my_side != null && d.my_side !== a.side) toast("Upvoted."); }
       catch(x){ a.upvoted = !on; a.votes = n(a.votes) + (on ? -1 : 1); up.setAttribute("aria-pressed", String(!on)); up.lastChild.textContent = String(a.votes); toast(friendly(x)); }
     };
     acts.append(up);
     const iArgued = d.arguments.some(x => x.mine);
     const changedHere = d.my_change && d.my_change.argument_id === a.id;
-    if (!a.mine && a.status === "live" && !iArgued && (changedHere || (d.my_side != null && d.my_side !== a.side && !d.my_change))){
+    if (!SIMPLE && !a.mine && a.status === "live" && !iArgued && (changedHere || (d.my_side != null && d.my_side !== a.side && !d.my_change))){
       const m = el("button", "db-vote mind"); m.type = "button"; m.innerHTML = ICON.mind;
       m.append(changedHere ? "Changed my mind · Undo" : "Changed my mind"); m.setAttribute("aria-pressed", String(!!changedHere));
       m.onclick = async () => {
@@ -626,7 +629,8 @@ function makeScreen(root, ctx){
   async function renderTop(){
     clear(); box.replaceChildren(header("top"));
     const grid = el("div", "db-boards"); box.append(grid);
-    const names = [["debates", "Top 10 Debates Today"], ["questions", "Top 10 Questions Today"], ["debaters", "Top Debaters This Week"], ["oracles", "Top Oracles This Week"]];
+    // Top Debaters and Top Oracles boards were cut on 2026-12-07 (no ranking people, only debates and questions).
+    const names = [["debates", "Top 10 Debates Today"], ["questions", "Top 10 Questions Today"]];
     // One placeholder, then every board at once: nothing on the page jumps as the boards arrive one by one.
     grid.append(el("div", "db-skel"));
     const got = await Promise.all(names.map(([k]) => rpc("debates_board", { board: k }).catch(x => ({ failed: x }))));
@@ -662,8 +666,7 @@ function makeScreen(root, ctx){
     const sec = (title, rows, none) => { const c = el("section", "db-card"); c.append(el("h2", "", title)); c.append(rows.length ? boardList(rows) : el("p", "db-note", none)); return c; };
     page.replaceChildren(
       sec("Debates of the Day", h.debates.map(d => ({ title: d.title, sub: d.day + (d.by ? " · Started by @" + d.by : " · From Verd"), href: "/debates/" + d.id + "/verdict" })), "The first Debate of the Day is crowned at midnight Pacific. It could be yours."),
-      sec("Questions of the Day by players", h.questions.map(q => ({ title: q.text, sub: q.day + " · Asked by @" + q.by })), "When a player's question becomes the daily question, it's honored here."),
-      sec("Top debaters by week", h.debaters.map(p => ({ rank: p.rank, title: "@" + p.by, sub: p.week + ` · ${plural(n(p.detail.minds), "mind", "minds")} changed` })), "Each week's top three debaters land here."));
+      sec("Questions of the Day by players", h.questions.map(q => ({ title: q.text, sub: q.day + " · Asked by @" + q.by })), "When a player's question becomes the daily question, it's honored here."));
   }
   function renderRules(){
     clear(); box.replaceChildren(header("rules"));

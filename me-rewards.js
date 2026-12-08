@@ -113,8 +113,9 @@ export async function renderInbox(root, ctx){
   // The same note several times ("River answered your ask") shows once, with how many.
   const items = [], seen = new Map();
   for (const x of inboxItems(n, ctx.flag).filter(x => !x.read)){
-    const had = seen.get(x.text); if (had){ had.n++; continue; }
-    const it = { ...x, n: 1 }; seen.set(x.text, it); items.push(it);
+    // Flames, comments and replies come already grouped ("Sam and 2 others flamed your post"); this folds repeats.
+    const had = seen.get(x.text); if (had){ had.dup++; continue; }
+    const it = { ...x, dup: 1 }; seen.set(x.text, it); items.push(it);
   }
   items.splice(6);
   store.set("inboxUnread", items.length);
@@ -122,7 +123,7 @@ export async function renderInbox(root, ctx){
   const card = el("section", "rw-card"), list = el("ul", "rw-inbox");
   const when = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; };
   for (const it of items){
-    const li = el("li"), a = el("a", "", it.n > 1 ? it.text + " (" + it.n + ")" : it.text); a.href = it.link || "/"; a.dataset.route = "";
+    const li = el("li"), a = el("a", "", it.dup > 1 ? it.text + " (" + it.dup + ")" : it.text); a.href = it.link || "/"; a.dataset.route = "";
     li.append(a, el("small", "", when(it.t) + " ago")); list.append(li);
   }
   const done = el("button", "btn btn-ghost", "Mark all read"); done.type = "button";
@@ -138,7 +139,7 @@ export async function openInbox(ctx, after){
   const all = inboxItems(n, ctx.flag), unread = all.filter(x => !x.read).length;
   const when = t => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; };
   ctx.openSheet({ title: "For you", build(body, close){
-    if (!all.length){ body.append(el("p", "sheet-p", "Nothing yet. Friend requests, yesterday's verdict and your weekly recap show up here.")); return; }
+    if (!all.length){ body.append(el("p", "sheet-p", "Nothing yet. Flames and comments on your posts, friend requests and yesterday's verdict show up here.")); return; }
     const list = el("ul", "rw-inbox");
     for (const x of all.slice(0, 20)){
       const li = el("li", x.read ? "read" : ""), a = el("a", "", x.text); a.href = x.link || "/"; a.dataset.route = ""; a.onclick = () => close(true);

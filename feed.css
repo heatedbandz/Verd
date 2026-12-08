@@ -81,3 +81,70 @@
 .tf-today-more{display:block;margin-top:var(--space-2);min-height:40px;padding:0;border:0;background:none;color:var(--color-ink-muted);font:inherit;font-size:var(--font-size-sm);font-weight:var(--font-weight-medium);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 html.q-done .tfeed{margin-top:calc(-1 * var(--space-3))}
 html.q-done .tf-compose{border-top:0}
+/* Answered on an earlier visit: one line pointing to today's question in Explore (2026-12-07) */
+.tf-done{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--gutter);color:var(--color-ink-muted);text-decoration:none;font-size:var(--font-size-sm);border-bottom:1px solid var(--color-line)}
+.tf-done svg{width:18px;height:18px;flex:none;color:var(--color-accent)}
+.tf-done span{flex:1;min-width:0}
+.tf-done b{color:var(--color-accent);font-weight:var(--font-weight-bold)}
+/* Latest or Top (2026-12-07) */
+.tf-sort{display:flex;gap:var(--space-2);padding:var(--space-2) var(--gutter);border-bottom:1px solid var(--color-line)}
+.tf-sort-b{min-height:32px;padding:0 var(--space-3);border-radius:var(--radius-pill);border:1px solid var(--color-line);background:none;color:var(--color-ink-muted);font-size:var(--font-size-sm);font-weight:var(--font-weight-bold)}
+.tf-sort-b[aria-pressed="true"]{background:var(--color-ink);border-color:var(--color-ink);color:var(--color-bg)}
+/* "N new posts": floats under the top bar until tapped */
+.tf-pill{position:fixed;top:calc(env(safe-area-inset-top,0px) + 64px);left:50%;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:6px;min-height:36px;padding:0 var(--space-4);
+  border:0;border-radius:var(--radius-pill);background:var(--color-accent);color:#04170e;font-size:var(--font-size-sm);font-weight:var(--font-weight-bold);box-shadow:0 4px 16px rgba(0,0,0,.35)}
+.tf-pill[hidden]{display:none}
+.tf-pill .i{width:16px;height:16px}
+/* Pull to refresh */
+.tf-pull{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;z-index:30;width:36px;height:36px;padding:8px;border-radius:50%;background:var(--color-surface-2);color:var(--color-ink-muted);transform:translate(-50%,0)}
+.tf-pull.ready{color:var(--color-accent)}
+.tf-pull .i{width:20px;height:20px}
+/* Grey placeholder posts while the feed loads */
+.tf-skel i{display:block;border-radius:6px;background:var(--color-surface-2);animation:tf-glow 1.2s ease-in-out infinite alternate}
+.tf-skel .s1{width:30%;height:12px}
+.tf-skel .s2{width:85%;height:18px;margin:var(--space-3) 0}
+.tf-skel .s3{width:100%;height:48px;border-radius:var(--radius-lg)}
+@keyframes tf-glow{from{opacity:.55}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.tf-skel i{animation:none}}
+
+/* Batch 4: polls (3 or 4 answers), advice posts, edited, double-tap flame, comment replies and flames */
+.tf-sides.tf-4{grid-template-columns:1fr 1fr}
+.tf-side.c,.tf-side.d{border-color:var(--color-line)}
+.tf-poll{display:grid;gap:6px;margin-top:var(--space-3)}
+.tf-poll-row{position:relative;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:40px;padding:0 var(--space-3);
+  border-radius:var(--radius-lg);background:var(--color-surface-2);overflow:hidden;font-size:var(--font-size-md)}
+.tf-poll-row i{position:absolute;inset:0;transform-origin:left;background:var(--color-answer-a-tint);transition:transform var(--motion-slow) var(--ease-out)}
+.tf-poll-row.mine i{background:var(--color-accent-tint)}
+.tf-poll-row span,.tf-poll-row b{position:relative;overflow-wrap:anywhere}
+.tf-poll-row.mine span{font-weight:var(--font-weight-bold)}
+.tf-edited{color:var(--color-ink-faint);font-size:var(--font-size-xs)}
+.tf-advice .tf-sub{margin-top:var(--space-1)}
+.tf-pics{position:relative;touch-action:manipulation}
+.tf-burst{position:absolute;left:50%;top:50%;width:88px;height:88px;margin:-44px 0 0 -44px;color:var(--color-flame);pointer-events:none;animation:tf-burst .7s var(--ease-out) forwards}
+.tf-burst .i{width:100%;height:100%;fill:currentColor;filter:drop-shadow(0 2px 8px rgba(0,0,0,.4))}
+@keyframes tf-burst{0%{opacity:0;transform:scale(.6)}25%{opacity:1;transform:scale(1.05)}70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.tf-burst{animation:tf-burst-calm .7s linear forwards}@keyframes tf-burst-calm{0%,70%{opacity:1}100%{opacity:0}}}
+.tf-cm-list li.tf-cm-reply{margin-left:var(--space-5);border-top:0;padding-top:0}
+.tf-cm-acts{display:flex;align-items:center;gap:var(--space-2);margin-top:2px}
+.tf-cm-flame,.tf-cm-reply-btn{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:0 6px;margin-left:-6px;border:0;border-radius:var(--radius-pill);background:none;
+  color:var(--color-ink-faint);font:inherit;font-size:var(--font-size-sm);font-weight:var(--font-weight-medium);cursor:pointer}
+.tf-cm-reply-btn{margin-left:0}
+.tf-cm-flame .i{width:16px;height:16px}
+.tf-cm-flame span:empty{display:none}
+.tf-cm-flame[aria-pressed="true"]{color:var(--color-flame)}
+.tf-cm-flame[aria-pressed="true"] .i{fill:currentColor}
+.tf-cm-to{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin-top:var(--space-2);color:var(--color-ink-muted);font-size:var(--font-size-sm)}
+.tf-cm-to[hidden]{display:none}
+.tf-edit-text{margin-top:0}
+
+/* Batch 5: people you may know, at the top of the Friends tab */
+.tf-suggest[hidden]{display:none}
+.tf-suggest{margin:0 0 var(--space-3)}
+.tf-suggest-h{margin:0 0 var(--space-2);font-size:var(--font-size-sm);font-weight:var(--font-weight-bold);color:var(--color-ink-muted)}
+.tf-suggest-row{display:flex;gap:var(--space-2);overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.tf-suggest-row::-webkit-scrollbar{display:none}
+.tf-sg{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;width:128px;padding:var(--space-3) var(--space-2);border:1px solid var(--color-line);border-radius:var(--radius-card);text-align:center}
+.tf-sg b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--font-size-sm)}
+.tf-sg small{color:var(--color-ink-faint);font-size:var(--font-size-xs)}
+.tf-sg-face{display:grid;place-items:center;width:48px;height:48px;margin-bottom:4px;border-radius:50%;background:var(--color-surface-2);font-size:22px}
+.tf-sg-add{min-height:34px;margin-top:var(--space-2);padding:0 var(--space-4);border-radius:var(--radius-pill)}

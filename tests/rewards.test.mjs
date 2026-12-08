@@ -42,27 +42,14 @@ test('levels come fast early and slower later, and every threshold lands where i
   for (const r of Object.values(LEVEL_REWARDS)) assert.ok(['theme', 'title', 'avatar', 'accent', 'share'].includes(r.kind));
 });
 
-test('every level from 2 to the top gives one thing, and each one really opens at that level', () => {
-  for (let L = 2; L <= MAX_LEVEL; L++) assert.ok(LEVEL_REWARDS[L], 'level ' + L + ' has a reward');
-  assert.equal(Object.keys(LEVEL_REWARDS).length, MAX_LEVEL - 1);
-  const titles = { regular: 4, veteran: 10, sage: 15, legend: 25, icon: 30 };
-  for (const [Ls, r] of Object.entries(LEVEL_REWARDS)){
-    const L = +Ls, at = r.kind === 'theme' ? THEMES[r.id] && THEMES[r.id].level
-      : r.kind === 'accent' ? ACCENTS[r.id] && ACCENTS[r.id].level
-      : r.kind === 'share' ? SHARE_STYLES[r.id] && SHARE_STYLES[r.id].level
-      : r.kind === 'title' ? titles[r.id]
-      : r.part === 'extra' ? EXTRAS[r.id] && EXTRAS[r.id].level : LOCKS[r.part] && LOCKS[r.part][r.id];
-    assert.equal(at, L, r.label + ' opens at level ' + L);
-    if (r.kind === 'avatar' && r.part !== 'extra') { assert.ok(!partOpen(r.part, r.id, L - 1)); assert.ok(partOpen(r.part, r.id, L)); }
-  }
-  // Nothing locked is left without a level that opens it.
-  for (const [id, t] of Object.entries(THEMES)) if (t.level) assert.equal(LEVEL_REWARDS[t.level].id, id);
-  for (const [id, a] of Object.entries(ACCENTS)) if (a.level) assert.equal(LEVEL_REWARDS[a.level].id, id);
-  for (const [id, x] of Object.entries(SHARE_STYLES)) if (x.level) assert.equal(LEVEL_REWARDS[x.level].id, id);
-  for (const [id, x] of Object.entries(EXTRAS)) if (x.level) assert.equal(LEVEL_REWARDS[x.level].id, id);
-  for (const [part, ids] of Object.entries(LOCKS)) for (const [id, L] of Object.entries(ids)) assert.equal(LEVEL_REWARDS[L].id, id, part + ' ' + id);
+test('since 2026-12-07 nothing is locked: every theme, accent, share style and avatar piece is open at level 1', () => {
+  for (const t of Object.values(THEMES)) assert.ok(!t.level, t.name + ' has no level');
+  for (const x of Object.values(ACCENTS)) assert.ok(!x.level, x.name + ' has no level');
+  for (const x of Object.values(SHARE_STYLES)) assert.ok(!x.level, x.name + ' has no level');
+  for (const id of Object.keys(EXTRAS)) assert.ok(pieceOpen(id, 1), id + ' is open');
+  for (const [part, ids] of Object.entries(LOCKS)) assert.equal(Object.keys(ids).length, 0, part + ' has no locks');
   assert.equal(tierFor(1), 'Newcomer'); assert.equal(tierFor(4), 'Regular'); assert.equal(tierFor(30), 'Icon');
-  assert.equal(shareStyleFor('bold', 26), 'theme'); assert.equal(shareStyleFor('bold', 27), 'bold'); assert.equal(shareStyleFor('nope', 30), 'theme');
+  assert.equal(shareStyleFor('bold', 1), 'bold'); assert.equal(shareStyleFor('nope', 30), 'theme');
 });
 
 // ---------- Streaks and freezes ----------
@@ -219,13 +206,13 @@ test('the accent picker refuses a colour that fails 4.5:1 on the chosen theme, a
   }
 });
 
-test('the look keeps only known values, sets tokens for card style, density and text size, and leaves calm and motion to Display', () => {
+test('the look keeps only known values, sets text size, keeps everyone on the default card style and density, and leaves calm and motion to Display', () => {
   const l = normalizeLook({ theme: 'nope', card: 'outline', text: 'xl', density: 'compact', motion: 'reduced', extras: ['queue', 'bogus'], counts: 'x' });
   assert.equal(l.theme, 'midnight'); assert.equal(l.counts, undefined); assert.equal(l.motion, undefined);
   assert.deepEqual(l.extras, ['queue', 'yesterday', 'archive']);
   const t = tokensFor(l);
-  assert.equal(t.attrs['data-card'], 'outline'); assert.equal(t.vars['--color-card'], 'transparent');
-  assert.equal(t.vars['--density'], '0.84'); assert.equal(t.vars['--text-scale'], '1.25');
+  assert.equal(l.card, 'glass', 'no card style to choose since 2026-12-07'); assert.equal(l.density, 'comfy', 'nor density');
+  assert.equal(t.attrs['data-card'], 'glass'); assert.equal(t.vars['--text-scale'], '1.25');
   assert.deepEqual(t.classes, {}, 'a look never turns calm mode or reduce motion on or off');
   const def = tokensFor(DEFAULT_LOOK);
   assert.equal(def.vars['--color-bg'], undefined, 'Midnight is tokens.css as it is');
@@ -238,19 +225,17 @@ test('the look keeps only known values, sets tokens for card style, density and 
     assert.ok(/^--(color-[a-z0-9-]+|gradient-page|density|text-scale|blur-glass)$/.test(k), 'only tokens.css names: ' + k + '=' + v);
 });
 
-test('the avatar: pieces open with levels and badges, and anything locked or unknown falls back', () => {
-  assert.ok(pieceOpen('none', 1)); assert.ok(!pieceOpen('crown', 11)); assert.ok(pieceOpen('crown', 12));
-  assert.ok(!pieceOpen('star', 50)); assert.ok(pieceOpen('star', 1, ['oracle']));
-  assert.equal(normalizeAvatar({ extra: 'halo' }, 3).extra, 'none');
+test('the avatar: every piece is open to everyone, and anything unknown falls back', () => {
+  assert.ok(pieceOpen('none', 1)); assert.ok(pieceOpen('crown', 1)); assert.ok(pieceOpen('star', 1));
+  assert.ok(!pieceOpen('nope', 30));
+  assert.equal(normalizeAvatar({ extra: 'halo' }, 1).extra, 'halo');
   assert.equal(normalizeAvatar({ shape: 'x', color: 99 }).shape, 'circle');
   const svg = avatarSvg({ extra: 'shades' }, 'Your avatar');
   assert.match(svg, /^<svg[^>]+role="img" aria-label="Your avatar"/);
   for (const id of Object.keys(EXTRAS)) assert.ok(avatarSvg({ extra: id }).includes('</svg>'));
   for (const id of Object.keys(EYES)) assert.ok(avatarSvg({ eyes: id }).includes('</svg>'));
   for (const id of Object.keys(MOUTHS)) assert.ok(avatarSvg({ mouth: id }).includes('</svg>'));
-  assert.equal(normalizeAvatar({ shape: 'hex', eyes: 'hearts', mouth: 'tongue', color: 9 }, 12).shape, 'circle', 'a locked shape falls back');
-  const top = normalizeAvatar({ shape: 'hex', eyes: 'hearts', mouth: 'tongue', color: 9 }, 30);
-  assert.deepEqual([top.shape, top.eyes, top.mouth, top.color], ['hex', 'hearts', 'tongue', 9]);
-  assert.equal(normalizeAvatar({ color: 8 }, 17).color, 0); assert.equal(normalizeAvatar({ color: 8 }, 18).color, 8);
+  const any = normalizeAvatar({ shape: 'hex', eyes: 'hearts', mouth: 'tongue', color: 9 }, 1);
+  assert.deepEqual([any.shape, any.eyes, any.mouth, any.color], ['hex', 'hearts', 'tongue', 9]);
   assert.ok(Object.keys(SHAPES).length >= 4);
 });

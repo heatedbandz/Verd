@@ -53,7 +53,7 @@ test('the feed shows real numbers, every filter works, and the list has an end',
   await settle(page);
   assert.ok(await page.locator('.db-item').count() >= 5, 'the seed debates are there');
   assert.equal(await page.getByText('No votes yet. Pick a side and start it.').count() > 0, true, 'zero is said honestly');
-  for (const f of ['New', 'Top Today', 'Rising', 'Fix-it', 'Versus', 'Verdicts', 'Hot']) {
+  for (const f of ['New', 'Top Today', 'Rising', 'Versus', 'Verdicts', 'Hot']) {
     await page.getByRole('button', { name: f, exact: true }).click();
     await settle(page);
     assert.ok(await page.locator('.db-list > li').count() >= 1, f + ' shows something (items or a next step)');
@@ -91,7 +91,7 @@ test('posting a debate, picking a side, one argument, and the split appears only
   await checkLayout(page, 'debate page');
 });
 
-test('upvoting the other side\'s argument counts as Respect; "Changed my mind" moves your side and undo puts it back', async () => {
+test('upvoting the other side\'s argument is recorded, and there is no "Changed my mind" button (cut 2026-12-07)', async () => {
   const author = await H.account({ name: 'pro_writer' }), other = await H.account({ name: 'con_reader' });
   const id = Number((await q1(`select id from public.debates where seed_key = 's01-school-start'`)).id);
   const a = await open(author, '/debates/' + id); await settle(a);
@@ -103,19 +103,12 @@ test('upvoting the other side\'s argument counts as Respect; "Changed my mind" m
   const b = await open(other, '/debates/' + id); await settle(b);
   await b.getByRole('button', { name: 'Against', exact: true }).first().click(); await b.waitForSelector('.db-split');
   await b.locator('.db-col.a .db-vote[aria-label^="Upvote"]').click();
-  await b.getByText(/Respect\. Upvoting the other side/).waitFor();
+  await b.getByText("Upvoted.", { exact: true }).waitFor();
   const ev = await q1(`select payload from public.events where type = 'argument_upvoted' and user_id = $1`, [other.id]);
   assert.equal(ev.payload.opposing, true);
-  await b.getByRole('button', { name: 'Changed my mind' }).click();
-  await b.getByText('Noted. That argument just changed a mind.').waitFor();
-  assert.equal((await q1(`select side from public.debate_votes where debate_id = $1 and user_id = $2`, [id, other.id])).side, 0);
-  assert.equal(await b.locator('.db-side.a').getAttribute('aria-pressed'), 'true');
-  await b.getByRole('button', { name: /Changed my mind · Undo/ }).click();
-  await b.waitForFunction(() => document.querySelector('.db-side.b').getAttribute('aria-pressed') === 'true');
-  await b.waitForTimeout(400);
-  assert.equal((await q1(`select side from public.debate_votes where debate_id = $1 and user_id = $2`, [id, other.id])).side, 1);
-  assert.equal((await q1(`select count(*)::int n from public.mind_changes where debate_id = $1`, [id])).n, 0);
-  await checkLayout(b, 'debate after mind change');
+  assert.equal(await b.getByRole('button', { name: /Changed my mind/ }).count(), 0, 'no Changed my mind');
+  assert.equal(await b.getByText(/minds? changed/).count(), 0, 'no minds-changed counts');
+  await checkLayout(b, 'debate after upvote');
 });
 
 test('Fix-it: propose, back a fix, and the author merges a duplicate', async () => {

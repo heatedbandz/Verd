@@ -8,9 +8,8 @@
 
 export const CATEGORIES = [
   ["daily",   "Daily question",  "Yesterday's verdict and today's question, at the hour you pick"],
-  ["friends", "Friends asks",    "When a friend asks you something, or answers your ask"],
+  ["friends", "Activity",        "Flames, comments and replies on what you post, grouped"],
   ["debates", "Debate activity", "Replies and minds changed on your arguments"],
-  ["ranks",   "Rank changes",    "When you move up on a board"],
   ["recap",   "Weekly recap",    "Sunday's look back at your week"]
 ];
 export const DEFAULT_NOTIFY = {

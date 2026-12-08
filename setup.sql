@@ -8225,6 +8225,759 @@ end $$;
 revoke all on function public.profile_photos(text[]) from public, anon, authenticated;
 grant execute on function public.profile_photos(text[]) to authenticated;
 
+-- ---------- supabase/migrations/20261207000100_posting_and_comments.sql ----------
+-- Posting and comments, Batch 4 of Heaton's plan (2026-12-07): Verd is social media, not a game.
+--   * Polls: a post can have 2 to 4 answers of its own (opt_c and opt_d join opt_a and opt_b).
+--   * Advice posts: "Ask my friends for advice", friends only, answered with comments instead of buttons.
+--   * Edit a post for 5 minutes after posting (edited_at shows it was).
+--   * Replies to comments (one level deep) and flames on comments.
+--   * Public posts wait by account age, not by answer streak: 30 minutes in your first week, 10 after.
+-- Safe to run twice, like every migration.
+
+-- ---------- Posts: up to four answers, a kind, an edit time ----------
+alter table public.posts add column if not exists opt_c text check (opt_c is null or char_length(opt_c) between 1 and 30);
+alter table public.posts add column if not exists opt_d text check (opt_d is null or char_length(opt_d) between 1 and 30);
+alter table public.posts add column if not exists kind text not null default 'post' check (kind in ('post', 'advice'));
+alter table public.posts add column if not exists edited_at timestamptz;
+
+-- A vote on a post: 1 the first answer, -1 the second (as before), 2 the third, 3 the fourth.
+alter table public.post_votes drop constraint if exists post_votes_v_check;
+alter table public.post_votes add constraint post_votes_v_check check (v in (-1, 1, 2, 3));
+
+-- ---------- Comments: replies and flames ----------
+alter table public.comments add column if not exists parent_id bigint references public.comments (id) on delete cascade;
+create index if not exists comments_by_parent on public.comments (parent_id) where parent_id is not null;
+
+create table if not exists public.comment_likes (
+  comment_id bigint      not null references public.comments (id) on delete cascade,
+  user_id    uuid        not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (comment_id, user_id)
+);
+create index if not exists comment_likes_user on public.comment_likes (user_id);
+alter table public.comment_likes enable row level security;
+revoke all on public.comment_likes from public, anon, authenticated;
+
+-- ---------- Public posts wait by account age ----------
+-- public_wait_min now means the wait after the first week (my_profile already sends it as min).
+update public.app_config set value = 10 where key = 'public_wait_min' and value = 5;
+create or replace function verd_private.public_wait(uid uuid) returns int
+language sql stable security definer set search_path = public as $$
+  select case when coalesce((select p.created_at from public.profiles p where p.id = uid), now()) > now() - interval '7 days'
+              then coalesce(verd_private.cfg('public_wait_start'), 30)
+              else coalesce(verd_private.cfg('public_wait_min'), 10) end
+$$;
+revoke all on function verd_private.public_wait(uuid) from public, anon, authenticated;
+
+-- ---------- How an alert names someone ----------
+-- A mutual friend by their name (or @name); anyone else is "Someone", so an alert never says who a stranger is.
+create or replace function verd_private.who_for(actor uuid, viewer uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select case when actor is not null and verd_private.mutual(actor, viewer)
+              then coalesce((select coalesce(nullif(btrim(p.name), ''), '@' || p.username) from public.profiles p where p.id = actor), 'A friend')
+              else 'Someone' end
+$$;
+revoke all on function verd_private.who_for(uuid, uuid) from public, anon, authenticated;
+
+-- ---------- Writing a post: answers, kind ----------
+-- create_post does the checks and the limits as before; this adds the third and fourth answers and the kind.
+-- opts: none (Yes and No), or 2 to 4 different answers of 1 to 30 characters. kind 'advice' goes to friends only
+-- and has no answers.
+create or replace function public.create_post_v2(body text, scope text, cc text default 'XX', st text default null, ci text default null,
+                                                 opts text[] default null, kind text default 'post', pics text[] default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  k     text := coalesce(kind, 'post');
+  o     text[] := array(select nullif(btrim(regexp_replace(coalesce(x, ''), '\s+', ' ', 'g')), '') from unnest(coalesce(opts, '{}'::text[])) x);
+  r     jsonb;
+  x     text;
+begin
+  o := array(select y from unnest(o) y where y is not null);
+  if k not in ('post', 'advice') then
+    raise exception 'bad kind' using errcode = '22023';
+  end if;
+  if k = 'advice' and (scope is distinct from 'friends' or cardinality(o) > 0) then
+    raise exception 'advice posts go to friends, with no answers' using errcode = '22023';
+  end if;
+  if cardinality(o) = 1 or cardinality(o) > 4 then
+    raise exception 'give 2 to 4 answers' using errcode = '22023';
+  end if;
+  if (select count(distinct lower(y)) from unnest(o) y) <> cardinality(o) then
+    raise exception 'give different answers' using errcode = '22023';
+  end if;
+  foreach x in array o loop
+    if char_length(x) > 30 then raise exception 'answers are 1 to 30 characters' using errcode = '22023'; end if;
+    if verd_private.blocked(x) then raise exception 'blocked words' using errcode = '22023'; end if;
+  end loop;
+  r := public.create_post(body, 0::smallint, scope, cc, st, ci, o[1], o[2], pics);
+  if cardinality(o) > 2 or k <> 'post' then
+    update public.posts p set opt_c = o[3], opt_d = o[4], kind = k where p.id = (r ->> 'id')::bigint;
+  end if;
+  return r;
+end $$;
+revoke all on function public.create_post_v2(text, text, text, text, text, text[], text, text[]) from public, anon;
+grant execute on function public.create_post_v2(text, text, text, text, text, text[], text, text[]) to authenticated;
+
+-- ---------- Answering a post with 2 to 4 answers ----------
+-- choice: 0 to 3, by the post's own order. judge_post (Yes or No) still works for two-answer posts.
+create or replace function public.vote_post(pid bigint, choice int, cc text default null, st text default null, ci text default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p   public.posts;
+  val smallint;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  select * into p from public.posts x where x.id = pid;
+  if not found or not verd_private.sees(p, uid, verd_private.country(cc), verd_private.place(st), verd_private.place(ci)) then
+    raise exception 'no such post' using errcode = '22023';
+  end if;
+  if p.user_id = uid then
+    raise exception 'not on your own post' using errcode = '22023';
+  end if;
+  if p.kind = 'advice' or choice is null or choice < 0 or choice > 3
+     or (choice = 2 and p.opt_c is null) or (choice = 3 and p.opt_d is null) then
+    raise exception 'bad answer' using errcode = '22023';
+  end if;
+  val := case choice when 0 then 1 when 1 then -1 else choice end;
+  insert into public.post_votes (post_id, user_id, v) values (pid, uid, val) on conflict (post_id, user_id) do nothing;
+  return jsonb_build_object('counts', verd_private.post_counts(pid),
+    'my_vote', (select x.v from public.post_votes x where x.post_id = pid and x.user_id = uid));
+end $$;
+revoke all on function public.vote_post(bigint, int, text, text, text) from public, anon;
+grant execute on function public.vote_post(bigint, int, text, text, text) to authenticated;
+
+-- How many picked each of a post's answers, in its own order: [first, second, third, fourth].
+create or replace function verd_private.post_counts(pid bigint) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_array(count(*) filter (where x.v = 1), count(*) filter (where x.v = -1),
+                           count(*) filter (where x.v = 2), count(*) filter (where x.v = 3))
+    from public.post_votes x where x.post_id = pid
+$$;
+revoke all on function verd_private.post_counts(bigint) from public, anon, authenticated;
+
+-- ---------- Editing your post for 5 minutes ----------
+create or replace function public.edit_post(pid bigint, body text)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid   uuid := auth.uid();
+  clean text := btrim(regexp_replace(coalesce(body, ''), '\s+', ' ', 'g'));
+  p     public.posts;
+  now_is text;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  select * into p from public.posts x where x.id = pid and x.user_id = uid;
+  if not found or p.status in ('rejected', 'removed') then
+    raise exception 'no such post' using errcode = '22023';
+  end if;
+  if p.created_at < now() - interval '5 minutes' then
+    raise exception 'posts can be edited for 5 minutes' using errcode = '22023';
+  end if;
+  if char_length(clean) < 4 or char_length(clean) > 200 then
+    raise exception 'posts are 4 to 200 characters' using errcode = '22023';
+  end if;
+  if verd_private.blocked(clean) then
+    raise exception 'blocked words' using errcode = '22023';
+  end if;
+  update public.posts x set body = clean, edited_at = case when x.body is distinct from clean then now() else x.edited_at end,
+         status = case when x.body is distinct from clean and verd_private.review_first() then 'pending' else x.status end
+   where x.id = pid
+  returning x.status into now_is;
+  return jsonb_build_object('id', pid, 'body', clean, 'status', now_is);
+end $$;
+revoke all on function public.edit_post(bigint, text) from public, anon;
+grant execute on function public.edit_post(bigint, text) to authenticated;
+
+-- ---------- Comments: on advice posts without answering, and replies ----------
+-- Replying to a reply answers the comment it replied to, so threads stay one level deep.
+drop function if exists public.create_comment(bigint, text, text, text, text);
+create or replace function public.create_comment(pid bigint, body text, cc text default null, st text default null, ci text default null,
+                                                 reply_to bigint default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid    uuid := auth.uid();
+  why    text := verd_private.cannot_write(auth.uid());
+  clean  text := btrim(regexp_replace(coalesce(body, ''), '\s+', ' ', 'g'));
+  p      public.posts;
+  mine   smallint;
+  n      int;
+  prev   timestamptz;
+  par    bigint;
+  to_whom uuid;
+  new_id bigint;
+  now_is text;
+begin
+  if why is not null then
+    raise exception '%', why using errcode = '42501';
+  end if;
+  select * into p from public.posts x where x.id = pid;
+  if not found or p.status <> 'approved'
+     or (p.user_id <> uid and not verd_private.sees(p, uid, verd_private.country(cc), verd_private.place(st), verd_private.place(ci))) then
+    raise exception 'no such post' using errcode = '22023';
+  end if;
+  select x.v into mine from public.post_votes x where x.post_id = pid and x.user_id = uid;
+  if mine is null and p.user_id <> uid and p.kind <> 'advice' then
+    raise exception 'judge it first' using errcode = '22023';
+  end if;
+  if reply_to is not null then
+    select coalesce(c.parent_id, c.id) into par from public.comments c
+     where c.id = reply_to and c.post_id = pid and (c.status = 'approved' or c.user_id = uid);
+    if par is null then
+      raise exception 'no such comment' using errcode = '22023';
+    end if;
+  end if;
+  if char_length(clean) < 2 or char_length(clean) > 200 then
+    raise exception 'comments are 2 to 200 characters' using errcode = '22023';
+  end if;
+  if verd_private.blocked(clean) then
+    raise exception 'blocked words' using errcode = '22023';
+  end if;
+  select count(*), max(x.created_at) into n, prev
+    from public.comments x where x.user_id = uid and x.created_at > now() - interval '1 day';
+  if n >= verd_private.cfg('comments_per_day') then
+    raise exception 'that is enough comments for today' using errcode = '22023';
+  end if;
+  if prev > now() - make_interval(secs => verd_private.cfg('comment_gap_seconds')) then
+    raise exception 'wait a moment' using errcode = '22023';
+  end if;
+  insert into public.comments (post_id, user_id, body, side, status, parent_id)
+  values (pid, uid, clean, case mine when 1 then 0 when -1 then 1 end,
+          case when verd_private.review_first() then 'pending' else 'approved' end, par)
+  returning id, status into new_id, now_is;
+  -- Alerts (grouped in my_notifications): the post's owner, and whoever wrote the comment replied to.
+  if now_is = 'approved' then
+    if p.user_id <> uid then
+      perform verd_private.notify(p.user_id, 'friends', 'comment', uid, verd_private.who_for(uid, p.user_id) || ' commented on your post',
+                                  '/me?post=' || pid, 'comment:' || pid || ':' || new_id);
+    end if;
+    if reply_to is not null then
+      select c.user_id into to_whom from public.comments c where c.id = reply_to;
+      if to_whom is not null and to_whom <> uid and to_whom <> p.user_id then
+        perform verd_private.notify(to_whom, 'friends', 'reply', uid, verd_private.who_for(uid, to_whom) || ' replied to your comment', '/',
+                                    'reply:' || pid || ':' || new_id);
+      end if;
+    end if;
+  end if;
+  return jsonb_build_object('id', new_id, 'status', now_is, 'parent', par);
+end $$;
+revoke all on function public.create_comment(bigint, text, text, text, text, bigint) from public, anon;
+grant execute on function public.create_comment(bigint, text, text, text, text, bigint) to authenticated;
+
+-- A flame on a comment you can see.
+create or replace function public.like_comment(cid bigint, liked boolean, cc text default null, st text default null, ci text default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  c   public.comments;
+  p   public.posts;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if liked is null then
+    raise exception 'bad like' using errcode = '22023';
+  end if;
+  select * into c from public.comments x where x.id = cid;
+  if found then select * into p from public.posts x where x.id = c.post_id; end if;
+  if c.id is null or p.id is null or (c.status <> 'approved' and c.user_id <> uid)
+     or not (p.user_id = uid or verd_private.sees(p, uid, verd_private.country(cc), verd_private.place(st), verd_private.place(ci))) then
+    raise exception 'no such comment' using errcode = '22023';
+  end if;
+  if liked then
+    insert into public.comment_likes (comment_id, user_id) values (cid, uid) on conflict do nothing;
+    if found and c.user_id <> uid then
+      perform verd_private.notify(c.user_id, 'friends', 'comment_flame', uid, verd_private.who_for(uid, c.user_id) || ' flamed your comment', '/',
+                                  'cflame:' || c.post_id || ':' || cid || ':' || uid);
+    end if;
+  else
+    delete from public.comment_likes l where l.comment_id = cid and l.user_id = uid;
+  end if;
+  return jsonb_build_object('likes', (select count(*)::int from public.comment_likes l where l.comment_id = cid),
+                            'liked', exists (select 1 from public.comment_likes l where l.comment_id = cid and l.user_id = uid));
+end $$;
+revoke all on function public.like_comment(bigint, boolean, text, text, text) from public, anon;
+grant execute on function public.like_comment(bigint, boolean, text, text, text) to authenticated;
+
+-- ---------- The feed: answers c and d, counts, kind, edited, and comment replies and flames ----------
+create or replace function public.get_posts(cc text default null, st text default null, ci text default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  k_cc text := verd_private.country(cc);
+  k_st text := verd_private.place(st);
+  k_ci text := verd_private.place(ci);
+  list jsonb;
+begin
+  with shown as (
+    select p.* from public.posts p
+     where p.created_at > now() - interval '14 days'
+       and (p.user_id = uid or verd_private.sees(p, uid, k_cc, k_st, k_ci))
+     order by p.created_at desc
+     limit 60
+  ), tally as (
+    select s.id,
+           count(pv.v) filter (where pv.v = 1)::int  as yes,
+           count(pv.v) filter (where pv.v = -1)::int as no,
+           count(pv.v) filter (where pv.v = 2)::int  as c3,
+           count(pv.v) filter (where pv.v = 3)::int  as c4,
+           (select x.v from public.post_votes x where x.post_id = s.id and x.user_id = uid) as mine,
+           (select count(*)::int from public.post_likes l where l.post_id = s.id) as likes,
+           exists (select 1 from public.post_likes l where l.post_id = s.id and l.user_id = uid) as liked
+      from shown s left join public.post_votes pv on pv.post_id = s.id
+     group by s.id
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', s.id, 'body', s.body, 'color', s.color, 'scope', s.scope, 'country', s.country, 'a', s.opt_a, 'b', s.opt_b,
+           'c', s.opt_c, 'd', s.opt_d, 'kind', s.kind, 'edited', s.edited_at is not null,
+           'photos', s.photos,
+           'likes', t.likes,
+           'liked', t.liked,
+           't', verd_private.ms(s.created_at),
+           'mine', s.user_id is not distinct from uid,
+           'status', case when s.user_id = uid then s.status end,
+           'reason', case when s.user_id = uid then s.reason end,
+           'code', case when s.scope in ('friends', 'close') and s.user_id is distinct from uid
+                        then (select pr.code from public.profiles pr where pr.id = s.user_id) end,
+           'my_vote', t.mine,
+           'total', t.yes + t.no + t.c3 + t.c4,
+           'yes', case when s.user_id = uid or t.mine is not null then t.yes end,
+           'no',  case when s.user_id = uid or t.mine is not null then t.no end,
+           'counts', case when s.user_id = uid or t.mine is not null then jsonb_build_array(t.yes, t.no, t.c3, t.c4) end,
+           'close', t.yes + t.no >= 4 and t.c3 + t.c4 = 0 and abs(t.yes * 100.0 / nullif(t.yes + t.no, 0) - 50) <= 10,
+           'comments', (
+             select coalesce(jsonb_agg(jsonb_build_object(
+                      'id', c.id, 'body', c.body, 'side', c.side, 't', verd_private.ms(c.created_at),
+                      'parent', c.parent_id,
+                      'likes', (select count(*)::int from public.comment_likes l where l.comment_id = c.id),
+                      'liked', exists (select 1 from public.comment_likes l where l.comment_id = c.id and l.user_id = uid),
+                      'mine', c.user_id is not distinct from uid,
+                      'status', case when c.user_id = uid then c.status end,
+                      'code', case when c.user_id is distinct from uid and verd_private.mutual(c.user_id, uid)
+                                   then (select pr.code from public.profiles pr where pr.id = c.user_id) end)
+                    order by c.created_at), '[]'::jsonb)
+               from public.comments c
+              where c.post_id = s.id
+                and (c.user_id = uid
+                     or (c.status = 'approved'
+                         and not verd_private.hidden('comment', c.id, c.kept_at)
+                         and not verd_private.banned(c.user_id)
+                         and not verd_private.blocked_either(c.user_id, uid)
+                         and not exists (select 1 from public.reports r
+                                          where r.kind = 'comment' and r.item_id = c.id and r.user_id = uid))))
+         ) order by s.created_at desc), '[]'::jsonb)
+    into list
+    from shown s join tally t on t.id = s.id;
+  return jsonb_build_object('open', verd_private.posting_open(), 'review_first', verd_private.review_first(),
+                            'photos_on', verd_private.photos_on(), 'posts', list);
+end $$;
+revoke all on function public.get_posts(text, text, text) from public;
+grant execute on function public.get_posts(text, text, text) to anon, authenticated;
+
+-- ---------- supabase/migrations/20261208000100_friends_and_profile.sql ----------
+-- Friends and profile, Batch 5 of Heaton's plan (2026-12-07): Verd is social media, not a game.
+--   * Close friends: one list you pick from your friends (they're never asked or told), and posts only they see.
+--     It takes the place of circles, which only ever worked with friends' asks (switched off).
+--   * One link on your profile, next to the bio, for friends to see.
+--   * Your own posts for the grid on Me (my_posts).
+--   * The Friends Recap is monthly: who you agreed with most over the last 30 days.
+-- Safe to run twice, like every migration.
+
+-- ---------- Close friends ----------
+create table if not exists public.close_friends (
+  owner      uuid        not null references auth.users (id) on delete cascade,
+  friend     uuid        not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (owner, friend),
+  check (owner <> friend)
+);
+create index if not exists close_friends_by_friend on public.close_friends (friend);
+alter table public.close_friends enable row level security;
+revoke all on public.close_friends from public, anon, authenticated;
+
+-- Add or take off one friend, by code. Only a mutual friend can be added. Returns your whole list (codes).
+create or replace function public.set_close_friend(c text, on_ boolean)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  them uuid := verd_private.by_code(c);
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if on_ is null then raise exception 'bad choice' using errcode = '22023'; end if;
+  if on_ then
+    if them is null or not verd_private.mutual(uid, them) then
+      raise exception 'only friends can be close friends' using errcode = '22023';
+    end if;
+    if (select count(*) from public.close_friends x where x.owner = uid) >= 100 then
+      raise exception 'that is enough close friends' using errcode = '22023';
+    end if;
+    insert into public.close_friends (owner, friend) values (uid, them) on conflict do nothing;
+  elsif them is not null then
+    delete from public.close_friends x where x.owner = uid and x.friend = them;
+  end if;
+  return public.my_close_friends();
+end $$;
+
+-- Your close friends' codes. Someone who stopped being a friend drops off by themselves.
+create or replace function public.my_close_friends()
+returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(p.code order by p.code), '[]'::jsonb)
+    from public.close_friends x join public.profiles p on p.id = x.friend
+   where x.owner = auth.uid() and verd_private.mutual(x.owner, x.friend)
+$$;
+revoke all on function public.set_close_friend(text, boolean) from public, anon;
+revoke all on function public.my_close_friends() from public, anon;
+grant execute on function public.set_close_friend(text, boolean) to authenticated;
+grant execute on function public.my_close_friends() to authenticated;
+
+-- Posts to close friends: scope 'close'. Only the poster's mutual friends who are on the poster's list see them.
+alter table public.posts drop constraint if exists posts_scope_check;
+alter table public.posts add constraint posts_scope_check check (scope in ('world', 'country', 'state', 'city', 'friends', 'close'));
+
+create or replace function verd_private.sees(p public.posts, uid uuid, k_cc text, k_st text, k_ci text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p.status = 'approved'
+     and not verd_private.hidden('post', p.id, p.kept_at)
+     and not verd_private.banned(p.user_id)
+     and not verd_private.blocked_either(p.user_id, uid)
+     and not exists (select 1 from public.reports r where r.kind = 'post' and r.item_id = p.id and r.user_id = uid)
+     and (p.photos = 0
+          or (verd_private.photos_on() and verd_private.real(uid) and verd_private.age_ok(uid)
+              and not exists (select 1 from public.reports r
+                               where r.kind = 'post' and r.item_id = p.id and (p.kept_at is null or r.created_at > p.kept_at))))
+     and case p.scope
+           when 'world'   then true
+           when 'country' then p.country = k_cc
+           when 'state'   then p.country = k_cc and p.state = k_st
+           when 'city'    then p.country = k_cc and p.state = k_st and p.city = k_ci
+           when 'friends' then verd_private.mutual(p.user_id, uid)
+           when 'close'   then verd_private.mutual(p.user_id, uid)
+                               and exists (select 1 from public.close_friends x where x.owner = p.user_id and x.friend = uid)
+           else false
+         end
+$$;
+revoke all on function verd_private.sees(public.posts, uuid, text, text, text) from public, anon, authenticated;
+
+-- Close-friends posts don't count toward the wait between public posts, like friends posts.
+create or replace function verd_private.public_next(uid uuid, wait_min int) returns int
+language sql stable security definer set search_path = public as $$
+  select greatest(0, ceil(extract(epoch from greatest(
+           (select max(x.created_at) from public.posts x where x.user_id = uid and x.scope not in ('friends', 'close')),
+           (select p.deleted_public_at from public.profiles p where p.id = uid))
+         + make_interval(mins => wait_min) - now()))::int)
+$$;
+revoke all on function verd_private.public_next(uuid, int) from public, anon, authenticated;
+
+create or replace function public.delete_mine(what text, iid bigint)
+returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  k   int;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if what = 'post' then
+    -- A deleted public post still counts for the wait before the next one.
+    update public.profiles pr set deleted_public_at = greatest(pr.deleted_public_at, x.created_at)
+      from public.posts x where x.id = iid and x.user_id = uid and x.scope not in ('friends', 'close') and pr.id = uid;
+    delete from public.posts x where x.id = iid and x.user_id = uid;
+  elsif what = 'comment' then
+    delete from public.comments x where x.id = iid and x.user_id = uid;
+  else
+    raise exception 'bad kind' using errcode = '22023';
+  end if;
+  get diagnostics k = row_count;
+  if k = 0 then
+    raise exception 'no such item' using errcode = '22023';
+  end if;
+  return 'deleted';
+end $$;
+
+-- create_post_v2 learns 'close': checked like a friends post, then kept as close friends only.
+create or replace function public.create_post_v2(body text, scope text, cc text default 'XX', st text default null, ci text default null,
+                                                 opts text[] default null, kind text default 'post', pics text[] default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  k     text := coalesce(kind, 'post');
+  is_close boolean := scope = 'close';
+  o     text[] := array(select nullif(btrim(regexp_replace(coalesce(x, ''), '\s+', ' ', 'g')), '') from unnest(coalesce(opts, '{}'::text[])) x);
+  r     jsonb;
+  x     text;
+begin
+  o := array(select y from unnest(o) y where y is not null);
+  if k not in ('post', 'advice') then
+    raise exception 'bad kind' using errcode = '22023';
+  end if;
+  if k = 'advice' and (scope not in ('friends', 'close') or scope is null or cardinality(o) > 0) then
+    raise exception 'advice posts go to friends, with no answers' using errcode = '22023';
+  end if;
+  if cardinality(o) = 1 or cardinality(o) > 4 then
+    raise exception 'give 2 to 4 answers' using errcode = '22023';
+  end if;
+  if (select count(distinct lower(y)) from unnest(o) y) <> cardinality(o) then
+    raise exception 'give different answers' using errcode = '22023';
+  end if;
+  foreach x in array o loop
+    if char_length(x) > 30 then raise exception 'answers are 1 to 30 characters' using errcode = '22023'; end if;
+    if verd_private.blocked(x) then raise exception 'blocked words' using errcode = '22023'; end if;
+  end loop;
+  r := public.create_post(body, 0::smallint, case when is_close then 'friends' else scope end, cc, st, ci, o[1], o[2], pics);
+  if cardinality(o) > 2 or k <> 'post' or is_close then
+    update public.posts p set opt_c = o[3], opt_d = o[4], kind = k, scope = case when is_close then 'close' else p.scope end
+     where p.id = (r ->> 'id')::bigint;
+  end if;
+  return r;
+end $$;
+revoke all on function public.create_post_v2(text, text, text, text, text, text[], text, text[]) from public, anon;
+grant execute on function public.create_post_v2(text, text, text, text, text, text[], text, text[]) to authenticated;
+
+-- ---------- One link on your profile ----------
+alter table public.profiles add column if not exists link text check (link is null or char_length(link) between 8 and 100);
+
+-- An http(s) address with no spaces, up to 100 characters; empty takes it off. Only your friends ever see it.
+create or replace function public.set_profile_link(link text)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  l   text := btrim(coalesce(link, ''));
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if l <> '' and l !~* '^https?://' then l := 'https://' || l; end if;
+  if l <> '' and (char_length(l) > 100 or l !~* '^https?://[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]+)?(/[^\s<>"]*)?$') then
+    raise exception 'that does not look like a link' using errcode = '22023';
+  end if;
+  perform verd_private.ensure_profile(uid);
+  update public.profiles p set link = nullif(l, '') where p.id = uid;
+  return jsonb_build_object('link', nullif(l, ''));
+end $$;
+revoke all on function public.set_profile_link(text) from public, anon;
+grant execute on function public.set_profile_link(text) to authenticated;
+
+-- my_profile, plus the link.
+create or replace function public.my_profile()
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid  uuid := auth.uid();
+  wait int;
+  p    public.profiles;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  wait := verd_private.public_wait(uid);
+  perform verd_private.ensure_profile(uid);
+  select * into p from public.profiles x where x.id = uid;
+  return jsonb_build_object(
+    'code', p.code,
+    'real', verd_private.real(uid),
+    'age_given', p.born is not null,
+    'age_ok', verd_private.age_ok(uid),
+    'moderator', verd_private.is_mod(uid),
+    'editor', verd_private.is_editor(uid),
+    'blocked', verd_private.banned(uid),
+    'open', verd_private.posting_open(),
+    'public_wait', jsonb_build_object('every', wait, 'next', verd_private.public_next(uid, wait),
+                                      'step', coalesce(verd_private.cfg('public_wait_step'), 5),
+                                      'min', coalesce(verd_private.cfg('public_wait_min'), 5)),
+    'username', p.username,
+    'avatar', p.avatar,
+    'bio', p.bio,
+    'link', p.link,
+    'title', p.title,
+    'who_sees', p.vote_visibility,
+    'in_suggestions', p.suggestable,
+    'answered', verd_private.answered_days(uid),
+    'streak', verd_private.streak(uid));
+end $$;
+
+-- friend_card, plus their link and whether they're on your close friends.
+create or replace function public.friend_card(c text)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid     uuid := auth.uid();
+  them    uuid := verd_private.by_code(c);
+  minimum int := verd_private.cfg('min_friend_overlap');
+  sh      int;
+  ag      int;
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  if them is null or not verd_private.mutual(uid, them) then return null; end if;
+  select count(*)::int, (count(*) filter (where f.choice = m.choice))::int into sh, ag
+    from public.votes f join public.votes m on m.user_id = uid and m.day = f.day
+   where f.user_id = them and f.day < verd_private.today();
+  return verd_private.person(them) || jsonb_build_object(
+    'shared', sh,
+    'agree', case when sh >= minimum and (select p.vote_visibility from public.profiles p where p.id = them) = 'friends'
+                   and (select p.vote_visibility from public.profiles p where p.id = uid) = 'friends' then ag end,
+    'pair_streak', verd_private.pair_streak(uid, them),
+    'advisor', coalesce((select s.advisor_score from public.user_stats s where s.user_id = them), 0),
+    'level', coalesce((select s.level from public.user_stats s where s.user_id = them), 1),
+    'bio', (select to_jsonb(p) ->> 'bio' from public.profiles p where p.id = them),
+    'link', (select p.link from public.profiles p where p.id = them),
+    'close', exists (select 1 from public.close_friends x where x.owner = uid and x.friend = them),
+    'pinned', coalesce((select to_jsonb(s.pinned) from public.user_settings s where s.user_id = them), '[]'::jsonb),
+    'muted', exists (select 1 from public.mutes m where m.muter = uid and m.muted = them),
+    'nudged', exists (select 1 from public.nudges n where n.from_user = uid and n.to_user = them and n.day = verd_private.today()));
+end $$;
+
+-- ---------- Your posts, for the grid on Me ----------
+-- Your last 60 posts, any age, newest first, with how they did. Only ever your own.
+create or replace function public.my_posts()
+returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', p.id, 'body', p.body, 'scope', p.scope, 'kind', p.kind, 'photos', p.photos, 'status', p.status,
+           't', verd_private.ms(p.created_at), 'a', p.opt_a, 'b', p.opt_b, 'c', p.opt_c, 'd', p.opt_d, 'edited', p.edited_at is not null,
+           'counts', (select jsonb_build_array(count(*) filter (where v.v = 1), count(*) filter (where v.v = -1),
+                                               count(*) filter (where v.v = 2), count(*) filter (where v.v = 3))
+                        from public.post_votes v where v.post_id = p.id),
+           'likes', (select count(*)::int from public.post_likes l where l.post_id = p.id),
+           'comments', (select count(*)::int from public.comments c where c.post_id = p.id and c.status = 'approved'))
+         order by p.created_at desc), '[]'::jsonb)
+    from (select * from public.posts x where x.user_id = auth.uid() order by x.created_at desc limit 60) p
+$$;
+revoke all on function public.my_posts() from public, anon;
+grant execute on function public.my_posts() to authenticated;
+
+-- ---------- The Friends Recap, monthly ----------
+-- As before, plus month: each friend's agreement with you over the last 30 days (5 shared days or more), most first.
+create or replace function public.friends_recap()
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  uid     uuid := auth.uid();
+  t       date := verd_private.today();
+  minimum int := verd_private.cfg('min_friend_overlap');
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  return (with f as (
+            select p.id, p.code, p.name, p.username, p.avatar,
+                   count(*)::int as shared, (count(*) filter (where fv.choice = mv.choice))::int as agree,
+                   (count(*) filter (where fv.day >= t - 7))::int as week, (count(*) filter (where fv.day >= t - 7 and fv.choice = mv.choice))::int as week_agree,
+                   (count(*) filter (where fv.day >= t - 30))::int as month, (count(*) filter (where fv.day >= t - 30 and fv.choice = mv.choice))::int as month_agree
+              from verd_private.friends_of(uid) fr
+              join public.profiles p on p.id = fr and p.vote_visibility = 'friends'
+              join public.votes fv on fv.user_id = p.id and fv.day < t
+              join public.votes mv on mv.user_id = uid and mv.day = fv.day
+             where (select q.vote_visibility from public.profiles q where q.id = uid) = 'friends'
+             group by p.id, p.code, p.name, p.username, p.avatar)
+          select jsonb_build_object(
+            'twin', (select jsonb_build_object('code', code, 'name', name, 'username', username, 'avatar', avatar, 'agree', agree, 'shared', shared)
+                       from f where shared >= minimum order by agree::float / shared desc, shared desc limit 1),
+            'opposite', (select jsonb_build_object('code', code, 'name', name, 'username', username, 'avatar', avatar, 'agree', agree, 'shared', shared)
+                           from f where shared >= minimum order by agree::float / shared, shared desc limit 1),
+            'week', coalesce((select jsonb_agg(jsonb_build_object('code', code, 'name', name, 'username', username, 'avatar', avatar, 'agree', week_agree, 'of', week)
+                                                order by week_agree::float / week desc, week desc)
+                                from f where week >= 3), '[]'::jsonb),
+            'month', coalesce((select jsonb_agg(jsonb_build_object('code', code, 'name', name, 'username', username, 'avatar', avatar, 'agree', month_agree, 'of', month)
+                                                 order by month_agree::float / month desc, month desc)
+                                 from f where month >= 5), '[]'::jsonb),
+            'month_answers', (select count(*)::int from public.votes v where v.user_id = uid and v.day >= t - 30 and v.day < t),
+            'asks', (select count(*)::int from public.friend_posts x where x.author = uid and x.created_at > now() - interval '7 days'),
+            'answers', (select count(*)::int from public.friend_responses r where r.user_id = uid and r.created_at > now() - interval '7 days'),
+            'helpful', (select count(*)::int from public.friend_helpful_marks h join public.friend_responses r on r.id = h.response_id
+                         where r.user_id = uid and h.created_at > now() - interval '7 days')));
+end $$;
+
+-- ---------- supabase/migrations/20261209000100_grouped_alerts.sql ----------
+-- Alerts, Batch 6 of Heaton's plan (2026-12-07): "Sam and 4 others flamed your post", not five lines.
+--   * A flame on your post now tells you (comments, replies and comment flames do since Batch 4's create_comment
+--     and like_comment). Each person's flame on a post tells you once, however often they tap it.
+--   * my_notifications groups flames, comments, replies and comment flames on the same post into one line,
+--     naming the latest friend (or "Someone": an alert never says who a stranger is).
+-- Safe to run twice, like every migration.
+
+create or replace function public.like_post(pid bigint, liked boolean, cc text default null, st text default null, ci text default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  p   public.posts;
+begin
+  if uid is null then
+    raise exception 'sign in first' using errcode = '28000';
+  end if;
+  if liked is null then
+    raise exception 'bad like' using errcode = '22023';
+  end if;
+  select * into p from public.posts x where x.id = pid;
+  if not found or not (p.user_id = uid or verd_private.sees(p, uid, verd_private.country(cc), verd_private.place(st), verd_private.place(ci))) then
+    raise exception 'no such post' using errcode = '22023';
+  end if;
+  if liked then
+    insert into public.post_likes (post_id, user_id) values (pid, uid) on conflict (post_id, user_id) do nothing;
+    if found and p.user_id <> uid then
+      perform verd_private.notify(p.user_id, 'friends', 'flame', uid, verd_private.who_for(uid, p.user_id) || ' flamed your post',
+                                  '/me?post=' || pid, 'flame:' || pid || ':' || uid);
+    end if;
+  else
+    delete from public.post_likes l where l.post_id = pid and l.user_id = uid;
+  end if;
+  return jsonb_build_object('likes', (select count(*)::int from public.post_likes l where l.post_id = pid),
+                            'liked', exists (select 1 from public.post_likes l where l.post_id = pid and l.user_id = uid));
+end $$;
+revoke all on function public.like_post(bigint, boolean, text, text, text) from public, anon, authenticated;
+grant execute on function public.like_post(bigint, boolean, text, text, text) to authenticated;
+
+-- The alerts list, as before, with activity on the same post grouped: one line, the newest first, n how many.
+create or replace function public.my_notifications()
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'sign in first' using errcode = '28000'; end if;
+  insert into public.user_settings (user_id, opened_at) values (uid, now())
+  on conflict (user_id) do update set opened_at = now();
+  -- Notes that are about you alone are made when you look (the scheduled job makes them for everyone else).
+  if exists (select 1 from public.votes v where v.user_id = uid and v.day = verd_private.today() - 1) then
+    perform verd_private.notify(uid, 'daily', 'verdict', null, 'Yesterday''s verdict dropped. See how the world answered.', '/archive',
+                                'verdict:' || (verd_private.today() - 1));
+  end if;
+  return jsonb_build_object(
+    'unread', (select count(*)::int from public.notifications_outbox o where o.user_id = uid and o.status <> 'dropped' and o.read_at is null),
+    'items', coalesce((
+      select jsonb_agg(jsonb_build_object('id', g.id, 'cat', g.cat, 'kind', g.kind, 'n', g.n, 'link', g.link,
+                                          't', verd_private.ms(g.t), 'read', g.read,
+                                          'text', case when g.n > 1
+                                                       then verd_private.who_for(g.latest, uid) || ' and ' || (g.n - 1)
+                                                            || case when g.n = 2 then ' other' else ' others' end
+                                                            || case g.kind when 'flame' then ' flamed your post'
+                                                                           when 'comment' then ' commented on your post'
+                                                                           when 'reply' then ' replied to your comment'
+                                                                           else ' flamed your comment' end
+                                                       else g.text end)
+                       order by g.t desc)
+        from (select min(o.id) as id, o.cat, o.kind, min(o.link) as link, max(o.created_at) as t, bool_and(o.read_at is not null) as read,
+                     count(*)::int as n,
+                     (array_agg(o.text order by o.created_at desc))[1] as text,
+                     (array_agg(o.from_user order by o.created_at desc))[1] as latest
+                from (select * from public.notifications_outbox o where o.user_id = uid and o.status <> 'dropped'
+                       order by o.created_at desc limit 120) o
+               group by o.cat, o.kind,
+                        case when o.kind in ('flame', 'comment', 'reply', 'comment_flame') then split_part(o.key, ':', 2) else o.id::text end,
+                        case when o.kind in ('flame', 'comment', 'reply', 'comment_flame') then o.read_at is null end
+               order by max(o.created_at) desc
+               limit 40) g), '[]'::jsonb));
+end $$;
+
 -- ---------- Done ----------
 -- Tells the API about these functions straight away, then says which version just ran: the SQL Editor shows this
 -- line as the result. "Success. No rows returned" instead means an older copy of this file ran.

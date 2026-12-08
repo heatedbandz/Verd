@@ -26,14 +26,8 @@ img,svg{display:block}
 /* Opened straight at another page (/me, /archive...): Today stays out of sight until that page is up, so it never flashes first. */
 [data-route="opening"] #today{display:none}
 .rail{display:none}
-html[data-vt="fwd"]::view-transition-old(root){animation:var(--motion-duration) var(--ease-out) both vt-out-l}
-html[data-vt="fwd"]::view-transition-new(root){animation:var(--motion-duration) var(--ease-out) both vt-in-r}
-html[data-vt="back"]::view-transition-old(root){animation:var(--motion-duration) var(--ease-out) both vt-out-r}
-html[data-vt="back"]::view-transition-new(root){animation:var(--motion-duration) var(--ease-out) both vt-in-l}
-@keyframes vt-out-l{to{opacity:0;transform:translateX(-24px)}}
-@keyframes vt-in-r{from{opacity:0;transform:translateX(24px)}}
-@keyframes vt-out-r{to{opacity:0;transform:translateX(24px)}}
-@keyframes vt-in-l{from{opacity:0;transform:translateX(-24px)}}
+/* Pages change with the browser's own short cross-fade: no slide (2026-12-07, motion is tap feedback only). */
+::view-transition-old(root),::view-transition-new(root){animation-duration:var(--motion-fast)}
 ::view-transition-group(nav){animation:none}
 
 /* ---------- The nav: a tab bar on the bottom edge on phones and tablets, a left rail from 1080px ---------- */
@@ -263,6 +257,20 @@ html.calm .chip-streak{display:none !important}
 .prof .prof-name{margin:0;font-size:var(--font-size-xl);font-weight:var(--font-weight-heavy);letter-spacing:var(--tracking-tight);overflow-wrap:anywhere}
 .prof .prof-sub{margin:var(--space-1) 0 0;color:var(--color-ink-muted);font-size:var(--font-size-md)}
 .prof .prof-bio{margin:var(--space-2) 0 0;color:var(--color-ink);font-size:var(--font-size-md)}
+.prof .prof-link{display:inline-block;margin-top:2px;color:var(--color-accent-ink,var(--color-accent));font-size:var(--font-size-md);font-weight:var(--font-weight-medium);overflow-wrap:anywhere}
+/* Your posts on Me: a grid of small squares, newest first (Batch 5) */
+.me-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:var(--space-3)}
+.me-tile{display:flex;flex-direction:column;justify-content:space-between;gap:var(--space-1);aspect-ratio:1;min-width:0;padding:var(--space-2);border:0;border-radius:var(--radius-md,10px);
+  background:var(--color-surface-2);color:var(--color-ink);font:inherit;text-align:left;cursor:pointer;overflow:hidden}
+.me-tile.is-advice{background:var(--color-accent-tint)}
+.me-tile-q{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;font-size:var(--font-size-sm);font-weight:var(--font-weight-medium);line-height:1.25;overflow-wrap:anywhere}
+.me-tile-m{display:flex;align-items:center;gap:4px;color:var(--color-ink-faint);font-size:var(--font-size-xs)}
+.me-tile-m .i{width:14px;height:14px}
+.me-tile:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
+.me-post-q{margin:0 0 var(--space-3);font-size:var(--font-size-lg);font-weight:var(--font-weight-medium)}
+.me-post-r{list-style:none;margin:0 0 var(--space-3);padding:0}
+.me-post-r li{display:flex;justify-content:space-between;padding:var(--space-1) 0;border-top:1px solid var(--color-line)}
+.btn-danger-text{color:var(--color-danger)}
 .ring{display:flex;align-items:center;gap:var(--space-4)}
 .ring svg{flex:none;width:84px;height:84px;transform:rotate(-90deg)}
 .ring circle{fill:none;stroke-width:9}
@@ -483,6 +491,16 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 .cp-add.is-busy{opacity:.6;pointer-events:none}
 .cp-count{color:var(--color-ink-faint);font-size:var(--font-size-sm);font-variant-numeric:tabular-nums}
 .cp-rules{margin:var(--space-4) 0 0;color:var(--color-ink-faint);font-size:var(--font-size-sm)}
+.cp-far{margin-top:var(--space-2)}
+.cp-far[hidden],.cp-answers[hidden],.cp-draft[hidden]{display:none}
+.cp-far .cp-chip{min-height:34px}
+.cp-adv{display:block;margin-top:var(--space-2)}
+.cp-opt{display:flex;align-items:center;gap:4px;min-width:0}
+.cp-opt .input{flex:1;min-width:0}
+.cp-opt-x{flex:none;width:36px;height:36px}
+.cp-more{grid-column:1/-1;justify-self:start;padding-left:0}
+.cp-draft{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:0 0 var(--space-3)}
+.cp-draft .btn-text{min-height:32px;padding:0 4px}
 
 /* Answered before this visit: the question is a small card in the feed (today-feed.js .tf-today), not on top. */
 html.q-done #qcard:not(.q-mini),html.q-done #below{display:none}
@@ -504,3 +522,29 @@ html.q-done #qcard:not(.q-mini),html.q-done #below{display:none}
 .prof-count:hover span{text-decoration:underline}
 .q-mini .vacts .btn,.q-mini .vacts .icon-btn{min-height:40px;height:40px}
 .q-mini .vacts .vact-cm{flex:none;padding:0 var(--space-4);font-size:var(--font-size-sm)}
+/* Explore (2026-12-07): today's question once answered, debates, Top 10, past verdicts */
+.explore .ex-sec{margin-bottom:var(--space-6)}
+.explore .ex-sec>h2{font-size:var(--font-size-lg);margin:0 0 var(--space-3)}
+.explore .ex-sec .tlink-card+.tlink-card,.explore .ex-list+.tlink-card{margin-top:var(--space-2)}
+.ex-list{display:flex;flex-direction:column}
+.ex-debate{display:flex;flex-direction:column;gap:2px;padding:var(--space-3) 0;border-bottom:1px solid var(--color-line);color:inherit;text-decoration:none}
+.ex-debate b{font-weight:var(--font-weight-bold);font-size:var(--font-size-base)}
+.ex-debate small{color:var(--color-ink-muted);font-size:var(--font-size-sm)}
+.ex-today{padding:var(--space-4) 0}
+
+/* Someone's own link (/@name) and Welcome, for people who came by a link (Batch 6) */
+.pn-card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--space-2);padding-top:var(--space-6)}
+.pn-face{display:grid;place-items:center;font-size:40px}
+.pn-name{margin:0;font-size:var(--font-size-xl)}
+.pn-real{margin:0;color:var(--color-ink)}
+.pn-sub{margin:0 0 var(--space-3);color:var(--color-ink-muted)}
+.pn-url{margin:0;font-weight:var(--font-weight-bold);overflow-wrap:anywhere}
+.pn-what{margin-top:var(--space-6);padding-top:var(--space-4);border-top:1px solid var(--color-line)}
+.pn-what h2{margin:0 0 var(--space-2);font-size:var(--font-size-lg)}
+.pn-what .btn-wide{margin-top:var(--space-3)}
+.welcome{padding-top:var(--space-6)}
+.wl-brand{margin:0;color:var(--color-accent);font-size:var(--font-size-lg);font-weight:var(--font-weight-heavy,850)}
+.wl-h{margin:var(--space-2) 0 var(--space-5);font-size:var(--font-size-xxl,2rem);line-height:1.15}
+.wl-list{margin:0 0 var(--space-6);padding:0;list-style:none;display:grid;gap:var(--space-3);font-size:var(--font-size-base);color:var(--color-ink-muted)}
+.wl-list b{color:var(--color-ink)}
+.welcome .btn-wide+.btn-wide{margin-top:var(--space-2)}

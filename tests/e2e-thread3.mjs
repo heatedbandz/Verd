@@ -7,7 +7,7 @@
 //   A circle, a friend who says yes to it, and an invite link that makes a new friend
 //   The five kinds of ask, each answered by a friend from their Friends page
 //   A guest answers by link with no account, sees the verdict, and is invited to join once
-//   Most helpful counts toward the friend's Advisor stat, on their Me page too, and tells them under For you
+//   Most helpful counts toward the friend's Advisor stat and tells them under For you
 //   An ask that runs out of time closes, leaves the waiting list, and its link stops opening
 //   A theme change applies at once, with no reload; a refused accent says why
 //   A Friends reply made with no signal waits in its outbox and goes when the signal is back
@@ -250,7 +250,7 @@ test('a guest answers by link with no account, sees the verdict, and is invited 
   await g.ctx.close();
 });
 
-test('Most helpful counts toward the friend\'s Advisor stat, on their Me page too', async () => {
+test('Most helpful counts toward the friend\'s Advisor stat and tells them under For you', async () => {
   const me = await person('Jordan'), river = await person('River'), bo = await person('Bo');
   await befriend(me, river); await befriend(me, bo);
   const a = await ask(me, { kind: 'advice', body: 'Best way to learn guitar?' });
@@ -267,8 +267,6 @@ test('Most helpful counts toward the friend\'s Advisor stat, on their Me page to
   assert.equal((await call(bo.id, 'my_stats')).advisor, 0);
   const r = await phone(river);
   await r.page.goto(site + '/me');
-  const stat = r.page.locator('.rw-stat', { hasText: 'Advisor (most helpful)' });
-  assert.equal((await stat.locator('b').textContent()).trim(), '1');
   // River is told, under For you on Me (where notes show until a push sender is on), and can clear the list.
   const forYou = r.page.locator('section.rw-card', { has: r.page.getByRole('heading', { name: 'For you' }) });
   await forYou.getByRole('link', { name: 'Your advice was marked most helpful' }).waitFor();
@@ -309,8 +307,8 @@ test('a theme change applies at once, with no reload; a refused accent says why'
   const { ctx, page } = await phone(me);
   await page.goto(site + '/settings');
   await page.evaluate(() => { window.__sameLoad = true; });
-  // Settings is a list of rows that open in place: open Look.
-  await page.locator('summary.set-row', { hasText: /^Look/ }).click();
+  // Settings is a few rows that open in place: open Theme.
+  await page.locator('summary.set-row', { hasText: /^Theme/ }).click();
   const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim());
   const before = await bg();
   await page.getByRole('button', { name: /^Navy/ }).click();
@@ -320,7 +318,6 @@ test('a theme change applies at once, with no reload; a refused accent says why'
   await waitFor(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light', 'Light on the page');
   const sun = page.getByRole('button', { name: /^Sun, too hard to read on Light/ });
   assert.equal(await sun.isDisabled(), true, 'Sun is refused on Light, and says why');
-  await page.getByText(/Sun is too hard to read on Light|Ocean, Sun are too hard|Sun are too hard to read on Light/).waitFor();
   assert.equal(await page.evaluate(() => window.__sameLoad), true, 'no reload');
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('es_look')).theme), 'light');
   await waitFor(async () => ((await call(me.id, 'my_settings')).look || {}).theme === 'light', 'the look on the account');
@@ -379,8 +376,199 @@ test('Predict the split before the reveal, saved before the vote; never on the v
   const pAt = (await one('select created_at from public.predictions where user_id = $1', [me.id])).created_at;
   const vAt = (await one('select created_at from public.votes where user_id = $1 and day = $2', [me.id, today])).created_at;
   assert.ok(pAt <= vAt, 'the guess was in before the vote');
-  // The XP chip counts the answer.
-  await waitFor(async () => /\b(1[0-9]|[2-9][0-9]) XP/.test(await page.locator('#xpSlot').innerText()), 'XP in the top bar');
+  // No XP anywhere since 2026-12-07: the guess is just a guess.
+  await page.waitForTimeout(1500);
+  assert.equal((await page.locator('#xpSlot').innerText()).trim(), '', 'no XP chip in the top bar');
+  assert.equal(await page.getByText(/\bXP\b/).count(), 0, 'no XP words on the page');
   assert.deepEqual(page.errors, []);
   await ctx.close();
+});
+
+test('posting and comments: a draft that comes back, a 3-answer poll, a reply and a comment flame, a 5-minute edit, and advice from friends', async () => {
+  const mod = await person('Mod');
+  await q('insert into public.moderators (user_id) values ($1) on conflict do nothing', [mod.id]);
+  await q(`update public.app_config set value = 0 where key in ('posting_paused', 'post_gap_seconds', 'comment_gap_seconds', 'public_wait_start', 'public_wait_min')`);
+  await q(`update public.app_config set value = 1 where key = 'auto_approve'`);
+  const me = await person('Sam'), river = await person('Rae');
+  await befriend(me, river);
+
+  // Sam starts a post, leaves, and comes back to it; then makes it a poll to friends with three answers.
+  const a = await phone(me, { asks: false });
+  await a.page.addInitScript(() => localStorage.setItem('es_scope', JSON.stringify('friends')));
+  await a.page.goto(site + '/');
+  await a.page.locator('.tf-compose').click();
+  await a.page.getByLabel('Your question').fill('Best pizza toping?');
+  await a.page.keyboard.press('Escape');
+  await a.page.locator('.sheet').waitFor({ state: 'detached' }).catch(() => {});
+  await a.page.locator('.tf-compose').click();
+  await a.page.getByText('Your draft is back.').waitFor();
+  assert.equal(await a.page.getByLabel('Your question').inputValue(), 'Best pizza toping?');
+  assert.equal(await a.page.locator('.cp-who [data-who="friends"]').getAttribute('aria-pressed'), 'true');
+  await a.page.getByLabel('First answer').fill('Cheese');
+  await a.page.getByLabel('Second answer').fill('Ham');
+  await a.page.getByRole('button', { name: '+ Add an answer' }).click();
+  await a.page.getByLabel('Third answer').fill('Corn');
+  await a.page.locator('.cp-go').click();
+  await a.page.getByText('Posted.').waitFor();
+  const post = await one(`select id, opt_a, opt_b, opt_c, scope, kind from public.posts where user_id = $1`, [me.id]);
+  assert.deepEqual([post.opt_a, post.opt_b, post.opt_c, post.scope, post.kind], ['Cheese', 'Ham', 'Corn', 'friends', 'post']);
+  assert.equal(await a.page.evaluate(() => localStorage.getItem('es_postDraft')), null, 'the draft is gone once posted');
+
+  // Sam fixes the typo within 5 minutes.
+  const mine = a.page.locator('.tf-post', { hasText: 'Best pizza toping?' });
+  await mine.waitFor();
+  await mine.locator('.tf-dots').click();
+  await a.page.getByRole('button', { name: /Edit/ }).click();
+  await a.page.getByLabel('Your post').fill('Best pizza topping?');
+  await sheet(a.page).getByRole('button', { name: 'Save', exact: true }).click();
+  await a.page.locator('.tf-post', { hasText: 'Best pizza topping?' }).locator('.tf-edited').waitFor();
+
+  // Rae picks the third answer, sees a bar for each, comments, replies, and flames a comment.
+  const b = await phone(river, { asks: false });
+  await b.page.addInitScript(() => localStorage.setItem('es_scope', JSON.stringify('friends')));
+  await b.page.goto(site + '/');
+  const card = b.page.locator('.tf-post', { hasText: 'Best pizza topping?' });
+  await card.waitFor();
+  assert.equal(await card.locator('.tf-edited').count(), 1, 'friends see it was edited');
+  assert.deepEqual(await card.locator('.tf-side').allTextContents(), ['Cheese', 'Ham', 'Corn']);
+  await card.getByRole('button', { name: 'Corn' }).click();
+  await card.locator('.tf-poll-row').first().waitFor();
+  assert.deepEqual(await card.locator('.tf-poll-row').allTextContents(), ['Cheese0%', 'Ham0%', 'Corn ✓100%']);
+  await card.getByLabel('Add a comment').fill('Corn all day');
+  await card.getByRole('button', { name: 'Send' }).click();
+  await card.getByText('Corn all day').waitFor();
+  await card.getByRole('button', { name: 'Reply' }).first().click();
+  await card.getByText('Replying to yourself').waitFor();
+  await card.getByLabel('Add a comment').fill('Seriously though');
+  await card.getByRole('button', { name: 'Send' }).click();
+  await card.locator('li.tf-cm-reply', { hasText: 'Seriously though' }).waitFor();
+  const top = await one(`select id from public.comments where body = 'Corn all day'`);
+  assert.equal((await one(`select parent_id from public.comments where body = 'Seriously though'`)).parent_id, top.id);
+  await card.getByRole('button', { name: 'Flame this comment' }).first().click();
+  await waitFor(async () => (await one('select count(*)::int as k from public.comment_likes where comment_id = $1', [top.id])).k === 1, 'the comment flame');
+
+  // Sam asks friends for advice; Rae answers in the comments without picking anything.
+  await a.page.locator('.tf-compose').click();
+  await a.page.getByRole('button', { name: 'Ask my friends for advice' }).click();
+  assert.equal(await a.page.locator('.cp-answers').isHidden(), true, 'no answers on an advice post');
+  await a.page.getByLabel('Your question').fill('Should I take the night shift?');
+  await a.page.locator('.cp-go').click();
+  await a.page.getByText('Asked. Your friends answer in the comments.').waitFor();
+  assert.equal((await one(`select kind, scope from public.posts where body = 'Should I take the night shift?'`)).kind, 'advice');
+  await b.page.reload();
+  const adv = b.page.locator('.tf-post', { hasText: 'Should I take the night shift?' });
+  await adv.waitFor();
+  assert.equal(await adv.locator('.tf-tag', { hasText: 'Advice' }).count(), 1);
+  assert.equal(await adv.locator('.tf-side').count(), 0, 'nothing to pick');
+  await adv.getByLabel('Add a comment').fill('Only if the pay is better');
+  await adv.getByRole('button', { name: 'Send' }).click();
+  await adv.getByText('Only if the pay is better').waitFor();
+  assert.deepEqual([...a.page.errors, ...b.page.errors], []);
+  await a.ctx.close(); await b.ctx.close();
+});
+
+test('friends and profile: close friends and a post only they see, people you may know, bio and link, your posts grid, Settings in a few rows', async () => {
+  const mod = await person('Mod2');
+  await q('insert into public.moderators (user_id) values ($1) on conflict do nothing', [mod.id]);
+  await q(`update public.app_config set value = 0 where key in ('posting_paused', 'post_gap_seconds', 'comment_gap_seconds', 'public_wait_start', 'public_wait_min')`);
+  await q(`update public.app_config set value = 1 where key = 'auto_approve'`);
+  const me = await person('Kai'), near = await person('Lee'), other = await person('Mo'), fof = await person('Nia');
+  await q(`update public.profiles set username = 'nia_x' where id = $1`, [fof.id]);
+  await q(`update public.profiles set username = 'kai_x' where id = $1`, [me.id]);
+  await befriend(me, near); await befriend(me, other);
+  await befriend(fof, near); await befriend(fof, other);   // Nia is a friend of 2 of Kai's friends
+  const a = await phone(me, { asks: false });
+  await a.page.addInitScript(() => localStorage.setItem('es_scope', JSON.stringify('friends')));
+
+  // Close friends: picked on the Friends page.
+  await a.page.goto(site + '/friends?tab=close');
+  await a.page.getByRole('button', { name: 'Add Lee to close friends' }).click();
+  await a.page.getByRole('button', { name: 'Remove Lee from close friends' }).waitFor();
+  assert.deepEqual(await call(me.id, 'my_close_friends'), [near.code]);
+
+  // A post to Close friends: Lee sees it, Mo doesn't.
+  await a.page.goto(site + '/');
+  await a.page.locator('.tf-compose').click();
+  await a.page.locator('.cp-who [data-who="close"]').click();
+  await a.page.getByLabel('Your question').fill('Should I text them back?');
+  await a.page.locator('.cp-go').click();
+  await a.page.getByText('Posted.').waitFor();
+  assert.equal((await one(`select scope from public.posts where body = 'Should I text them back?'`)).scope, 'close');
+  const seen = async who => (await call(who.id, 'get_posts', ['US', null, null])).posts.some(p => p.body === 'Should I text them back?');
+  assert.equal(await seen(near), true); assert.equal(await seen(other), false);
+  await a.page.locator('.tf-post', { hasText: 'Should I text them back?' }).locator('.tf-kick', { hasText: 'Close friends' }).waitFor();
+
+  // People you may know, at the top of the Friends tab.
+  const strip = a.page.locator('.tf-suggest');
+  await strip.getByText('@nia_x').waitFor();
+  await strip.getByRole('button', { name: 'Add @nia_x' }).click();
+  await strip.getByRole('button', { name: 'Request sent to @nia_x' }).waitFor();
+
+  // Me: bio and link, and the posts grid.
+  await a.page.goto(site + '/me');
+  await a.page.getByRole('button', { name: 'Add a bio and link' }).click();
+  await sheet(a.page).getByLabel('Bio', { exact: true }).fill('Night shift nurse');
+  await sheet(a.page).getByLabel('One link').fill('kai.example.com');
+  await sheet(a.page).getByRole('button', { name: 'Save', exact: true }).click();
+  await a.page.locator('a.prof-link', { hasText: 'kai.example.com' }).waitFor();
+  assert.equal(await a.page.locator('a.prof-link').getAttribute('href'), 'https://kai.example.com');
+  await a.page.locator('.me-tile', { hasText: 'Should I text them back?' }).click();
+  await sheet(a.page).getByText('Close friends · 0 answers').waitFor();
+  await a.page.keyboard.press('Escape');
+
+  // Settings: four rows up top, the rest under More.
+  await a.page.goto(site + '/settings');
+  await a.page.locator('.set-label', { hasText: 'More' }).waitFor();
+  const top = await a.page.locator('.page > .set-list').first().locator('summary.set-row b').allTextContents();
+  assert.deepEqual(top, ['Account', 'Notifications', 'Privacy', 'Theme']);
+  assert.deepEqual([...a.page.errors], []);
+  await a.ctx.close();
+});
+
+test('alerts, links and welcome: flames on a post come as one grouped line that opens the post, your own @link, someone else\'s, and the welcome page', async () => {
+  const mod = await person('Mod3');
+  await q('insert into public.moderators (user_id) values ($1) on conflict do nothing', [mod.id]);
+  await q(`update public.app_config set value = 0 where key in ('posting_paused', 'post_gap_seconds', 'comment_gap_seconds', 'public_wait_start', 'public_wait_min')`);
+  await q(`update public.app_config set value = 1 where key = 'auto_approve'`);
+  const me = await person('Ola'), f1 = await person('Pia'), f2 = await person('Quin');
+  await q(`update public.profiles set username = 'ola_x' where id = $1`, [me.id]);
+  await q(`update public.profiles set username = 'pia_x' where id = $1`, [f1.id]);
+  await befriend(me, f1); await befriend(me, f2);
+  await call(me.id, 'create_post_v2', ['Bangs or no bangs?', 'friends', 'US', null, null, null, 'post', null]);
+  const pid = (await one(`select id from public.posts where body = 'Bangs or no bangs?'`)).id;
+  await call(f1.id, 'like_post', [pid, true]); await call(f2.id, 'like_post', [pid, true]);
+
+  // One line for both flames, and it opens the post on Me.
+  const a = await phone(me, { asks: false });
+  await a.page.goto(site + '/');
+  await a.page.getByRole('button', { name: /^For you, \d+ new$/ }).click();
+  const line = sheet(a.page).getByRole('link', { name: /^(Pia|Quin) and 1 other flamed your post$/ });
+  await line.waitFor();
+  await line.click();
+  await a.page.waitForURL(u => u.pathname === '/me');
+  await sheet(a.page).getByText('Bangs or no bangs?').waitFor();
+  await a.page.keyboard.press('Escape');
+
+  // Your own link, from Me's More menu: copy it for your bio.
+  await a.page.goto(site + '/@ola_x');
+  await a.page.getByRole('button', { name: 'Copy my link' }).waitFor();
+  await a.page.getByText(/\/@ola_x$/).waitFor();
+  assert.deepEqual([...a.page.errors], []);
+  await a.ctx.close();
+
+  // Someone else's link, opened by a guest: Add friend asks them to sign in, and a line on what Verd is.
+  const g = await phone(null, { asks: false });
+  await g.page.goto(site + '/@pia_x');
+  await g.page.getByRole('heading', { name: '@pia_x' }).waitFor();
+  await g.page.getByRole('button', { name: 'Add friend' }).waitFor();
+  await g.page.getByRole('heading', { name: "What's Verd?" }).waitFor();
+  await g.page.goto(site + '/@nobody_here');
+  await g.page.getByText('Nobody on Verd goes by @nobody_here.').waitFor();
+  await g.page.goto(site + '/welcome');
+  await g.page.getByRole('heading', { name: 'One question a day. See where everyone lands.' }).waitFor();
+  await g.page.getByRole('button', { name: 'Continue with Google' }).waitFor();
+  await g.page.getByRole('link', { name: "Answer today's question" }).click();
+  await g.page.waitForURL(u => u.pathname === '/');
+  assert.deepEqual([...g.page.errors], []);
+  await g.ctx.close();
 });

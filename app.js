@@ -159,7 +159,7 @@ function openMore(){
   const q = todayQuestion(), m = mine();
   menu("More", [
     q && { label: "Share", sub: m ? "Send your verdict to someone" : "Send today's question to someone", icon: "share", run: () => m ? ctx.shareVerdict() : ctx.askFriend() },
-    m && { label: "Save card", sub: "A picture of your answer for a story", icon: "save", run: () => import("./share.js").then(s => s.saveCard(ctx)) },
+    m && { label: "Story picture", sub: "Your answer, sized for Instagram and Snapchat stories", icon: "save", run: () => import("./share.js").then(s => s.saveCard(ctx)) },
     { label: "Copy link", sub: "Today's question, without your answer", icon: "link", run: () => import("./share.js").then(s => s.copyDayLink(ctx)) },
     q && q.from_queue && { label: "Report this question", sub: "Offensive, spam, personal or a duplicate", icon: "flag", run: () => ctx.report("day", S.todayKey, q.text) },
     q && !q.from_queue && { label: "Report a problem", sub: "Something wrong with today's question", icon: "flag", run: () => ctx.report("day", S.todayKey, q.text) }

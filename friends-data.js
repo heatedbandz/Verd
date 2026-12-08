@@ -77,6 +77,8 @@ export function friendsData(backend, createOutbox){
     leaveCircle: (cid, c) => rpc("leave_circle", { cid, c: c || null }),
     circleNotify: (cid, yes) => rpc("circle_notify", { cid, yes }),
     friends: () => rpc("my_friends"),
+    closeFriends: () => rpc("my_close_friends"),
+    setClose: (c, on) => rpc("set_close_friend", { c, on_: !!on }),
     findUser: n => rpc("find_user", { n }),
     addFriend: c => rpc("add_friend", { c }),
     removeFriend: c => rpc("remove_friend", { c }),

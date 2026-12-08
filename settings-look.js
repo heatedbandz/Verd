@@ -1,6 +1,6 @@
-// Settings, with Thread 3 on: the look (theme, accent, cards, density, text size, share cards, app icon), your avatar
-// and profile (title, pinned badges, profile accent), the home layout, the feel (haptics, sound, weekend mode,
-// Predict), and notifications. Calm mode and Reduce motion are in Display, above these (Thread 1's). Each is a Settings section (router.js registerSettingsSection);
+// Settings, with Thread 3 on: the theme (a few themes, accent, text size), your avatar (opened from Me since
+// Batch 5), the feel (haptics, Predict), and notifications. Since 2026-12-07 nothing here is earned:
+// every theme, accent and avatar piece is open. Calm mode and Reduce motion are in Display, above these (Thread 1). Each is a Settings section (router.js registerSettingsSection);
 // this file loads the first time Settings opens.
 //
 // Everything changes the page at once, with no reload, because it only sets tokens.css names (theme.js applyLook).
@@ -8,8 +8,7 @@
 // starts with your look. Everything is earned by playing; nothing is for sale.
 import { loadCss } from "./load-css.js";
 import { el, icon, toast, store } from "./util.js";
-import { THEMES, ACCENTS, accentCheck, CARD_STYLES, DENSITIES, TEXT_SIZES, SHARE_STYLES, APP_ICONS, LANDINGS, EXTRAS as HOME_EXTRAS,
-  modeOf, shareStyleFor } from "./theme.js";
+import { THEMES, ACCENTS, accentCheck, TEXT_SIZES, LANDINGS, EXTRAS as HOME_EXTRAS, modeOf } from "./theme.js";
 import { SHAPES, COLORS, EYES, MOUTHS, EXTRAS, LOCKS, partOpen, normalizeAvatar, avatarSvg, pieceOpen } from "./avatar.js";
 import { CATEGORIES, normalize as normalizeNotify, CAP_MAX } from "./notify.js";
 import { stats } from "./me-rewards.js";
@@ -34,45 +33,42 @@ const toggle = (title, sub, checked, on, disabled) => {
   const r = el("label", "st-row"), t = el("span"), i = el("input", "switch"); i.type = "checkbox"; i.checked = !!checked; i.disabled = !!disabled; i.onchange = () => on(i.checked);
   t.append(el("b", "", title)); if (sub) t.append(el("small", "", sub)); r.append(t, i); return r;
 };
-const levelOf = s => (s && s.level) || 1;
-const badgesOf = s => (s && s.badges || []).filter(b => b.earned).map(b => b.family);
+// Since 2026-12-07 nothing is earned: every theme, accent, share style and avatar piece is open to everyone.
+const levelOf = () => 999;
+const badgesOf = () => Object.values(EXTRAS).map(x => x.badge).filter(Boolean);
 
-// ---------- Look ----------
+// ---------- Theme ----------
+// A few themes, all free, an accent, and text size. (Card style, density, share card style and app icon went in
+// Batch 5: too much at once.) Someone already on another theme keeps it, and sees it in the list.
+export const FEW_THEMES = ["midnight", "black", "navy", "light"];
 export async function renderLook(root, ctx){
-  const s = await stats(ctx), level = levelOf(s), badges = badgesOf(s);
   const draw = () => {
     const l = localLook(), box = el("div", "st-group");
-    // Themes, with the ones still to earn showing the level that opens them.
     const sw = el("div", "st-swatches");
-    for (const [id, t] of Object.entries(THEMES)){
-      const locked = t.level && level < t.level, b = el("button", "st-theme"); b.type = "button";
+    for (const id of [...FEW_THEMES, ...(FEW_THEMES.includes(l.theme) ? [] : [l.theme])]){
+      const t = THEMES[id]; if (!t) continue;
+      const b = el("button", "st-theme"); b.type = "button";
       const prev = el("i"); const tk = t.tokens || {}, base = t.base || {};
-      prev.style.background = "linear-gradient(135deg," + (tk.bg || base.bg || "#07101f") + "," + (tk["surface-2"] || base["surface-2"] || "#172a52") + ")";
-      b.append(prev, el("span", "", t.name), el("small", "", locked ? "Level " + t.level : t.mode === "light" ? "Light" : "Dark"));
-      b.setAttribute("aria-pressed", String(l.theme === id)); b.disabled = !!locked;
+      prev.style.background = "linear-gradient(135deg," + (tk.bg || base.bg || "#000000") + "," + (tk["surface-2"] || base["surface-2"] || "#1a1a1c") + ")";
+      b.append(prev, el("span", "", t.name), el("small", "", t.mode === "light" ? "Light" : "Dark"));
+      b.setAttribute("aria-pressed", String(l.theme === id));
       b.onclick = () => { const a = accentCheck(l.accent, id); setLook(ctx, { theme: id }); if (!a.ok) toast(ACCENTS[l.accent].name + " is too hard to read on " + t.name + ", so it's mint for now."); draw2(); };
       sw.append(b);
     }
     // Accents: refused on the themes they can't be read on, with why.
     const dots = el("div", "st-dots");
     for (const [id, a] of Object.entries(ACCENTS)){
-      const chk = accentCheck(id, l.theme), locked = a.level && level < a.level;
+      const chk = accentCheck(id, l.theme);
       const b = el("button", "st-dot"); b.type = "button"; b.style.background = a[modeOf(l.theme)];
-      b.setAttribute("aria-pressed", String(l.accent === id)); b.disabled = !chk.ok || !!locked;
-      b.setAttribute("aria-label", a.name + (locked ? ", opens at level " + a.level : !chk.ok ? ", " + chk.why[0].toLowerCase() + chk.why.slice(1) : ""));
-      b.title = locked ? "Level " + a.level : chk.ok ? a.name : chk.why;
+      b.setAttribute("aria-pressed", String(l.accent === id)); b.disabled = !chk.ok;
+      b.setAttribute("aria-label", a.name + (!chk.ok ? ", " + chk.why[0].toLowerCase() + chk.why.slice(1) : ""));
+      b.title = chk.ok ? a.name : chk.why;
       if (l.accent === id) b.innerHTML = icon("check");
       b.onclick = () => { setLook(ctx, { accent: id }); draw2(); };
       dots.append(b);
     }
-    const refused = Object.entries(ACCENTS).filter(([id]) => !accentCheck(id, l.theme).ok).map(([, a]) => a.name);
-    box.append(group("Theme", sw),
-      group("Accent", dots, refused.length ? el("p", "rw-faint", refused.join(", ") + (refused.length === 1 ? " is" : " are") + " too hard to read on " + THEMES[l.theme].name + ".") : null),
-      group("Cards", seg(Object.entries(CARD_STYLES).map(([k, v]) => [k, v]), l.card, v => setLook(ctx, { card: v }))),
-      group("Density", seg(Object.entries(DENSITIES).map(([k, v]) => [k, v]), l.density, v => setLook(ctx, { density: v }))),
-      group("Text size", seg(Object.entries(TEXT_SIZES).map(([k, v]) => [k, v[0]]), l.text, v => setLook(ctx, { text: v }))),
-      group("Share cards", seg(Object.entries(SHARE_STYLES).map(([k, v]) => [k, v.level && level < v.level ? v.name + " · Level " + v.level : v.name, !!(v.level && level < v.level), v.level ? "Opens at level " + v.level : ""]), shareStyleFor(l.share, level), v => setLook(ctx, { share: v }))),
-      group("App icon", seg(Object.entries(APP_ICONS).map(([k, v]) => [k, v]), l.icon, v => { setLook(ctx, { icon: v }); toast("The tab shows it now. Your home screen shows it the next time you add Verd there."); })));
+    box.append(group("Theme", sw), group("Accent", dots),
+      group("Text size", seg(Object.entries(TEXT_SIZES).map(([k, v]) => [k, v[0]]), l.text, v => setLook(ctx, { text: v }))));
     return box;
   };
   const draw2 = () => root.replaceChildren(draw());
@@ -115,32 +111,6 @@ export async function renderAvatar(root, ctx){
       const open = pieceOpen(k, level, badges);
       return [k, open ? x.name : x.name + " · " + (x.level ? "Level " + x.level : "badge"), !open, x.level ? "Opens at level " + x.level : x.badge ? "Opens with a badge" : ""];
     }), av.extra, v => { av = { ...av, extra: v }; draw2(); })));
-    // Profile: title (Thread 1's picker has the ones anyone can pick; earned ones join it here), pinned badges.
-    const earned = (settings && settings.titles) || [];
-    const titleNames = { regular: "Regular", veteran: "Veteran", sage: "Sage", legend: "Legend", icon: "Icon", contrarian: "The Contrarian", crowd_pleaser: "The Crowd Pleaser",
-      wildcard: "The Wildcard", moderate: "The Moderate", oracle: "Oracle", peacemaker: "Peacemaker", advisor: "Advisor", rare_take: "Rare Take",
-      first_50: "First 50", top10_author: "Top 10 Author", question_writer: "Question Writer" };
-    if (earned.length){
-      const cur = account && account.title;
-      box.append(group("Earned titles", seg(earned.map(t => [t, titleNames[t] || t]), cur, async v => {
-        try{ await ctx.backend.rpc("set_profile", { bio: null, title: v }, true); toast("Your title is " + (titleNames[v] || v) + "."); }catch{ toast("Couldn't set that title. Try again."); }
-      }), el("p", "rw-faint", "Earned by playing. The everyday titles are in your profile on Me.")));
-    } else box.append(group("Earned titles", el("p", "rw-faint", "Level 4 earns the title Regular; badges and your opinion type earn more.")));
-    const owned = (s && s.badges || []).filter(b => b.earned);
-    if (owned.length){
-      let pins = new Set((settings && settings.pinned) || []);
-      const w = el("div", "st-seg");
-      for (const b of owned){
-        const x = el("button", "", b.name + (b.step > 1 ? " " + b.step : "")); x.type = "button"; x.setAttribute("aria-pressed", String(pins.has(b.id)));
-        x.onclick = async () => {
-          if (!pins.has(b.id) && pins.size >= 3){ toast("Up to 3 pinned badges."); return; }
-          pins.has(b.id) ? pins.delete(b.id) : pins.add(b.id); x.setAttribute("aria-pressed", String(pins.has(b.id)));
-          try{ await ctx.backend.rpc("save_settings", { s: { pinned: [...pins] } }, true); store.set("profileLook", { ...(store.get("profileLook", {}) || {}), pinned: [...pins] }); }catch{ toast("Couldn't save. Try again."); }
-        };
-        w.append(x);
-      }
-      box.append(group("Pinned badges (up to 3)", w));
-    }
     const profAccent = (settings && settings.accent) || "mint";
     box.append(group("Profile accent", seg(Object.entries(ACCENTS).filter(([id, a]) => !a.level || level >= a.level).filter(([id]) => accentCheck(id, "midnight").ok).map(([k, a]) => [k, a.name]), profAccent,
       async v => { try{ await ctx.backend.rpc("save_settings", { s: { accent: v } }, true); }catch{ toast("Couldn't save. Try again."); } })));
@@ -180,9 +150,7 @@ export function renderHome(root, ctx){
 export function renderFeel(root, ctx){
   const l = localLook(), box = el("div", "st-group");
   box.append(toggle("Haptics", "A light tick when you answer, a firmer one when the verdict lands.", l.haptics, v => setLook(ctx, { haptics: v })));
-  box.append(toggle("Sound", "A soft chime when the verdict lands. Off unless you turn it on.", l.sound, v => setLook(ctx, { sound: v })));
-  box.append(toggle("Predict the split", "Guess how everyone answered before the reveal. Close guesses earn XP.", l.predict !== false, v => setLook(ctx, { predict: v })));
-  box.append(toggle("Weekend mode", "Saturdays and Sundays don't count for your streak: answer weekdays only.", l.weekend, v => setLook(ctx, { weekend: v })));
+  box.append(toggle("Predict the split", "Guess how everyone answered before the reveal, then see how close you were.", l.predict !== false, v => setLook(ctx, { predict: v })));
   root.replaceChildren(box);
 }
 
@@ -210,7 +178,6 @@ export async function renderNotify(root, ctx){
     }, !canPush));
   box.append(group("At most, each day", seg(Array.from({ length: CAP_MAX + 1 }, (_, i) => [i, i === 0 ? "None" : String(i)]), n.cap, v => save({ cap: v }))));
   for (const [id, name, sub] of CATEGORIES) box.append(toggle(name, sub, n.categories[id], v => save({ categories: { ...n.categories, [id]: v } })));
-  box.append(toggle("Nudges from friends", "“Maya wants your take”, one a day from each friend at most.", n.nudges, v => save({ nudges: v })));
   const hours = (val, on, label) => { const s = el("select"); s.setAttribute("aria-label", label); for (let h = 0; h < 24; h++){ const o = el("option", "", new Date(2026, 0, 1, h).toLocaleTimeString([], { hour: "numeric" })); o.value = String(h); if (h === val) o.selected = true; s.append(o); } s.onchange = () => on(+s.value); return s; };
   const q = el("div", "st-row"), qt = el("span"); qt.append(el("b", "", "Quiet hours"), el("small", "", "Nothing arrives between these hours."));
   const qs = el("span"); qs.append(hours(n.quiet.from, v => save({ quiet: { ...n.quiet, from: v } }), "Quiet from"), " to ", hours(n.quiet.to, v => save({ quiet: { ...n.quiet, to: v } }), "Quiet until"));

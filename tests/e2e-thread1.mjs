@@ -104,7 +104,9 @@ test('signing in after the verdict keeps the vote, on the same account', async (
   await p.waitForURL(/fake-google/);
   await p.fill('#email', 'keeps-vote@example.com');
   await Promise.all([p.waitForURL(u => u.origin === site && !u.search.includes('code=')), p.click('#go')]);
-  await p.waitForSelector('#qcard');
+  // Answered on an earlier load, today's question lives in Explore (2026-12-07).
+  await p.goto(site + '/explore');
+  await p.waitForSelector('#qcard', { state: 'visible' });
   await p.waitForFunction(() => document.querySelector('#qcard').dataset.state !== 'open');
   const after = uidOf(await session(p));
   assert.equal(after, guest, 'Google was linked to the guest account');
@@ -148,19 +150,21 @@ test('a vote with no signal waits in the outbox and is counted once', async () =
 
 // Debates (Thread 2) and Friends (Thread 3) are on by default since their checks passed (flags.js). Each still waits to
 // download until it's opened, and ?flags=-name turns one off outside production.
-test('Debates and Friends show by default without loading on Today, stay out of sight when switched off, and load when opened', async () => {
+test('the bottom bar is Home, Explore, + and Me; Debates open from Explore without loading on Today, stay out of sight when switched off, and load when opened', async () => {
   const dflt = await open('/');
-  assert.deepEqual(await dflt.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav)), ['today', 'debates', 'friends', 'me']);
+  assert.deepEqual(await dflt.p.$$eval('#navItems > *', xs => xs.map(x => x.dataset.nav || x.id)), ['today', 'explore', 'navPlus', 'me']);
   assert.ok(!dflt.asked.some(x => /routes\/(debates|friends)\.js$/.test(x)), 'their code waits until opened: ' + dflt.asked.filter(x => /routes\//.test(x)).join(', '));
-  await dflt.p.click('#navItems [data-nav="debates"]');
+  await dflt.p.click('#navItems [data-nav="explore"]');
+  await dflt.p.getByRole('link', { name: /All debates/ }).click();
   await dflt.p.waitForURL(/\/debates$/);
+  await dflt.p.waitForSelector('.db-chips');
   assert.ok(dflt.asked.some(x => /routes\/debates\.js$/.test(x)), 'its code downloads when opened');
   assert.deepEqual(dflt.errors, []);
   await dflt.ctx.close();
   // Switched off (outside production): no nav item, the not-found screen, and the code never downloaded.
   const off = await open('/?flags=-debates,-friends');
-  assert.deepEqual(await off.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav)), ['today', 'me']);
-  assert.equal(await off.p.getAttribute('#navPlus', 'aria-label'), 'New post');
+  assert.deepEqual(await off.p.$$eval('#navItems .nav-item', xs => xs.map(x => x.dataset.nav)), ['today', 'explore', 'me']);
+  assert.equal(await off.p.getAttribute('#navPlus', 'aria-label'), 'Create');
   for (const path of ['/debates', '/friends']){
     await off.p.goto(site + path);
     await off.p.waitForSelector('.nf-h');
@@ -169,6 +173,36 @@ test('Debates and Friends show by default without loading on Today, stay out of 
   assert.ok(!off.asked.some(x => /routes\/(debates|friends)\.js$/.test(x)), 'their code is never downloaded: ' + off.asked.filter(x => /routes\//.test(x)).join(', '));
   assert.deepEqual(off.errors, []);
   await off.ctx.close();
+});
+
+test('the feed: grey shapes while it loads, Latest or Top, a "new posts" pill instead of a jump, and an end line', async () => {
+  const author = await newUser(), fans = [await newUser(), await newUser(), await newUser()];
+  const post = async (body, agoMin) => (await q("insert into public.posts (user_id, body, scope, status, created_at) values ($1, $2, 'world', 'approved', now() - make_interval(mins => $3)) returning id", [author, body, agoMin])).rows[0].id;
+  await post('Is cereal a soup?', 5);
+  const loved = await post('Should phones be banned at dinner?', 120);
+  for (const f of fans) await q('insert into public.post_likes (post_id, user_id) values ($1, $2)', [loved, f]);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const p = await ctx.newPage(), errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  await p.clock.install();
+  await p.goto(site + '/');
+  await p.waitForSelector('.tf-post');
+  const titles = () => p.$$eval('.tf-post .tf-title', xs => xs.map(x => x.textContent));
+  assert.deepEqual((await titles()).slice(0, 2), ['Is cereal a soup?', 'Should phones be banned at dinner?'], 'Latest: newest first');
+  await p.getByRole('button', { name: 'Top', exact: true }).click();
+  assert.equal((await titles())[0], 'Should phones be banned at dinner?', 'Top: most flamed first');
+  await p.getByRole('button', { name: 'Latest', exact: true }).click();
+  await p.getByText("You're all caught up.").waitFor();
+  // Someone posts: after a minute a pill says so, and the list doesn't move until it's tapped.
+  await post('Pineapple on pizza?', 0);
+  await p.clock.fastForward(61000);
+  await p.getByRole('button', { name: '1 new post' }).waitFor();
+  assert.equal((await titles())[0], 'Is cereal a soup?', 'nothing jumps before the tap');
+  await p.getByRole('button', { name: '1 new post' }).click();
+  await p.waitForFunction(() => document.querySelector('.tf-post .tf-title').textContent === 'Pineapple on pizza?');
+  assert.equal(await p.locator('.tf-pill:visible').count(), 0, 'the pill goes away');
+  assert.deepEqual(errors, []);
+  await ctx.close();
 });
 
 test('Ask the world: a question is submitted, upvoted, and becomes the day\'s question', async () => {
